@@ -1,0 +1,30 @@
+// The long one: five points from one end of the harbor to the other. See depot.json for what each setting means.
+{
+  "id": "match.harbor",
+  "name": "Harbor assault, large, against bots",
+  "map": "map.harbor",
+  "respawn_s": 6,
+  "custom_from": "loadout.rifleman",
+  "spawn_points": [ [0, 0, 61, 0], [-7, 0, 61, 0], [7, 0, 61, 0], [-14, 0, 61, 0], [14, 0, 61, 0], [-21, 0, 61, 0], [21, 0, 61, 0], [28, 0, 61, 0] ],
+  "assault": {
+    "time_limit_s": 1500,
+    "respawns": 6,
+    "respawns_per_player": 2,
+    "respawns_per_point": 3,
+    "start_s": 8,
+    "restart_s": 25,
+    "bots": 7,
+    "bots_per_extra_player": 3,
+    "reinforcements": 4,
+    "reinforcements_per_extra_player": 3,
+    "bot_respawn_s": 7,
+    "bot": "bot.regular",
+    "points": [
+      { "name": "A", "title": "South truck park", "at": [16, 0, 38], "radius_m": 5.5, "take_s": 8, "from": [ [0, 0, 26, 180], [12, 0, 21, 180], [29, 0, 24, 180], [35, 0, 26, 180], [-4, 0, 30, 180], [20, 0, 24, 180] ], "spawn": [ [17, 0, 37, 0], [15, 0, 38.8, 0], [20, 0, 40, 0], [11, 0, 33, 0] ] },
+      { "name": "B", "title": "South warehouse", "at": [-20, 0, 21], "radius_m": 6, "take_s": 10, "from": [ [-20, 0, 5, 180], [-10, 0, 0, 180], [-3, 0, 8, 180], [-37, 0, 9.5, 180], [-28, 0, -0.5, 180], [-34, 0, 1, 180] ], "spawn": [ [-20, 0, 21, 0], [-24, 0, 20, 0], [-16, 0, 21, 0], [-20, 0, 24, 0] ] },
+      { "name": "C", "title": "Crane", "at": [0, 0, 0], "radius_m": 6, "take_s": 10, "from": [ [0, 0, -18, 180], [-7, 0, -20, 180], [5, 0, -20, 180], [-22, 0, -22, 180], [33, 0, -10, 180], [-14, 0, -16.5, 180] ], "spawn": [ [0, 0, 2, 0], [-3, 0, 0, 0], [3, 0, 1, 0], [0, 0, -2, 0] ] },
+      { "name": "D", "title": "North warehouse", "at": [20, 0, -21], "radius_m": 6, "take_s": 12, "from": [ [20, 0, -36, 180], [12, 0, -37, 180], [28, 0, -37, 180], [2, 0, -38, 180], [36, 0, -38, 180], [23, 0, -40, 180] ], "spawn": [ [20, 0, -21, 0], [24, 0, -20, 0], [16, 0, -21, 0], [20, 0, -24, 0] ] },
+      { "name": "E", "title": "North truck park", "at": [-16, 0, -38], "radius_m": 5.5, "take_s": 14, "from": [ [-16, 0, -58, 180], [-8, 0, -60, 180], [-28, 0, -59, 180], [0, 0, -60, 180], [-36, 0, -62, 180], [8, 0, -60, 180] ], "spawn": [ [-16, 0, -36, 0] ] }
+    ]
+  }
+}

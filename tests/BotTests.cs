@@ -16,6 +16,7 @@ public class BotTests
     [Theory]
     [InlineData("depot")]
     [InlineData("market")]
+    [InlineData("harbor")]
     public void EverySpawnAndPointCanBeWalkedTo(string match)
     {
         var rules = Rules.Build(ConfigStore.Load(Shipped.Folder), match);
@@ -58,6 +59,7 @@ public class BotTests
     [Theory]
     [InlineData("depot")]
     [InlineData("market")]
+    [InlineData("harbor")]
     public void ABotReachesEveryPoint(string match)
     {
         var rules = Rules.Build(ConfigStore.Load(Shipped.Folder), match);
