@@ -26,6 +26,8 @@
   "callout_m": 35,
   // How far outside the ring defenders spread.
   "spread_m": 9,
+  // Going for a point someone holds, they gather on different sides of it for up to this long and go in together. 0 turns that off.
+  "gather_s": 12,
   // The share of the group that goes around someone they have found, while others keep firing at where it was for this long.
   "flank_share": 0.4,
   "pin_s": 4,

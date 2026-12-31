@@ -312,4 +312,35 @@ public class BotTests
         while (!round.Step(Dt, 1, [], at)) { }
         Assert.Equal(Phase.Lost, round.Phase);
     }
+
+    /// <summary>How attackers reach a held point: how far apart the directions are that they come from, and the seconds between the first and the fourth.</summary>
+    static (float Spread, double Between) Attack(string level, int seed)
+    {
+        var bots = Enumerable.Range(0, 6).Select(i => (Id: 100 + i, Who: new Fighter(level, seed * 10 + i).At(V(Assault.Points[1].From[i % 5]), 0))).ToList();
+        var squad = new Squad(Rules.Store.Build<BotStats>(level), Nav, World, new Random(seed));
+        var (at, radius) = (V(Assault.Points[1].At), Assault.Points[1].RadiusM);
+        var came = new Dictionary<int, (double When, Vector3 From)>();
+        for (double now = 0; now < 45 && came.Count < 4; now += Dt)
+        {
+            squad.Step(now, bots.Select(b => new Squad.Member(b.Id, b.Who.Brain, b.Who.State.Position)).ToList(), at, radius, V(Assault.Points[0].Spawn[0]), false, 4, storm: 1);
+            foreach (var (id, who) in bots)
+            {
+                who.Tick(now);
+                if (Vector3.Distance(who.State.Position, at) < radius + 3 && !came.ContainsKey(id)) came[id] = (now, Vector3.Normalize((who.State.Position - at) with { Y = 0 }));
+            }
+        }
+        Assert.True(came.Count >= 4, $"only {came.Count} got there");
+        var ways = came.Values.Select(c => c.From).ToList();
+        return (ways.Max(a => ways.Max(b => MathF.Acos(Math.Clamp(Vector3.Dot(a, b), -1, 1)))) * 180 / MathF.PI, came.Values.Max(c => c.When) - came.Values.Min(c => c.When));
+    }
+
+    [Fact]
+    public void AttackersGatherAndComeFromSeveralSidesTogether()
+    {
+        var straight = Enumerable.Range(1, 8).Select(i => Attack("bot.easy", i)).ToList();
+        var together = Enumerable.Range(1, 8).Select(i => Attack("bot.hard", i)).ToList();
+        var said = $"straight in: {straight.Average(a => a.Spread):0} degrees apart over {straight.Average(a => a.Between):0.0} s; gathered: {together.Average(a => a.Spread):0} degrees over {together.Average(a => a.Between):0.0} s";
+        Assert.True(together.Average(a => a.Spread) > straight.Average(a => a.Spread) + 25, said);
+        Assert.True(together.Average(a => a.Between) < 6, said);
+    }
 }

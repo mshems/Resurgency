@@ -12,6 +12,7 @@
   "burst_pause_s": 0.45,
   "bravery": 0.55,
   "callout_s": 0.9,
+  "gather_s": 16,
   "flank_share": 0.5,
   "grenade_chance": 0.65,
   "smoke_chance": 0.75,

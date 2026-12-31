@@ -259,6 +259,8 @@ public sealed class BotStats
     /// <summary>Teamwork: how long before a sighting is passed on, and how far it carries.</summary>
     [Limits(0, 30)] public required float CalloutS { get; init; }
     [Limits(0, 300)] public required float CalloutM { get; init; }
+    /// <summary>Before going for a held point, attackers gather on different sides of it and wait up to this long to go in together. 0 means each runs straight in.</summary>
+    [Limits(0, 60)] public float GatherS { get; init; }
     /// <summary>How far outside the ring the defenders spread.</summary>
     [Limits(0, 60)] public required float SpreadM { get; init; }
     /// <summary>The share of the group sent around a contact, and how long the others keep firing at where it was.</summary>
