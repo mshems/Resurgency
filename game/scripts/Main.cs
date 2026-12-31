@@ -43,6 +43,7 @@ public partial class Main : Node3D
         DrawTrails = on;
         if (on) AddChild(_overhead = new Overhead(this));
         else { _overhead!.QueueFree(); _overhead = null; _camera.Current = true; }
+        ShowRoofs();
     }
 
     double _now, _tickTime, _respawnAt;
@@ -92,18 +93,18 @@ public partial class Main : Node3D
     public bool Playing => _client is { Joined: true, Me.Alive: true } && Kit is not null;
 
     // In an exported build the config folder sits beside the game, so it stays editable.
-    static string ConfigFolder => OS.HasFeature("editor") ? ProjectSettings.GlobalizePath("res://config")
+    public static string ConfigFolder => OS.HasFeature("editor") ? ProjectSettings.GlobalizePath("res://config")
         : Path.Combine(Path.GetDirectoryName(OS.GetExecutablePath())!, "config");
 
     public override void _Ready()
     {
         GetTree().AutoAcceptQuit = false;
-        AddLight();
+        ChooseLook();
         AddChild(_place);
-        BuildPlace(null);
+        BuildPlace(Backdrop());
         AddChild(_camera);
-        _camera.Position = new(-6, 5, 10);
-        _camera.LookAt(new(4, 0, -14));
+        _camera.Position = _map is null ? new(-6, 5, 10) : new(-2.5f, 2.1f, 29);
+        _camera.LookAt(_map is null ? new(4, 0, -14) : new(1.2f, 2.3f, 0));
         _camera.AddChild(_gunView);
         _gunView.Visible = false;
         _gunView.Cue += _sounds.Play;
@@ -129,6 +130,7 @@ public partial class Main : Node3D
         _menu.Host += () => { (_match, _level, _bots, _team) = (_menu.Match, _menu.Level, _menu.Bots, _menu.Team); Start(hosting: true); };
         _menu.OfferMatches(ConfigFolder);
         _menu.Join += () => { var (host, port) = _menu.Address; Connect(host, port, _menu.PlayerName, _menu.Password); };
+        _menu.LookChanged += ChangeLook;
         _menu.Resume += Resume;
         _menu.Leave += () => Leave("");
         _menu.VolumeChanged += v => _sounds.Volume = v;
@@ -154,6 +156,7 @@ public partial class Main : Node3D
         if (args.Contains("--duel")) AddChild(new Duel(this));
         if (args.Contains("--soundtour") || args.Contains("--soundcheck")) AddChild(new SoundTour(this, args.Contains("--soundcheck")));
         if (args.Contains("--assault")) AddChild(new CoOp(this));
+        if (args.Contains("--gallery")) AddChild(new Gallery(this));
         if (args.Contains("--menushot")) AddChild(new MenuShot());
         if (Value("--netcheck") is { Length: > 0 } role) AddChild(new NetCheck(this, role));
     }
@@ -178,6 +181,7 @@ public partial class Main : Node3D
     /// <summary>Puts up the map the server is playing, or the test yard when it names none.</summary>
     bool BuildPlace(MapStats? map)
     {
+        _map = map;
         var plan = map is null ? "" : System.Text.Json.JsonSerializer.Serialize(map);
         if (plan == _built) return false;
         _built = plan;
@@ -185,17 +189,73 @@ public partial class Main : Node3D
         _place.QueueFree();
         AddChild(_place = new Node3D());
         if (map is null) Course.Build(_place); else Course.Build(_place, map);
+        ShowRoofs();
         return true;
     }
 
-    void AddLight()
+    // ---- How the game looks ----
+
+    MapStats? _map;
+    Node3D? _light;
+
+    /// <summary>What --look asks for, else what the menu remembers. Without a screen there is nothing to dress up.</summary>
+    void ChooseLook()
     {
-        AddChild(new DirectionalLight3D
+        var args = OS.GetCmdlineUserArgs();
+        var (look, high) = Menu.SavedLook();
+        if (Array.IndexOf(args, "--look") is >= 0 and var i && i + 1 < args.Length) (look, high) = (args[i + 1], !args.Contains("--low"));
+        else if (DisplayServer.GetName() == "headless") look = "plain";
+        Style.Choose(look, high);
+        Relight();
+    }
+
+    void Relight()
+    {
+        _light?.QueueFree();
+        AddChild(_light = Style.Now?.Light() ?? PlainLight());
+        Style.Tune(GetViewport());
+    }
+
+    public void ChangeLook(string look, bool high)
+    {
+        var before = Style.Now;
+        Style.Choose(look, high);
+        Relight();
+        if (Style.Now == before) return;
+        // The old place stays solid, unseen, until the new one has taken its place in the physics.
+        var old = _place;
+        old.Visible = false;
+        AddChild(_place = new Node3D());
+        if (_map is null) Course.Build(_place); else Course.Build(_place, _map);
+        ShowRoofs();
+        GetTree().CreateTimer(0.2).Timeout += old.QueueFree;
+        ClearRounds();
+        foreach (var id in _figures.Keys.ToList()) RemoveFigure(id);
+        if (_client?.Me is not null && _kit is not null) ShowWeapon();
+    }
+
+    /// <summary>Something better than the test yard to look at behind the menu.</summary>
+    static MapStats? Backdrop()
+    {
+        if (Style.Now is null || OS.GetCmdlineUserArgs() is { Length: > 0 } args && !args.Contains("--menushot")) return null;
+        try { return Rules.Build(ConfigStore.Load(ConfigFolder), "match.market").Map; }
+        catch (ConfigException) { return null; }
+    }
+
+    void ShowRoofs() => GetTree().CallGroup(Course.Roof, Node3D.MethodName.SetVisible, _overhead is null);
+
+    /// <summary>Puts up a map without a match, for pictures.</summary>
+    public void ShowPlace(MapStats? map) => BuildPlace(map);
+
+    static Node3D PlainLight()
+    {
+        var root = new Node3D();
+        root.AddChild(new DirectionalLight3D
         {
             RotationDegrees = new(-52, 38, 0), ShadowEnabled = true, LightEnergy = 0.62f, LightColor = new("fff3e0"),
             DirectionalShadowMaxDistance = 60,
         });
-        AddChild(new WorldEnvironment
+        root.AddChild(new WorldEnvironment
         {
             Environment = new Godot.Environment
             {
@@ -203,6 +263,7 @@ public partial class Main : Node3D
                 AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = new("c3d0dc"), AmbientLightEnergy = 0.42f,
             },
         });
+        return root;
     }
 
     // ---- Starting and leaving a match ----
@@ -437,7 +498,13 @@ public partial class Main : Node3D
                 _killedBy = news.From == me ? news.Blast ? "Your own grenade got you" : "You died" : news.Blast ? $"{by} got you with a grenade" : $"{by} got you";
             }
         }
-        else if (_figures.TryGetValue(news.Victim.Id, out var figure)) figure.Figure.Struck();
+        else if (_figures.TryGetValue(news.Victim.Id, out var figure)) 
+        {
+            // Bodies fall away from whoever hit them, and grenades lift them.
+            var from = news.From == me ? _camera.GlobalPosition : news.From is { Track.Ready: true } other ? other.Track.At(_now).Position.G() : default;
+            var away = from == default ? default : ((figure.Figure.Stands - from) with { Y = 0 }).Normalized();
+            figure.Figure.Struck(news.Blast ? new Vector3(GD.Randf() - 0.5f, 1, GD.Randf() - 0.5f) * 3 : away * (news.Zone == Zone.Head ? 1.9f : 1.3f));
+        }
         if (news.From == me && news.Victim != me)
         {
             _hud.Connected(news.Stopped, news.Died);
@@ -594,6 +661,7 @@ public partial class Main : Node3D
         if (result.Fired)
         {
             _gunView.Fired(Kit);
+            if (Style.Now is { } style) Effects.Case(this, _gunView.Gun, style);
             var from = Movement.Eye(_player, Kit.Movement, c.Yaw);
             _sounds.FiredByMe(Kit, from.G(), c.Yaw);
             if (_drawTrails) _trails.Pointing(from.G(), result.Direction.G());
@@ -702,8 +770,8 @@ public partial class Main : Node3D
     void HitWall(WallHit wall, Round round, bool mine)
     {
         var node = _world.LastRayNode;
-        Mark(wall.Point.G());
-        if (wall.SpeedOut > 0) Mark(wall.Exit.G());
+        Mark(wall.Point.G(), wall.Normal.G(), wall.Material);
+        if (wall.SpeedOut > 0) Mark(wall.Exit.G(), -wall.Normal.G(), wall.Material);
         if (node is Target target) target.Strike();
         _sounds.Struck(wall, round);
         if (!mine) return;
@@ -713,14 +781,20 @@ public partial class Main : Node3D
         _hitText = wall.SpeedOut > 0 ? $"through {name.ToLowerInvariant()}, {wall.SpeedIn:0} to {wall.SpeedOut:0} m/s" : $"stopped by {name.ToLowerInvariant()} at {wall.SpeedIn:0} m/s";
     }
 
-    void Mark(Vector3 at)
+    void Mark(Vector3 at, Vector3 normal, string material)
     {
+        if (Style.Now is { } style) { Keep(Effects.Impact(this, at, normal, material, style)); return; }
         var mark = new MeshInstance3D
         {
             Mesh = new BoxMesh { Size = new(0.045f, 0.045f, 0.045f) }, Position = at, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             MaterialOverride = new StandardMaterial3D { AlbedoColor = new("23272b"), Roughness = 1 },
         };
         AddChild(mark);
+        Keep(mark);
+    }
+
+    void Keep(MeshInstance3D mark)
+    {
         _marks.Enqueue(mark);
         if (_marks.Count > 120) _marks.Dequeue().QueueFree();
     }
@@ -950,6 +1024,7 @@ public partial class Main : Node3D
     }
 
     string DetailText() => new StringBuilder()
+        .AppendLine($"PICTURE\n{Engine.GetFramesPerSecond():0} frames a second, {RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame)} draws, {RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalPrimitivesInFrame) / 1e6:0.0} M triangles\n{Style.Now?.Name ?? "plain"}, {(Style.High ? "high" : "low")}, {RenderingServer.GetCurrentRenderingMethod()}\n")
         .AppendLine($"YOUR LAST MOVE\nTo full speed       {_startTime,6:0.00} s\nTo a stop           {_stopTime,6:0.00} s\n")
         .AppendLine($"YOUR LAST ROUND\n{_hitText}\nMuzzle {Kit.Ammo.MuzzleSpeed(Kit.Weapon.BarrelMm):0} m/s   Ping {_client!.PingMs} ms\n")
         .AppendLine($"SCRIPTED TIMINGS\n{_feelText}\n")

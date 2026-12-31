@@ -15,6 +15,8 @@ public partial class Menu : CanvasLayer
 
     public event Action? Solo, Host, Join, Resume, Leave;
     public event Action<string>? Deploy;
+    /// <summary>A look and whether its quality is high.</summary>
+    public event Action<string, bool>? LookChanged;
 
     public string PlayerName => _name.Text.Trim() is { Length: > 0 } n ? n : "Player";
     public string Password => _password.Text;
@@ -77,6 +79,11 @@ public partial class Menu : CanvasLayer
         Press(buttons, "Join server", () => Join?.Invoke());
         Press(buttons, "Host from this PC", () => Host?.Invoke());
 
+        // Outside the start page, so it can be changed in the middle of a match and seen at once.
+        Choice("Look", _looks, all);
+        Choice("Picture quality", _quality, all);
+        foreach (var (_, label) in Style.Offered) _looks.AddItem(label);
+        foreach (var label in new[] { "High", "Low, for a higher frame rate" }) _quality.AddItem(label);
         _loadouts.Deploy += id => Deploy?.Invoke(id);
         all.AddChild(_loadouts);
         var playing = new HBoxContainer();
@@ -114,7 +121,23 @@ public partial class Menu : CanvasLayer
         _address.Text = file.GetValue("server", "address", "").AsString();
         _kit = file.GetValue("player", "kit", "").AsString();
         _volume.Value = file.GetValue("sound", "volume", 100).AsDouble();
+        var (look, high) = SavedLook();
+        (_looks.Selected, _quality.Selected) = (Array.FindIndex(Style.Offered, o => o.Id == look), high ? 0 : 1);
+        foreach (var choice in new[] { _looks, _quality }) choice.ItemSelected += _ => { Save(); LookChanged?.Invoke(Look, High); };
         Open(false);
+    }
+
+    readonly OptionButton _looks = new(), _quality = new();
+    string Look => Style.Offered[Math.Max(0, _looks.Selected)].Id;
+    bool High => _quality.Selected != 1;
+
+    /// <summary>What was chosen last time, or day in high quality.</summary>
+    public static (string Look, bool High) SavedLook()
+    {
+        var file = new ConfigFile();
+        file.Load(Saved);
+        var look = file.GetValue("picture", "look", "day").AsString();
+        return (Style.Offered.Any(o => o.Id == look) ? look : "day", file.GetValue("picture", "high", true).AsBool());
     }
 
     readonly HSlider _volume = new() { MinValue = 0, MaxValue = 100, Step = 1, Value = 100, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
@@ -122,13 +145,13 @@ public partial class Menu : CanvasLayer
     public float Volume => (float)_volume.Value / 100;
     public event Action<float>? VolumeChanged;
 
-    void Choice(string text, OptionButton from)
+    void Choice(string text, OptionButton from, Container? into = null)
     {
         var row = new HBoxContainer();
         row.AddChild(new Label { Text = text, CustomMinimumSize = new(150, 0) });
         from.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         row.AddChild(from);
-        _start.AddChild(row);
+        (into ?? _start).AddChild(row);
     }
 
     static readonly int[] Counts = [0, 8, 16, 24, 32, 48];
@@ -166,6 +189,8 @@ public partial class Menu : CanvasLayer
         file.SetValue("player", "kit", _kit);
         file.SetValue("bots", "level", Level);
         file.SetValue("bots", "count", Bots);
+        file.SetValue("picture", "look", Look);
+        file.SetValue("picture", "high", High);
         file.SetValue("sound", "volume", _volume.Value);
         file.SetValue("bots", "team", Team);
         file.Save(Saved);
