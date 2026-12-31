@@ -226,7 +226,14 @@ public sealed partial class GameServer
     {
         var humans = Humans.Where(h => h.Alive).ToList();
         var bots = Bots.Where(b => b.Alive).ToList();
-        var taken = _round!.Step(Dt, Humans.Count(), humans.Select(h => h.Pose.Position), bots.Select(b => b.Pose.Position));
+        bool waiting = _round!.Phase == Phase.Ready;
+        var taken = _round.Step(Dt, Humans.Count(), humans.Select(h => h.Pose.Position), bots.Select(b => b.Pose.Position));
+        if (waiting && _round.Phase == Phase.Live)
+        {
+            // Friends who joined during the countdown bring their share of bots.
+            FillBots();
+            _options.Log($"Round started with {Humans.Count()} {(Humans.Count() == 1 ? "player" : "players")} and {Bots.Count()} bots");
+        }
         if (taken)
         {
             _options.Log($"Point {_round.Point} taken");

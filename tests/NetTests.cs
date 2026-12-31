@@ -211,6 +211,17 @@ public class NetTests
         s.Until(() => a.Me.Kills == 1 && a.Round.BotsLeft == left - 1);
     }
 
+    [Fact]
+    public void AFriendWhoJoinsDuringTheCountdownBringsMoreBots()
+    {
+        using var s = new Session(match: "depot");
+        var a = s.Join("Ana");
+        s.Until(() => a.Round.Phase == Phase.Ready && a.Players.Values.Count(p => p.IsBot) == 5);
+        var b = s.Join("Ben");
+        s.Until(() => b.Round.Phase == Phase.Live && b.Players.Values.Count(p => p.IsBot) == 7, 12);
+        Assert.Equal(8, b.Round.Respawns);
+    }
+
     /// <summary>A copy of the shipped files with quick rounds and no bots.</summary>
     static string QuickRounds()
     {
