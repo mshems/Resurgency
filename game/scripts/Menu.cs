@@ -90,7 +90,9 @@ public partial class Menu : CanvasLayer
             Text = """
                 W A S D  move      Shift  sprint      Space  jump      C or Ctrl  crouch      Z  prone
                 Q / E  lean      Right mouse  aim      Left mouse  fire      R  reload
-                1 / 2 or wheel  switch weapon      G / F  frag, smoke (hold, let go)      L  loadout      T  redeploy      Tab  scores      1 to 9  vote for the next match      F1  details and bullet trails      F2  trails only      F3  bots from above      Esc  menu
+                1 / 2 or wheel  switch weapon      G / F  frag, smoke (hold, let go)      L  loadout      T  redeploy
+                Tab  scores      1 to 9  vote for the next match      Esc  menu
+                F1  details and bullet trails      F2  trails only      F3  bots from above
                 """,
         };
         help.AddThemeFontSizeOverride("font_size", 15);
