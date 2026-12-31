@@ -101,9 +101,9 @@ public sealed class Dressing
     {
         var size = max - min;
         bool wide = size.X > size.Z;
-        // Slightly long, so neighbours meet without a gap showing.
-        _s.Block(Surface.Plaster, min, max, tint, 0.004f, R(0.35f, 0.62f));
         var along = wide ? Vector3.Right : Vector3.Back;
+        // Slightly long, so neighbours meet without light showing between them.
+        _s.Block(Surface.Plaster, min - along * 0.004f, max + along * 0.004f, tint, 0.0004f, R(0.35f, 0.62f));
         var across = wide ? Vector3.Back : Vector3.Right;
         float length = wide ? size.X : size.Z, thick = wide ? size.Z : size.X;
         Vector3 At(float u, float y, float v) => min with { Y = 0 } + along * u + across * v + Vector3.Up * y;
@@ -477,7 +477,7 @@ public sealed class Dressing
         }
         // Hanging dust, so the sun shows as shafts through the holes and the slatted roof.
         if (RenderingServer.GetCurrentRenderingMethod() == "forward_plus" && !_style.Clean)
-            foreach (var (at, size, thick) in new[] { (new Vector3(-4, 1.7f, -26), new Vector3(13.5f, 3.4f, 15.5f), 0.09f), (new Vector3(8, 1.7f, -26), new Vector3(9.5f, 3.4f, 15.5f), 0.09f), (new Vector3(-14, 1.6f, 20), new Vector3(11.4f, 3.2f, 11.4f), 0.045f) })
+            foreach (var (at, size, thick) in new[] { (new Vector3(-4, 1.7f, -26), new Vector3(13.5f, 3.4f, 15.5f), 0.022f), (new Vector3(8, 1.7f, -26), new Vector3(9.5f, 3.4f, 15.5f), 0.022f), (new Vector3(-14, 1.6f, 20), new Vector3(11.4f, 3.2f, 11.4f), 0.02f) })
                 _root.AddChild(new FogVolume { Position = at, Size = size, Shape = RenderingServer.FogVolumeShape.Box, Material = new FogMaterial { Density = thick, Albedo = new("efe4cf"), EdgeFade = 0.15f } });
         // Post office: a flat roof with two holes blown in it.
         var roof = C("cfc6b4", "bdb8ac");
