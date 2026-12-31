@@ -23,7 +23,8 @@ public sealed class Squad(BotStats stats, NavGrid nav, IWorld world, Random rand
 
     /// <summary>Someone standing in the ring brings everyone back to it.</summary>
     /// <param name="inside">How many stand in the ring; the rest cover it from around. More of them take a point sooner.</param>
-    public void Step(double now, IReadOnlyList<Member> members, Vector3 centre, float radius, Vector3 threatFrom, bool pressed, int inside = 1)
+    /// <param name="storm">A number for each attack on a held point, above 0. The bots gather around it first.</param>
+    public void Step(double now, IReadOnlyList<Member> members, Vector3 centre, float radius, Vector3 threatFrom, bool pressed, int inside = 1, int storm = 0)
     {
         if (now < _next || members.Count == 0) return;
         _next = now + Every;
@@ -31,7 +32,7 @@ public sealed class Squad(BotStats stats, NavGrid nav, IWorld world, Random rand
         if (Vector3.Distance(centre, _back) > 0.5f) foreach (var m in members) m.Brain.Withdrawing = false;
         _back = new(float.NaN);
         _size = members.Count;
-        Share(members, centre, radius, threatFrom, pressed, inside);
+        if (storm == 0 || !Gather(now, members, centre, radius, storm)) Share(members, centre, radius, threatFrom, pressed, inside);
         foreach (var id in _seen.Where(s => now - s.Value.Last > 15).Select(s => s.Key).ToList()) _seen.Remove(id);
         foreach (var m in members)
             if (m.Brain.Sees is { } it)
@@ -77,6 +78,59 @@ public sealed class Squad(BotStats stats, NavGrid nav, IWorld world, Random rand
             var last = _seen.Values.Where(s => now - s.Last < 8).MaxBy(s => s.Last);
             if (last is not null && random.NextSingle() < stats.SmokeChance) Hide(now, last, members.MinBy(m => Vector3.Distance(m.At, last.At)).At, members);
         }
+    }
+
+    readonly Dictionary<int, Vector3> _gather = [];
+    int _storm;
+    double _goAt;
+    bool _opened;
+
+    /// <summary>Spreads attackers over a few sides of the point, out of sight of it where possible. Returns false once it is time to go in.</summary>
+    bool Gather(double now, IReadOnlyList<Member> members, Vector3 centre, float radius, int storm)
+    {
+        if (storm != _storm)
+        {
+            (_storm, _goAt) = (storm, now + stats.GatherS);
+            _gather.Clear();
+            _opened = false;
+            _posts.Clear();
+        }
+        if (now >= _goAt) return false;
+        var eye = centre + new Vector3(0, 1.6f, 0);
+        var sides = Math.Clamp(members.Count / 2, 1, 3);
+        foreach (var (m, i) in members.Select((m, i) => (m, i)).Where(x => !_gather.ContainsKey(x.m.Id)))
+        {
+            // Every side has a leader who picks the place; the others join them.
+            if (i >= sides && _gather.Count >= sides)
+            {
+                var lead = _gather.Values.ElementAt(i % sides);
+                _gather[m.Id] = nav.Around(lead, 4, 6, random, besideCover: false).Where(p => Vector3.Distance(p, centre) > radius + 4).DefaultIfEmpty(lead).First();
+                continue;
+            }
+            var (best, most) = (m.At, float.MinValue);
+            foreach (var spot in nav.Around(centre, radius + 17, 30, random, besideCover: true))
+            {
+                var far = Vector3.Distance(spot, centre);
+                if (far < radius + 6) continue;
+                var out1 = Vector3.Normalize((spot - centre) with { Y = 0 });
+                // As far as possible from the sides already chosen, hidden, and not the long way around.
+                var apart = _gather.Values.Select(g => 1 - Vector3.Dot(out1, Vector3.Normalize((g - centre) with { Y = 0 }))).DefaultIfEmpty(1).Min();
+                var worth = apart * 1.5f + (world.Ray(eye, spot + new Vector3(0, 1.2f, 0)).Hit ? 1 : 0) - Vector3.Distance(spot, m.At) / 40;
+                if (worth > most) (most, best) = (worth, spot);
+            }
+            _gather[m.Id] = best;
+        }
+        foreach (var m in members) (m.Brain.Post, m.Brain.PostRadius) = (_gather[m.Id], 2);
+        // Two thirds of them in place is enough, and a fight already under way does not wait.
+        if (members.Count(m => Vector3.Distance(m.At, _gather[m.Id]) < 4) * 3 >= members.Count * 2) _goAt = Math.Min(_goAt, now + 1);
+        if (members.Any(m => m.Brain.Sees is not null || m.Brain.Hiding)) _goAt = Math.Min(_goAt, now + 1);
+        // A frag into the point goes ahead of them.
+        if (_goAt - now <= 1 && !_opened)
+        {
+            _opened = true;
+            if (random.NextSingle() < stats.GrenadeChance) Throw(now, new Sighting { At = centre }, members);
+        }
+        return true;
     }
 
     Vector3 Fuzz(float size) => new((random.NextSingle() - 0.5f) * 2 * size, 0, (random.NextSingle() - 0.5f) * 2 * size);

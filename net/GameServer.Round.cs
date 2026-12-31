@@ -398,6 +398,7 @@ public sealed partial class GameServer
         var taken = _assault.Step(Dt, Strength, ours.Select(h => h.Pose.Position), bots.Select(b => b.Pose.Position));
         if (_assault.Coming && !coming)
         {
+            _storm++;
             // The fallen come first, as part of those who are wanted, then others.
             foreach (var b in Foes.Where(b => !b.Alive).Take(_assault.Wanted(Strength) - bots.Count).ToList()) Spawn(b);
             FillBots();
@@ -447,7 +448,7 @@ public sealed partial class GameServer
             }
             if (next is not null && _leaving == _assault.Point && !_assault.Coming) SquadOf(2, 0).Withdraw(_now, Members(foes), Entry(next.At), next.RadiusM);
             // Coming back for a point, most go inside and the rest cover them.
-            else if (_assault.Holding) SquadOf(2, 0).Step(_now, Members(foes), Entry(point.At), point.RadiusM, Entry(entry), false, Math.Max(1, foes.Count * 2 / 3));
+            else if (_assault.Holding) SquadOf(2, 0).Step(_now, Members(foes), Entry(point.At), point.RadiusM, Entry(entry), false, Math.Max(1, foes.Count * 2 / 3), BotStats!.GatherS > 0 ? _storm : 0);
             else SquadOf(2, 0).Step(_now, Members(foes), Entry(point.At), point.RadiusM, Entry(entry), _assault.Contested || _assault.Progress > 0);
             var mates = bots.Where(b => b.Team == 1).ToList();
             if (mates.Count == 0) return;
@@ -483,6 +484,8 @@ public sealed partial class GameServer
     double _nextOrders;
     /// <summary>The point that the bots have given up, or -1.</summary>
     int _leaving = -1;
+    /// <summary>Counts the attacks on held points, so that a squad knows when a new one begins.</summary>
+    int _storm;
     /// <summary>Where the bots on the players' side stay close to.</summary>
     Vector3 _gather;
 
