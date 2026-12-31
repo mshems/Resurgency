@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Godot;
 
 namespace Resurgency.Game;
@@ -12,6 +13,18 @@ public static class Leaving
     public static void Leave(this SceneTree tree, int code = 0)
     {
         (tree.CurrentScene as Main)?.HangUp();
+        // The usual exit still runs the engine's last clean-up while its audio and other threads carry on, which can crash too.
+        try
+        {
+            if (OperatingSystem.IsWindows()) TerminateProcess(GetCurrentProcess(), (uint)code);
+            else if (OperatingSystem.IsLinux()) { fflush(0); _exit(code); }
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { }
         System.Environment.Exit(code);
     }
+
+    [DllImport("kernel32")] static extern nint GetCurrentProcess();
+    [DllImport("kernel32")] static extern bool TerminateProcess(nint process, uint code);
+    [DllImport("libc")] static extern int fflush(nint stream);
+    [DllImport("libc")] static extern void _exit(int code);
 }

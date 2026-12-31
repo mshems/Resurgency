@@ -88,6 +88,7 @@ public partial class Main : Node3D
     public bool DrawTrails { get => _drawTrails; set { _drawTrails = value; if (!value) _trails.Wipe(); } }
     public int TrailCount => _trails.Count;
     public Thrown Thrown => _thrown;
+    public Sounds Sounds => _sounds;
     public bool Playing => _client is { Joined: true, Me.Alive: true } && Kit is not null;
 
     // In an exported build the config folder sits beside the game, so it stays editable.
@@ -130,6 +131,8 @@ public partial class Main : Node3D
         _menu.Join += () => { var (host, port) = _menu.Address; Connect(host, port, _menu.PlayerName, _menu.Password); };
         _menu.Resume += Resume;
         _menu.Leave += () => Leave("");
+        _menu.VolumeChanged += v => _sounds.Volume = v;
+        _sounds.Volume = _menu.Volume;
         _menu.Deploy += id => { Choose(id); Resume(); };
 
         var args = OS.GetCmdlineUserArgs();
@@ -145,10 +148,11 @@ public partial class Main : Node3D
         int.TryParse(Value("--bots"), out _bots);
         if (int.TryParse(Value("--team"), out var team)) _team = team;
         if (OS.GetCmdlineUserArgs().Length == 0) _wanted = _menu.SavedKit;
-        if (args.Contains("--selftest") || args.Contains("--shots") || args.Contains("--demo") || args.Contains("--duel") || args.Contains("--assault") && !args.Contains("--connect")) Start(hosting: false);
+        if (args.Contains("--selftest") || args.Contains("--shots") || args.Contains("--demo") || args.Contains("--duel") || args.Contains("--soundtour") || args.Contains("--soundcheck") || args.Contains("--assault") && !args.Contains("--connect")) Start(hosting: false);
         if (args.Contains("--selftest") || args.Contains("--shots")) AddChild(new SelfTest(this, args.Contains("--shots")));
         if (args.Contains("--demo")) AddChild(new Demo(this));
         if (args.Contains("--duel")) AddChild(new Duel(this));
+        if (args.Contains("--soundtour") || args.Contains("--soundcheck")) AddChild(new SoundTour(this, args.Contains("--soundcheck")));
         if (args.Contains("--assault")) AddChild(new CoOp(this));
         if (args.Contains("--menushot")) AddChild(new MenuShot());
         if (Value("--netcheck") is { Length: > 0 } role) AddChild(new NetCheck(this, role));
@@ -236,7 +240,7 @@ public partial class Main : Node3D
         client.ShotSeen += OnShotSeen;
         client.Damaged += OnDamaged;
         client.RoundChanged += OnRound;
-        client.Said += (who, line, team) => { _hud.Talk($"{(team ? "[team] " : "")}{who.Name}: {line}"); _sounds.Play("click"); };
+        client.Said += (who, line, team) => { _hud.Talk($"{(team ? "[team] " : "")}{who.Name}: {line}"); _sounds.Play("chat"); };
         client.ThrowSeen += t => { if (client.Rules!.Catalog.Grenades.TryGetValue(t.Id, out var stats)) _thrown.Show(t, stats); };
         client.BurstSeen += b =>
         {
@@ -257,6 +261,7 @@ public partial class Main : Node3D
             (_client, _server) = (null, null);
             foreach (var id in _figures.Keys.ToList()) RemoveFigure(id);
             ClearRounds();
+            _sounds.Hush();
             _hud.Results = null;
             _hud.StopTyping();
             _hud.Visible = _gunView.Visible = false;
@@ -298,6 +303,7 @@ public partial class Main : Node3D
     {
         var rules = _client!.Rules!;
         if (BuildPlace(rules.Map)) ClearRounds();
+        _sounds.Use(rules.Sound);
         _menu.Offer(rules, _wanted);
         foreach (var id in _figures.Keys.ToList()) RemoveFigure(id);
         if (_client.Me is { } me && Kit is not null) UseKit(me.Loadout);
@@ -342,7 +348,7 @@ public partial class Main : Node3D
     {
         if (!_client!.Players.TryGetValue(shot.From, out var from)) return;
         var kit = _client.Rules!.KitOrFirst(from.Loadout).Held(shot.Slot);
-        _sounds.PlayAt(ShotSound(kit), shot.At.G(), 22 * kit.Weapon.Loudness);
+        _sounds.FiredBy(shot.From, kit, shot.At.G());
         if (_figures.TryGetValue(shot.From, out var figure)) figure.Figure.Fired(kit);
         foreach (var round in Round.Shot(shot.At, shot.Direction, kit)) Launch(round, mine: false, shot.From);
     }
@@ -356,49 +362,49 @@ public partial class Main : Node3D
         var points = _client!.Rules!.Match.Assault!.Points;
         if (now.Phase == Phase.Ready && before.Phase != Phase.Ready) { ClearRounds(); _hud.Announce("", 0); }
         // One beep for each of the last three seconds.
-        if (now.Phase == Phase.Ready && now.NextIn <= 3 && Math.Ceiling(now.NextIn) < Math.Ceiling(before.NextIn)) _sounds.Play("click");
-        if (now.Phase == Phase.Live && before.Phase == Phase.Ready) _sounds.Play("steel");
+        if (now.Phase == Phase.Ready && now.NextIn <= 3 && Math.Ceiling(now.NextIn) < Math.Ceiling(before.NextIn)) _sounds.Play("beep");
+        if (now.Phase == Phase.Live && before.Phase == Phase.Ready) _sounds.Play("horn");
         if (now.Phase == Phase.Live && now.Wave > 0)
         {
             if (now.Wave == before.Wave) return;
             _hud.Announce(now.Wave == 1 ? $"Hold {points[0].Title}. The first wave is on its way" : $"Wave {now.Wave - 1} beaten. {(now.Wave == (int)_client.Rules.Match.Assault!.Waves ? "The last one is" : "The next one is")} on its way");
-            if (now.Wave > 1) _sounds.Play("steel");
+            if (now.Wave > 1) _sounds.Play("horn");
             if (now.Wave > 1 && Playing) { _arms.Resupply(_kit); _hud.Say("Magazines and grenades restocked"); }
         }
         else if (now.Phase == Phase.Live && before.Phase != Phase.Live) _hud.Announce($"Take point {points[0].Name}: {points[0].Title}");
         else if (now.Phase == Phase.Live && now.Holding && !before.Holding)
         {
             _hud.Announce($"{points[now.Point].Title} taken. Hold it, they are coming back!");
-            _sounds.Play("steel");
+            _sounds.Play("horn");
             if (Playing) { _arms.Resupply(_kit); _hud.Say("Magazines and grenades restocked"); }
         }
         else if (now.Phase == Phase.Live && before.Holding && !now.Holding && now.Point == before.Point)
         {
             _hud.Announce($"{points[now.Point].Title} is lost. Take it again");
-            _sounds.Play("steel");
+            _sounds.Play("horn");
         }
         else if (now.Phase == Phase.Live && now.Point > before.Point)
         {
             _hud.Announce($"{points[before.Point].Title} {(before.Holding ? "held" : "taken")}. Next: {points[now.Point].Name}, {points[now.Point].Title}");
-            _sounds.Play("steel");
+            _sounds.Play("horn");
             if (Playing) { _arms.Resupply(_kit); _hud.Say("Magazines and grenades restocked"); }
         }
-        else if (now.Phase is Phase.Won or Phase.Lost && before.Phase == Phase.Live) { _hud.Announce("", 0); _hud.Big = ""; _sounds.Play("steel"); }
+        else if (now.Phase is Phase.Won or Phase.Lost && before.Phase == Phase.Live) { _hud.Announce("", 0); _hud.Big = ""; _sounds.Play("horn"); }
     }
 
     void OnSkirmish(SkirmishStats stats, RoundState before, RoundState now)
     {
         if (now.Phase == Phase.Ready && before.Phase != Phase.Ready) { ClearRounds(); _hud.Announce("", 0); }
-        if (now.Phase == Phase.Ready && now.NextIn <= 3 && Math.Ceiling(now.NextIn) < Math.Ceiling(before.NextIn)) _sounds.Play("click");
-        if (now.Phase == Phase.Live && before.Phase == Phase.Ready) { _sounds.Play("steel"); _hud.Announce("Hold every point, or outlast the other side"); }
-        if (now.Over && before.Phase == Phase.Live) { _hud.Announce("", 0); _hud.Big = ""; _sounds.Play("steel"); }
+        if (now.Phase == Phase.Ready && now.NextIn <= 3 && Math.Ceiling(now.NextIn) < Math.Ceiling(before.NextIn)) _sounds.Play("beep");
+        if (now.Phase == Phase.Live && before.Phase == Phase.Ready) { _sounds.Play("horn"); _hud.Announce("Hold every point, or outlast the other side"); }
+        if (now.Over && before.Phase == Phase.Live) { _hud.Announce("", 0); _hud.Big = ""; _sounds.Play("horn"); }
         if (now.Phase != Phase.Live || before.Skirmish is not { } old || now.Skirmish is not { } s || old.Points.Length != s.Points.Length) return;
         for (int i = 0; i < s.Points.Length; i++)
         {
             if (s.Points[i].Owner == old.Points[i].Owner || before.Phase != Phase.Live) continue;
             bool ours = s.Points[i].Owner == _client!.Me?.Team;
             _hud.Announce($"{(ours ? "Your side has" : $"The {stats.Sides[s.Points[i].Owner - 1].Name} have")} taken {stats.Points[i].Name}: {stats.Points[i].Title}");
-            _sounds.Play("steel");
+            _sounds.Play("horn");
             if (ours && Playing) { _arms.Resupply(_kit); _hud.Say("Magazines and grenades restocked"); }
         }
     }
@@ -407,11 +413,10 @@ public partial class Main : Node3D
     {
         var near = 1 - Mathf.Clamp(_camera.GlobalPosition.DistanceTo(at) / (blast.RadiusM * 2.2f), 0, 1);
         if (!Playing) return;
+        _sounds.Stun(at, blast.RadiusM);
         _pendingKick += new Vector2(0.03f * near, 0.05f * near);
         _nerves.Blast(_client!.Rules!.Body.Suppression, _camera.GlobalPosition.DistanceTo(at), blast.RadiusM);
     }
-
-    static string ShotSound(Kit kit) => kit.Weapon.Loudness < 0.6f ? "muffled" : kit.Weapon.Look.Shape == Shape.Pistol ? "pistol" : "shot";
 
     double _lastHit;
 
@@ -437,7 +442,7 @@ public partial class Main : Node3D
         {
             _hud.Connected(news.Stopped, news.Died);
             // Pellets that arrive together make one sound.
-            if (_now > _lastHit + 0.04) _sounds.Play(news.Stopped ? "thud" : "hit");
+            if (_now > _lastHit + 0.04) _sounds.Play(news.Stopped ? "blocked" : "hit");
             _lastHit = _now;
             _hitText = $"{news.Victim.Name}, {(news.Blast ? "blast" : news.Zone.ToString().ToLowerInvariant())}: {news.Amount:0} damage{(news.Stopped ? ", stopped by armor" : "")}";
         }
@@ -570,14 +575,13 @@ public partial class Main : Node3D
         if (_client.Rules!.Match.HasRounds == false && Gun.Spare.Count == 0) _arms.Resupply(_kit);
         _nerves.Step(_client.Rules!.Body.Suppression, ref _player, dt);
         Movement.Step(ref _player, c, Kit.Movement, Kit.CarriedKg, _world, dt);
-        if (_player.LandingPenalty == 1 && _before.LandingPenalty < 1) _sounds.Play("land");
-        if (_player.Grounded && _player.Speed > 0.5f && Figure.StepBetween(_before.Stride, _player.Stride)) _sounds.Play("step");
         TimeStartsAndStops(c, dt);
 
         var result = Arms.Step(ref _arms, c, _player, _kit, _world, dt);
+        _sounds.Me(_before, _player, _arms.InHand);
         if (_arms.Held != _shownWeapon) { ShowWeapon(); _sounds.Play("draw"); }
         _pendingKick += new Vector2(result.ViewKick.X, result.ViewKick.Y);
-        if (result.DryFired) _sounds.Play("click");
+        if (result.DryFired) _sounds.Play("dry");
         var ready = _arms.Ready > 0 ? _kit.Grenades[_arms.Ready - 1] : null;
         if (ready is not null && _inHand is null) _sounds.Play("pin");
         _inHand = ready;
@@ -589,9 +593,9 @@ public partial class Main : Node3D
         }
         if (result.Fired)
         {
-            _sounds.Play(ShotSound(Kit));
             _gunView.Fired(Kit);
             var from = Movement.Eye(_player, Kit.Movement, c.Yaw);
+            _sounds.FiredByMe(Kit, from.G(), c.Yaw);
             if (_drawTrails) _trails.Pointing(from.G(), result.Direction.G());
             foreach (var round in Round.Shot(from, result.Direction, Kit)) Launch(round, mine: true, _client!.Me!.Id);
             _client.SendShot(_arms.Held, from, result.Direction, _tickTime);
@@ -650,6 +654,7 @@ public partial class Main : Node3D
         {
             var (round, mesh, mine, from) = _rounds[i];
             var others = _bodies.Where(b => b.Id != from).ToList();
+            var start = round.Position;
             // Only the shooter's own game reports hits; copies of other people's rounds are for show.
             var muzzle = round.Kit.MuzzleSpeed;
             var (last, speed, gone) = (round.Position.G(), round.Velocity.Length(), round.Travelled);
@@ -668,11 +673,12 @@ public partial class Main : Node3D
                 if (w.SpeedOut > 0) Trail(w.Exit.G(), w.SpeedOut, new("ffffff"));
             }, b =>
             {
+                if (b.Id != _client.Me!.Id) _sounds.Entered(b.Point.G());
                 Trail(b.Point.G(), b.Wound.SpeedAfter, b.Wound.Stopped ? new("4aa3ff") : new("ff3ad0"));
                 if (mine && _client.Players.TryGetValue((byte)b.Id, out var victim)) _client.SendHit(victim.Id, victim.Life, b.Zone, b.Speed, round.Kit.Weapon.Sidearm ? 1 : 0);
             });
             Trail(round.Position.G(), 0);
-            if (!mine) NearMiss(round, from);
+            if (!mine) { NearMiss(round, from); _sounds.Flew(round, start); }
             if (round.Done) { mesh.QueueFree(); _rounds.RemoveAt(i); continue; }
             if (round.Travelled > 6)
             {
@@ -682,7 +688,7 @@ public partial class Main : Node3D
         }
     }
 
-    /// <summary>An enemy round that goes past close by cracks, knocks the view and spoils the aim for a moment.</summary>
+    /// <summary>An enemy round that goes past close by knocks the view and spoils the aim for a moment.</summary>
     void NearMiss(Round round, int from)
     {
         if (!Playing || !round.Lead || from == _client!.Me!.Id) return;
@@ -691,8 +697,6 @@ public partial class Main : Node3D
         if (round.Passed(_client.Me.Id, Movement.Eye(_player, Kit.Movement, _yaw), stats.NearM) is not { } distance) return;
         var flinch = _nerves.Miss(stats, distance);
         _pendingKick += new Vector2(flinch.X, flinch.Y);
-        // Only rounds faster than sound crack.
-        _sounds.Play(round.Velocity.Length() > 343 || round.Done ? "crack" : "whiz");
     }
 
     void HitWall(WallHit wall, Round round, bool mine)
@@ -700,8 +704,8 @@ public partial class Main : Node3D
         var node = _world.LastRayNode;
         Mark(wall.Point.G());
         if (wall.SpeedOut > 0) Mark(wall.Exit.G());
-        if (node is Target target) { target.Strike(); _sounds.PlayAt("steel", wall.Point.G(), 12); }
-        else _sounds.PlayAt("thud", wall.Point.G(), 4);
+        if (node is Target target) target.Strike();
+        _sounds.Struck(wall, round);
         if (!mine) return;
         LastWall = wall;
         if (node is Target) { TargetsStruck++; _hitText = $"plate at {Num.Vector3.Distance(Movement.Eye(_player, Kit.Movement, _yaw), wall.Point):0} m, {wall.SpeedIn:0} m/s"; return; }
@@ -764,13 +768,14 @@ public partial class Main : Node3D
                 _figures[p.Id] = entry;
             }
             var pose = p.Track.At(_now);
-            if (entry.Figure.Show(pose, p.Alive, kit, dt)) _sounds.PlayAt("step", pose.Position.G(), pose.Sprinting ? 7 : 4);
+            _sounds.Other(p.Id, pose, p.Alive, entry.Figure.Show(pose, p.Alive, kit, dt));
         }
     }
 
     void RemoveFigure(byte id)
     {
         if (_figures.Remove(id, out var entry)) entry.Figure.QueueFree();
+        _sounds.Forget(id);
     }
 
     void ShowSelf(float dt)
@@ -796,6 +801,7 @@ public partial class Main : Node3D
         _camera.Rotation = new(_pitch, _yaw, -shown.Lean * Mathf.DegToRad(Kit.Movement.LeanDeg) + (alive ? 0 : 0.5f));
         var watched = alive ? null : Watched();
         if (watched is not null) WatchFrom(watched);
+        _sounds.Listen(_camera.GlobalPosition, alive ? _nerves.Level : 0, dt);
         float zoom = float.Lerp(1, Kit.Weapon.Zoom, alive ? Gun.Aim : 0);
         _camera.Fov = Mathf.RadToDeg(2 * Mathf.Atan(Mathf.Tan(Mathf.DegToRad(FieldOfView / 2)) / zoom));
 

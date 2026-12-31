@@ -1,0 +1,119 @@
+// How everything sounds. Save this file while playing to hear the change.
+// Loudness is in decibels: 0 is the loudest a file can be, -6 is half of that, -20 a tenth.
+{
+  "id": "sound.mix",
+  "master_db": 0,
+  // How many sounds in the world play at once. When there are more, the least noticeable are left out.
+  "voices": 48,
+  // Metres per second. Distant shots are seen before they are heard. 0 makes every sound arrive at once.
+  "speed_of_sound": 343,
+  // Lost with each doubling of distance beyond a sound's reach. 6 is open air.
+  "fall_db": 6,
+  "silent_db": -58,
+
+  "shots": {
+    "own_db": -5,
+    "others_db": -2,
+    "reach_m": 13,
+    // Closer than near_m a shot is sharp, beyond far_m only the rolling boom is left.
+    "near_m": 25,
+    "far_m": 110,
+    "tail_db": -9,
+    // Weapons with less loudness than this use the suppressed sound.
+    "quiet_below": 0.6,
+    "quiet_db": 0,
+    "casings_m": 8
+  },
+  // By caliber. "sample" names the files in game/sounds; "pitch" below 1 is deeper.
+  "guns": {
+    "cal.light_rifle": { "sample": "light_rifle" },
+    "cal.heavy_rifle": { "sample": "heavy_rifle", "db": 2 },
+    "cal.pistol": { "sample": "pistol", "db": -1 },
+    "cal.shell": { "sample": "shotgun", "db": 2 }
+  },
+
+  // Rounds going past. They crack when faster than sound and whiz when slower.
+  "crack": {
+    "hear_m": 15,
+    "from_m": 6,
+    "ricochet_chance": 0.6,
+    "ricochet_below_deg": 28
+  },
+
+  // Echo by surroundings (0 to 1), and what a wall between you and a sound takes away.
+  "room": {
+    "open_wet": 0.02,
+    "street_wet": 0.07,
+    "room_wet": 0.2,
+    "corner_db": -3,
+    "corner_hz": 2800,
+    "behind_db": -7,
+    "behind_hz": 850
+  },
+
+  // Blasts close by dull your hearing for a while.
+  "ears": {
+    "blast_reach": 1.5,
+    "recover_s": 4,
+    "dull_hz": 600,
+    "shaken": 0.25
+  },
+
+  // What footsteps sound like on each material: concrete, wood, sand or steel.
+  "steps": {
+    "material.concrete": "concrete",
+    "material.plaster": "concrete",
+    "material.wood": "wood",
+    "material.sand": "sand",
+    "material.steel": "steel"
+  },
+
+  // Every other sound. reach_m is how far it stays at full loudness, vary how much the pitch changes each time.
+  // A higher priority keeps a sound when too many play at once.
+  "sounds": {
+    "crack": { "db": 0, "reach_m": 2, "vary": 0.08, "priority": 12 },
+    "whiz": { "db": -5, "reach_m": 1.5, "vary": 0.08, "priority": 12 },
+    "ricochet": { "db": -15, "reach_m": 4, "vary": 0.12 },
+    "impact_concrete": { "db": -11, "reach_m": 3, "vary": 0.1 },
+    "impact_plaster": { "db": -12, "reach_m": 3, "vary": 0.1 },
+    "impact_wood": { "db": -11, "reach_m": 3, "vary": 0.1 },
+    "impact_sand": { "db": -13, "reach_m": 2.5, "vary": 0.1 },
+    "impact_steel": { "db": -11, "reach_m": 5, "vary": 0.08 },
+    "impact_flesh": { "db": -11, "reach_m": 3, "vary": 0.1, "priority": 4 },
+
+    // Footsteps of other people. Your own are quieter by own_step below.
+    "step_concrete": { "db": -7, "reach_m": 2, "vary": 0.07, "priority": 8 },
+    "step_wood": { "db": -6, "reach_m": 2.4, "vary": 0.07, "priority": 8 },
+    "step_sand": { "db": -8, "reach_m": 1.8, "vary": 0.07, "priority": 8 },
+    "step_steel": { "db": -7, "reach_m": 2.8, "vary": 0.07, "priority": 8 },
+    "own_step": { "db": -15 },
+    "gear": { "db": -26, "reach_m": 1.5, "vary": 0.12 },
+    "fall": { "db": -12, "reach_m": 2.5 },
+    "casing": { "db": -25, "reach_m": 1.5, "vary": 0.1, "priority": -10 },
+
+    "dry": { "db": -16, "reach_m": 1 },
+    "magout": { "db": -17, "reach_m": 1.5, "vary": 0.03, "priority": 6 },
+    "magin": { "db": -14, "reach_m": 1.5, "vary": 0.03, "priority": 6 },
+    "bolt": { "db": -14, "reach_m": 1.5, "vary": 0.03, "priority": 6 },
+    "draw": { "db": -20, "vary": 0.04 },
+    "raise": { "db": -30, "vary": 0.08 },
+    "pin": { "db": -18, "vary": 0.02 },
+    "throw": { "db": -22, "vary": 0.05 },
+    "clink": { "db": -10, "reach_m": 2.5, "vary": 0.08, "priority": 14 },
+
+    "blast_near": { "db": 0, "reach_m": 14, "vary": 0.05, "priority": 30 },
+    "blast_far": { "db": 0, "reach_m": 20, "vary": 0.05, "priority": 30 },
+    "smoke_pop": { "db": -10, "reach_m": 4, "vary": 0.03 },
+    "hiss": { "db": -21, "reach_m": 3.5, "vary": 0.03 },
+
+    // These are not in the world: they are for the player only.
+    "hurt": { "db": -6 },
+    "hit": { "db": -15, "vary": 0.02 },
+    "blocked": { "db": -15, "vary": 0.02 },
+    "beep": { "db": -18, "vary": 0 },
+    "chat": { "db": -22, "vary": 0 },
+    "horn": { "db": -14, "vary": 0 },
+    "ringing": { "db": -22, "vary": 0 },
+    "wind": { "db": -30, "vary": 0 }
+  }
+}
