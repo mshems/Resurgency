@@ -11,15 +11,19 @@ public struct Pose
     public float Reload;              // progress, 0 when not reloading
     public float Stride;              // walk cycle, radians
     public float Breath;              // radians; only ever set for drawing, and moves things by millimetres
+    public float Away;                // 1 with the weapon in hand all the way put away, while switching or throwing
+    public float Throw;               // as in Arms
+    public Vector3 Give;              // only ever set for drawing: how far a knock or a change of pace has thrown the chest, a few centimetres
+    public int Grenade;               // which one is being thrown, from 1
     public bool Sprinting, Grounded;
     public bool Sidearm;              // holding the short weapon
 
-    public static Pose Of(in PlayerState p, in Arms a, float yaw, float pitch) => Of(p, a.InHand, yaw, pitch) with { Sidearm = a.Held == 1 };
+    public static Pose Of(in PlayerState p, in Arms a, float yaw, float pitch) => Of(p, a.InHand, yaw, pitch) with { Sidearm = a.Held == 1, Throw = a.Throw, Grenade = a.Throw > 0 ? a.Last : 0 };
 
     public static Pose Of(in PlayerState p, in GunState g, float yaw, float pitch) => new()
     {
         Position = p.Position, Velocity = p.Velocity, Yaw = yaw, Pitch = pitch, Height = p.Height, Lean = p.Lean,
-        Aim = g.Aim, Lowered = MathF.Max(g.Lowered, g.Away), Reload = g.Reload, Stride = p.Stride, Sprinting = p.Sprinting, Grounded = p.Grounded,
+        Aim = g.Aim, Lowered = g.Lowered, Away = g.Away, Reload = g.Reload, Stride = p.Stride, Sprinting = p.Sprinting, Grounded = p.Grounded,
     };
 
     public static Pose Lerp(in Pose a, in Pose b, float t)
@@ -33,6 +37,8 @@ public struct Pose
         pose.Lean = float.Lerp(a.Lean, b.Lean, t);
         pose.Aim = float.Lerp(a.Aim, b.Aim, t);
         pose.Lowered = float.Lerp(a.Lowered, b.Lowered, t);
+        if (a.Sidearm == b.Sidearm) pose.Away = float.Lerp(a.Away, b.Away, t);
+        if (a.Throw > 0 && b.Throw > a.Throw) pose.Throw = float.Lerp(a.Throw, b.Throw, t);
         // A reload that starts or ends between two updates has nothing to blend with.
         if (a.Reload > 0 && b.Reload > a.Reload) pose.Reload = float.Lerp(a.Reload, b.Reload, t);
         pose.Stride = a.Stride + MathF.IEEERemainder(b.Stride - a.Stride, MathF.Tau) * t;
@@ -105,8 +111,10 @@ public static class Hitbox
         {
             var shoulder = body.Neck + Vector3.Transform(new(0.215f * side, 0, 0), body.Chest);
             var hand = gun + Vector3.Transform(side > 0 ? new Vector3(0, -0.06f, 0.15f) : SupportHand(p.Reload, p.Sidearm), gunTurn);
+            var bend = new Vector3(side * (side > 0 ? 0.6f : 0.3f), -1, 0.2f);
+            if (p.Away > 0 || p.Throw > 0) (hand, bend) = Busy(p, body, side, hand, bend);
             hand.Y = MathF.Max(hand.Y, 0.06f);
-            var (elbow, wrist) = Limb.Reach(shoulder, hand, ArmBone, ArmBone, new(side * (side > 0 ? 0.6f : 0.3f), -1, 0.2f));
+            var (elbow, wrist) = Limb.Reach(shoulder, hand, ArmBone, ArmBone, bend);
             elbow.Y = MathF.Max(elbow.Y, 0.06f);
             // The shoulder is the top of the upper arm, so armor can cover it on its own.
             var cap = Vector3.Lerp(shoulder, elbow, 0.42f);
@@ -158,9 +166,46 @@ public static class Hitbox
         turn = Quaternion.Slerp(turn, Quaternion.CreateFromYawPitchRoll(0.85f + 0.12f * beat, -0.35f, 0), low);
         hold += new Vector3(-0.03f, 0.03f, 0.03f) * load;
         turn *= Quaternion.CreateFromYawPitchRoll(0.15f * load, 0.4f * load, -0.5f * load);
+        // Put away, the main weapon hangs across the front on its sling and the short one is at the hip.
+        float away = Smooth(p.Away);
         // The weapon rides with the chest, less so when it is held to the eye.
         var at = body.Rest + body.Sway * (1 - 0.35f * aim) + hold;
+        if (away > 0)
+        {
+            var chest = body.Neck - body.Spine * 0.105f;
+            var rest = p.Sidearm ? body.Hip + Vector3.Transform(new(0.21f, -0.03f, -0.03f), body.Pelvis) : chest + Vector3.Transform(Slung, body.Chest);
+            var way = p.Sidearm ? body.Pelvis * Quaternion.CreateFromYawPitchRoll(0, -1.35f, 0) : body.Chest * SlungTurn;
+            at = Vector3.Lerp(at, rest, away);
+            turn = Quaternion.Slerp(turn, way, away);
+        }
         return (at with { Y = MathF.Max(at.Y, 0.14f) }, turn);
+    }
+
+    /// <summary>Where the main weapon hangs while something else is in hand, from the middle of the chest.</summary>
+    public static readonly Vector3 Slung = new(-0.05f, -0.23f, -0.2f);
+    public static readonly Quaternion SlungTurn = Quaternion.CreateFromYawPitchRoll(0.75f, -0.95f, 0);
+
+    /// <summary>What a hand does instead of holding the weapon: going to the hip for the other one, or throwing.</summary>
+    static (Vector3 Hand, Vector3 Bend) Busy(in Pose p, in Frame body, int side, Vector3 hand, Vector3 bend)
+    {
+        float ready = Math.Clamp(p.Throw * 2, 0, 1), after = Math.Clamp(p.Throw * 2 - 1, 0, 1);
+        var neck = body.Neck;
+        Vector3 From(float x, float y, float z) => neck + new Vector3(x, y, z);
+        if (side < 0)
+        {
+            // The left hand pulls the pin, then steadies whatever hangs in front. With only a sidearm it waits at the chest.
+            if (p.Sidearm) hand = Vector3.Lerp(hand, From(-0.1f, -0.3f, -0.27f), Smooth(p.Away * 1.5f));
+            float pin = Smooth(ready / 0.25f) * (1 - Smooth((ready - 0.45f) / 0.3f));
+            return (Vector3.Lerp(hand, From(-0.03f, -0.23f, -0.29f), pin), bend);
+        }
+        if (!p.Sidearm) hand = Vector3.Lerp(hand, body.Hip + Vector3.Transform(new(0.21f, 0.03f, 0.05f), body.Pelvis), Smooth((p.Away - 0.45f) * 2));
+        if (p.Throw <= 0) return (hand, bend);
+        // To the pin, back beside the head, over the top, and down across the body.
+        var path = Vector3.Lerp(From(0.04f, -0.22f, -0.28f), From(0.36f, 0.15f, 0.15f), Smooth((ready - 0.4f) / 0.55f));
+        path = Vector3.Lerp(path, From(0.22f, 0.3f, -0.36f), Smooth(after / 0.35f));
+        path = Vector3.Lerp(path, From(-0.06f, -0.2f, -0.4f), Smooth((after - 0.3f) / 0.45f));
+        float busy = Smooth(ready / 0.3f) * (1 - Smooth((after - 0.7f) / 0.3f));
+        return (Vector3.Lerp(hand, path, busy), Vector3.Lerp(bend, new(1, -0.35f, 0.25f), busy * Smooth((ready - 0.4f) / 0.4f) * (1 - Smooth((after - 0.3f) / 0.4f))));
     }
 
     /// <summary>The left hand on the weapon: on the handguard, or fetching a magazine during a reload.</summary>
@@ -227,13 +272,18 @@ public static class Hitbox
             // A clip leans for swinging arms; hands on a weapon hold the chest steadier and more upright.
             float low = Smooth(p.Lowered), steady = 0.45f + 0.2f * low;
             float blade = p.Sidearm ? -0.08f : -(0.3f + 0.14f * Smooth(p.Aim) - 0.2f * low);
+            // A throw winds the chest up to the right, then brings it round and over.
+            float wound = Smooth((p.Throw * 2 - 0.4f) / 0.55f), thrown = Smooth((p.Throw * 2 - 1) / 0.45f), done = Smooth((p.Throw * 2 - 1.6f) / 0.4f);
+            blade += (0.32f - 0.6f * wound + 0.95f * thrown) * Smooth(p.Throw * 6) * (1 - done);
             var spine = _stand.Spine;
-            float ahead = MathF.Atan2(-spine.Z, spine.Y) * float.Lerp(0.6f + 0.15f * low, 1, bent), over = spine.X * 0.6f;
+            float ahead = MathF.Atan2(-spine.Z, spine.Y) * float.Lerp(0.6f + 0.15f * low, 1, bent) + (-0.1f * wound + 0.32f * thrown) * (1 - done), over = spine.X * 0.6f;
             // Leaning round a corner slides the head and chest sideways, matching the camera.
             float lean = p.Lean * m.LeanOffsetM * (1 - Tip), roll = MathF.Atan2(lean * 0.65f, Back);
             var bob = new Vector3(_stand.Hips.X * 0.7f, (_stand.Hips.Y - Middle(bent)) * float.Lerp(0.42f, 0.8f, bent), 0) * up * move + new Vector3(MathF.Sin(p.Breath * 0.37f) * 0.006f, MathF.Sin(p.Breath) * 0.005f, 0) * _still;
 
-            var upright = Spin(blade * up + (_stand.Chest * steady + _hips * 0.25f + MathF.Sin(p.Breath * 0.37f + 1) * 0.02f * _still) * up);
+            // Crawling rolls the shoulders from one elbow to the other.
+            float crawl = MathF.Sin(p.Stride) * Smooth(Tip) * MathF.Min(1, _speed / m.ProneSpeed);
+            var upright = Spin(blade * up + (_stand.Chest * steady + _hips * 0.25f + MathF.Sin(p.Breath * 0.37f + 1) * 0.02f * _still) * up + crawl * 0.2f);
             var tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -roll - over) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -float.Lerp(ahead, 77 * MathF.PI / 180, Smooth(Tip)));
             Chest = tilt * upright;
             Spine = Vector3.Transform(Vector3.UnitY, tilt);
@@ -245,9 +295,18 @@ public static class Hitbox
             var neck = new Vector3(lean * 0.65f, p.Height - NeckDown, 0.02f + 0.08f * MathF.Sin(ahead) * up);
             Rest = Vector3.Lerp(neck - new Vector3(0, 0.105f, 0), new(0, p.Height - 0.25f, 0.34f), drop);
             Neck = Vector3.Lerp(neck + bob, new(0, p.Height - 0.23f, 0.14f), drop);
-            Sway = bob;
+            Sway = bob + new Vector3(crawl * 0.035f, MathF.Abs(crawl) * 0.02f, MathF.Cos(p.Stride * 2) * 0.03f * Smooth(Tip) * MathF.Min(1, _speed / m.ProneSpeed));
+            Neck += new Vector3(crawl * 0.03f, 0, 0);
             Hip = Neck - Spine * Back;
             if (Hip.Y < 0.12f) Hip = Hip with { Y = 0.12f };
+            if (p.Give != default)
+            {
+                var give = Vector3.Transform(p.Give, Quaternion.Conjugate(Facing)) * up;
+                (Neck, Head, Rest) = (Neck + give, Head + give * 0.8f, Rest + give);
+                Spine = Vector3.Normalize(Neck - Hip);
+                // The struck side is turned away, and the chest folds with it.
+                Chest = Quaternion.CreateFromAxisAngle(Vector3.UnitX, give.Z * 3) * Spin(-give.X * 4) * Chest;
+            }
             Gaze = Quaternion.Slerp(Quaternion.Identity, tilt, 0.12f * up) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, p.Pitch * 0.5f);
         }
 
