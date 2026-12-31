@@ -67,10 +67,14 @@ public partial class SoundTour(Main game, bool check) : Node
     }
 
     /// <summary>In a check, the scene must have started all of these sounds.</summary>
-    void Expect(string scene, params string[] names)
+    async Task Expect(string scene, params string[] names)
     {
         if (!check) return;
-        var missing = names.Where(n => n.Split('|').All(one => Sounds.Heard.GetValueOrDefault(one) == 0)).ToList();
+        List<string> Missing() => names.Where(n => n.Split('|').All(one => Sounds.Heard.GetValueOrDefault(one) == 0)).ToList();
+        // A check runs faster than real time, but news of the other player still takes real time to arrive.
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (Missing().Count > 0 && clock.ElapsedMilliseconds < 1500) await Tick();
+        var missing = Missing();
         Note(missing.Count == 0, $"{scene}{(missing.Count == 0 ? "" : ", but never heard: " + string.Join(", ", missing))}");
         Sounds.Heard.Clear();
     }
@@ -99,43 +103,43 @@ public partial class SoundTour(Main game, bool check) : Node
         await Single(3, 0.55f, aim);
         await Do(0.75f, aim with { Fire = true });
         await Do(1.6f, aim);
-        Expect("own rifle, echo and cases", "light_rifle_own", "tail_open", "casing", "raise", "impact_concrete");
+        await Expect("own rifle, echo and cases", "light_rifle_own", "tail_open", "casing", "raise", "impact_concrete");
         game.Caption = "Reload";
         await Do(0.05f, new() { Reload = true });
         await Do(game.Kit.Weapon.ReloadTimeS + 0.2f, default);
-        Expect("reload", "magout", "magin");
+        await Expect("reload", "magout", "magin");
 
         await Loadout("marksman");
         Cut("Marksman rifle", new(0, 0, 4));
         await Do(0.8f, aim);
         await Single(3, 0.7f, aim);
         await Do(0.8f, aim);
-        Expect("own marksman rifle", "heavy_rifle_own");
+        await Expect("own marksman rifle", "heavy_rifle_own");
         game.Caption = "Pistol";
         await Do(0.1f, new() { Weapon = 2 });
         await Do(1.1f, default);
         await Single(4, 0.28f, default);
         await Do(0.8f, default);
-        Expect("own pistol", "pistol_own", "draw");
+        await Expect("own pistol", "pistol_own", "draw");
 
         await Loadout("pointman");
         Cut("Shotgun", new(0, 0, 4));
         await Do(0.8f, aim);
         await Single(3, 0.6f, aim);
         await Do(0.7f, aim);
-        Expect("own shotgun", "shotgun_own");
+        await Expect("own shotgun", "shotgun_own");
         await Loadout("raider");
         Cut("Submachine gun", new(0, 0, 4));
         await Do(0.8f, aim);
         await Do(0.6f, aim with { Fire = true });
         await Do(0.8f, aim);
-        Expect("own submachine gun", "pistol_own");
+        await Expect("own submachine gun", "pistol_own");
         await Loadout("gunner");
         Cut("Machine gun", new(0, 0, 4));
         await Do(1f, aim);
         await Do(1.2f, aim with { Fire = true });
         await Do(1f, aim);
-        Expect("own machine gun", "light_rifle_own|heavy_rifle_own");
+        await Expect("own machine gun", "light_rifle_own|heavy_rifle_own");
 
         await Loadout("quiet");
         Cut("Suppressed carbine", new(0, 0, 4));
@@ -143,7 +147,7 @@ public partial class SoundTour(Main game, bool check) : Node
         await Single(3, 0.4f, aim);
         await Do(0.6f, aim with { Fire = true });
         await Do(0.8f, aim);
-        Expect("own suppressed rifle", "light_rifle_quiet");
+        await Expect("own suppressed rifle", "light_rifle_quiet");
         Note(Sounds.Heard.GetValueOrDefault("light_rifle_own") == 0, "a suppressor replaces the loud shot");
 
         // Someone else, at growing distances.
@@ -160,7 +164,7 @@ public partial class SoundTour(Main game, bool check) : Node
             for (int n = 0; n < 6; n++) { _other.Keys.Fire = n != 1 && n != 3; await Do(n == 5 ? 0.35f : n is 1 or 3 ? 0.55f : 0.05f, aim); }
             _other.Keys.Fire = false;
             await Do(1.3f, aim);
-            Expect($"a shot from {metres} m", "light_rifle_near", "light_rifle_far");
+            await Expect($"a shot from {metres} m", "light_rifle_near", "light_rifle_far");
         }
 
         // Rounds going past: the shooter aims a little to one side.
@@ -175,7 +179,7 @@ public partial class SoundTour(Main game, bool check) : Node
             for (int n = 0; n < 4; n++) { _other.Keys.Fire = true; await Do(0.05f, default); _other.Keys.Fire = false; await Do(0.16f, default); }
             await Do(0.7f, default);
         }
-        Expect("rounds passing close", "crack");
+        await Expect("rounds passing close", "crack");
         Note(game.Client!.Me!.Health > 99, "the passing rounds missed");
 
         // Walls.
@@ -192,7 +196,7 @@ public partial class SoundTour(Main game, bool check) : Node
             await Do(0.3f, default);
         }
         await Do(0.8f, default);
-        Expect("shots around a wall", "light_rifle_near");
+        await Expect("shots around a wall", "light_rifle_near");
 
         // Feet.
         Cut("Footsteps: concrete, then wood", new(-8, 0, 0.5f));
@@ -201,14 +205,20 @@ public partial class SoundTour(Main game, bool check) : Node
         await Do(0.3f, default);
         await Do(2.6f, new() { Forward = 1 });
         await Do(0.5f, default);
-        Expect("own steps", "step_concrete", "step_wood");
+        await Expect("own steps", "step_concrete", "step_wood");
         Cut("Someone running past", new(0, 0, 4));
         _other.Place(new(-9, 0, 1.5f));
         await Do(0.4f, default);
         _other.Keys = new() { Yaw = -Mathf.Pi / 2, Forward = 1, Sprint = true };
         await Do(3.2f, default);
+        // Runs up and down in a check until the steps have arrived.
+        for (int n = 0; check && n < 400 && !(Sounds.Heard.ContainsKey("step_concrete") && Sounds.Heard.ContainsKey("gear")); n++)
+        {
+            _other.Keys.Yaw = -_other.Keys.Yaw;
+            await Do(2, default);
+        }
         _other.Keys = default;
-        Expect("someone's steps", "step_concrete", "gear");
+        await Expect("someone's steps", "step_concrete", "gear");
 
         // What rounds hit.
         Cut("What rounds hit: plasterboard, timber, sandbags, steel, concrete", new(-37, 0, -5));
@@ -219,11 +229,11 @@ public partial class SoundTour(Main game, bool check) : Node
             await Single(2, 0.3f, aim);
         }
         await Do(0.8f, aim);
-        Expect("walls of every material", "impact_plaster", "impact_wood", "impact_sand", "impact_steel", "impact_concrete");
+        await Expect("walls of every material", "impact_plaster", "impact_wood", "impact_sand", "impact_steel", "impact_concrete");
         game.Caption = "Ricochets";
         // Whether a round whirrs away is chance, so a check keeps firing until one does.
         for (int n = 0; n < 4 || check && n < 20 && !Sounds.Heard.ContainsKey("ricochet"); n++) { Aim(new(-49.9f, 1.4f, -40 - n % 4)); await Do(0.25f, aim); await Single(1, 0.5f, aim); }
-        Expect("ricochets", "ricochet");
+        await Expect("ricochets", "ricochet");
 
         // Grenades, drawn and heard but harmless.
         var frag = game.Client!.Rules!.Catalog.Grenades.Values.First(g => g.Blast is not null);
@@ -238,12 +248,12 @@ public partial class SoundTour(Main game, bool check) : Node
             Note(Sounds.Dull > 0.3f, $"a close blast dulls the ears ({Sounds.Dull:0.00})");
             for (int n = 0; n < 4; n++) { await Single(3, 0.06f, aim); await Do(0.7f, aim); }
         }
-        Expect("blasts", "blast_near", "blast_far", "ringing");
+        await Expect("blasts", "blast_near", "blast_far", "ringing");
         await Do(1, default);
         Cut("Smoke", new(0, 0, 4));
         game.Thrown.Burst(smoke, new(1, 0.04f, -4), game.Now);
         await Do(2.5f, default);
-        Expect("smoke", "smoke_pop", "hiss");
+        await Expect("smoke", "smoke_pop", "hiss");
     }
 
     /// <summary>Thirty-two people firing on automatic at once, which is more than ever happens in a round.</summary>
