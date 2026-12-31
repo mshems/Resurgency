@@ -341,6 +341,7 @@ public sealed partial class GameServer : IDisposable
             _smokeIds[_smoke.Add(smoke, at, _now)] = id;
         }
         if (stats.Blast is not { } blast) return;
+        if (from.Team == 1 && _assault?.Blast(at, _world!) == true) _options.Log($"{from.Name} blew up the supplies at point {_assault.Point + 1}");
         foreach (var b in Bots.Where(b => b.Team != from.Team)) b.Bot!.Nerves.Blast(Rules.Body.Suppression, Vector3.Distance(b.Pose.Position, at), blast.RadiusM);
         foreach (var hit in hits)
             if (_players.TryGetValue(hit.Id, out var victim) && victim.Alive && victim.Life == hit.Life)

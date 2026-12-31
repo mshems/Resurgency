@@ -19,6 +19,8 @@ public class BotTests
     [InlineData("harbor")]
     [InlineData("market_holdout")]
     [InlineData("harbor_holdout")]
+    [InlineData("market_raid")]
+    [InlineData("depot_raid")]
     public void EverySpawnAndPointCanBeWalkedTo(string match)
     {
         var rules = Rules.Build(ConfigStore.Load(Shipped.Folder), match);
@@ -64,6 +66,8 @@ public class BotTests
     [InlineData("harbor")]
     [InlineData("market_holdout")]
     [InlineData("harbor_holdout")]
+    [InlineData("market_raid")]
+    [InlineData("depot_raid")]
     public void ABotReachesEveryPoint(string match)
     {
         var rules = Rules.Build(ConfigStore.Load(Shipped.Folder), match);
@@ -344,6 +348,37 @@ public class BotTests
         Begin();
         while (!round.Step(Dt, 1, [], at)) { }
         Assert.Equal(Phase.Lost, round.Phase);
+    }
+
+    [Fact]
+    public void SuppliesAreDestroyedByAFragNearbyOrACharge()
+    {
+        var rules = Rules.Build(ConfigStore.Load(Shipped.Folder), "market_raid");
+        var (stats, world) = (rules.Match.Assault!, rules.Map!.World());
+        var round = new Assault(stats, 0, new Certain());
+        round.Start(1);
+        var (first, second) = (stats.Points[0], stats.Points[1]);
+        var crate = (first.Supplies[0].Min + first.Supplies[0].Max) / 2;
+        // The side of the crates that faces the ring.
+        var beside = first.OnSupplies(V(first.At)) + Vector3.Normalize(V(first.At) - crate) with { Y = 0 } * 1.2f + new Vector3(0, 0.05f, 0);
+        Assert.False(round.Blast(beside, world), "nothing counts before the start");
+        while (round.Phase == Phase.Ready) round.Step(Dt, 1, [V(first.At)], []);
+        Assert.False(round.Blast(beside + new Vector3(0, 0, 9), world), "too far away");
+        Assert.True(round.Blast(beside, world));
+        Assert.False(round.Blast(beside, world), "only once");
+        // It counts whoever stands there, and the bots do not come back for a burnt stack.
+        Assert.True(round.Step(Dt, 1, [], [V(first.At)]) || round.Over);
+        Assert.Equal((1, false, Phase.Live), (round.Point, round.Holding, round.Phase));
+        // The other way: a charge, with no bot near.
+        int ticks = 0;
+        while (!round.Step(Dt, 1, [V(second.At)], [])) ticks++;
+        Assert.Equal(second.TakeS, ticks * Dt, 0.1f);
+        Assert.Equal((2, false), (round.Point, round.Holding));
+        // A wall between them saves the last one: the post office wall is just east of these crates.
+        var last = stats.Points[2];
+        var outside = new Vector3(last.Supplies[0].Max.X + 1.2f, 0.05f, last.Supplies[0].Min.Z + 1);
+        Assert.True(Vector3.Distance(outside, last.OnSupplies(outside)) < last.BlastM);
+        Assert.False(round.Blast(outside, world), "through a wall");
     }
 
     /// <summary>How attackers reach a held point: how far apart the directions are that they come from, and the seconds between the first and the fourth.</summary>

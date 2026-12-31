@@ -43,6 +43,7 @@ public sealed class Assault(AssaultStats stats, int bots = 0, Random? random = n
     /// <summary>Those who take part in a counter-attack have set out.</summary>
     public bool Coming => Holding && HoldLeft <= stats.CounterS;
     int _countered = -1;
+    bool _blown;
     /// <summary>In a holdout, the wave that is coming or being fought, from 1. Otherwise 0.</summary>
     public int Wave { get; private set; }
     bool Holdout => stats.Waves > 0;
@@ -53,7 +54,7 @@ public sealed class Assault(AssaultStats stats, int bots = 0, Random? random = n
 
     public void Start(int players)
     {
-        (Point, Progress, Contested, Holding, _countered, Wave) = (0, 0, false, false, -1, 0);
+        (Point, Progress, Contested, Holding, _countered, Wave, _blown) = (0, 0, false, false, -1, 0, false);
         Supply(players);
         Ready();
     }
@@ -100,12 +101,13 @@ public sealed class Assault(AssaultStats stats, int bots = 0, Random? random = n
         Contested = inside > 0 && defenders.Any(p => Inside(point, p));
         if (inside > 0 && !Contested) Progress += dt / point.TakeS * (1 + 0.5f * (inside - 1));
         else if (inside == 0) Progress = MathF.Max(0, Progress - dt / point.TakeS / 2);
+        if (_blown) Progress = 1;
         if (Progress >= 1)
         {
-            (Progress, Contested) = (0, false);
+            (Progress, Contested, _blown) = (0, false, false);
             // Each point pays once, and is fought over again once at most.
             if (_countered < Point) Respawns += (int)MathF.Round(stats.RespawnsPerPoint * Crowd(players));
-            if (Point < stats.Points.Length - 1 && _countered < Point && stats.CounterS > 0 && (random?.NextSingle() ?? 1) < stats.CounterChance)
+            if (!point.IsSupplies && Point < stats.Points.Length - 1 && _countered < Point && stats.CounterS > 0 && (random?.NextSingle() ?? 1) < stats.CounterChance)
             {
                 (_countered, Holding, HoldLeft, Reinforcements) = (Point, true, stats.CounterDelayS + stats.CounterS, 0);
                 return true;
@@ -115,6 +117,17 @@ public sealed class Assault(AssaultStats stats, int bots = 0, Random? random = n
         }
         if (TimeLeft <= 0 || (standing == 0 && Respawns == 0)) End(Phase.Lost);
         return false;
+    }
+
+    /// <summary>A frag from the players' side went off here. Returns true when it destroys the supplies in play.</summary>
+    public bool Blast(Vector3 at, IWorld world)
+    {
+        if (Phase != Phase.Live || Holding || _blown || !Current.IsSupplies) return false;
+        var crate = Current.OnSupplies(at);
+        if (Vector3.Distance(at, crate) > Current.BlastM) return false;
+        // A wall in between saves them.
+        var hit = world.Ray(at + new Vector3(0, 0.1f, 0), crate);
+        return _blown = !hit.Hit || Vector3.Distance(hit.Point, Current.OnSupplies(hit.Point)) < 0.1f;
     }
 
     void NextWave() => (Wave, Holding, HoldLeft, Reinforcements, Progress, Contested) = (Wave + 1, true, stats.CounterDelayS + stats.CounterS, 0, 0, false);

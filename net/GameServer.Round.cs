@@ -414,7 +414,7 @@ public sealed partial class GameServer
         {
             var held = Rules.Match.Assault!.Points[point];
             bool lost = holding && _assault.Point == point && !_assault.Holding && _round.Phase != Phase.Won;
-            _options.Log(wave > 0 ? lost ? $"Overrun by wave {wave}" : $"Wave {wave} beaten" : $"Point {point + 1} {(lost ? "lost again" : holding ? "held" : "taken")}");
+            _options.Log(wave > 0 ? lost ? $"Overrun by wave {wave}" : $"Wave {wave} beaten" : $"Point {point + 1} {(lost ? "lost again" : holding ? "held" : held.IsSupplies ? "destroyed" : "taken")}");
             if (!holding) foreach (var p in ours.Where(h => Contest.Inside(held, h.Pose.Position))) { p.Taken++; Describe(p); SendAll(); }
             if (lost) _leaving = -1;
             if (_round.Phase == Phase.Live)

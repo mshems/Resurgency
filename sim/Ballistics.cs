@@ -43,7 +43,7 @@ public sealed class Rules
             Body = store.Build<BodyStats>("body.human"),
             MatchId = match,
             Match = chosen,
-            Map = chosen.Map == "" ? null : store.Build<MapStats>(chosen.Map),
+            Map = chosen.Map == "" ? null : store.Build<MapStats>(chosen.Map).With(chosen.Assault?.Points.SelectMany(p => p.Supplies) ?? []),
             Bot = (chosen.Assault?.Bot ?? chosen.Skirmish?.Bot) is { } bot ? store.Build<BotStats>(bot) : null,
         };
         if (rules.Kits.Count == 0) throw new ConfigException("no loadout files found");
