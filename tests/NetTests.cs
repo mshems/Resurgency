@@ -14,9 +14,9 @@ public sealed class Session : IDisposable
     public BadLine? Line { get; }
     public double Now => _clock.Elapsed.TotalSeconds;
 
-    public Session(int oneWayMs = 0, int jitterMs = 0, double loss = 0, string password = "", string? config = null, int max = 16, string match = "")
+    public Session(int oneWayMs = 0, int jitterMs = 0, double loss = 0, string password = "", string? config = null, int max = 16, string match = "", int team = -1)
     {
-        Server = new GameServer(new() { Port = 0, Password = password, ConfigFolder = config ?? Shipped.Folder, Dummies = false, MaxPlayers = max, Match = match });
+        Server = new GameServer(new() { Port = 0, Password = password, ConfigFolder = config ?? Shipped.Folder, Dummies = false, MaxPlayers = max, Match = match, Team = team });
         _open.Add(Server);
         if (oneWayMs > 0 || loss > 0) _open.Add(Line = new BadLine(Server.Port, oneWayMs, jitterMs, loss));
     }
@@ -264,7 +264,7 @@ public class NetTests
     }
 
     /// <summary>A copy of the shipped files with quick rounds and no bots.</summary>
-    static string QuickRounds()
+    static string QuickRounds(string counter = "0")
     {
         var folder = Directory.CreateTempSubdirectory("resurgency").FullName;
         foreach (var file in Directory.GetFiles(Shipped.Folder, "*.json", SearchOption.AllDirectories))
@@ -273,7 +273,7 @@ public class NetTests
             Directory.CreateDirectory(Path.GetDirectoryName(to)!);
             var text = File.ReadAllText(file);
             if (text.Contains("\"assault\""))
-                foreach (var (name, value) in new[] { ("bots", "0"), ("bots_per_extra_player", "0"), ("reinforcements", "0"), ("reinforcements_per_extra_player", "0"), ("start_s", "1"), ("take_s", "0.5") })
+                foreach (var (name, value) in new[] { ("bots", "0"), ("bots_per_extra_player", "0"), ("reinforcements", "0"), ("reinforcements_per_extra_player", "0"), ("start_s", "1"), ("take_s", "0.5"), ("counter_chance", counter), ("counter_delay_s", "0"), ("counter_s", "2") })
                     text = System.Text.RegularExpressions.Regex.Replace(text, $"\"{name}\": [0-9.]+", $"\"{name}\": {value}");
             File.WriteAllText(to, text);
         }
@@ -318,6 +318,32 @@ public class NetTests
             Assert.Equal((0, 0, 0), (b.Players[a.Me!.Id].Taken, b.Votes.Count, b.Round.Point));
             Assert.Equal((1, "Veteran"), (b.Me!.Team, b.Level));
             s.Until(() => a.Round.Phase == Phase.Live);
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    [Fact]
+    public void BotsFillPlacesOnThePlayersSideAndAPointCanBeHeld()
+    {
+        var folder = QuickRounds(counter: "1");
+        try
+        {
+            using var s = new Session(config: folder, match: "depot", team: 3);
+            var a = s.Join("Ana");
+            IEnumerable<Peer> Mates() => a.Players.Values.Where(p => p.Id >= 100 && p.Team == 1);
+            s.Until(() => a.Joined && Mates().Count() == 2);
+            var b = s.Join("Ben");
+            s.Until(() => b.Joined && Mates().Count() == 1 && a.Round.Phase == Phase.Live);
+            void Stand()
+            {
+                var at = a.Rules!.Match.Assault!.Points[0].At;
+                a.SendPose(new Pose { Position = new(at[0], at[1], at[2]), Height = 1.75f, Grounded = true }, s.Now);
+            }
+            s.Until(() => a.Round.Holding, 5, Stand);
+            Assert.Equal((0, 1), (a.Round.Point, a.Me!.Taken));
+            // Nobody comes in this one, so the point is kept.
+            s.Until(() => a.Round.Point == 1, 5, Stand);
+            Assert.False(a.Round.Holding);
         }
         finally { Directory.Delete(folder, true); }
     }

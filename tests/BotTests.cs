@@ -239,4 +239,42 @@ public class BotTests
         round.Step(Dt, 1, [], []);
         Assert.Equal(Phase.Lost, round.Phase);
     }
+
+    sealed class Certain : Random { public override float NextSingle() => 0; }
+
+    [Fact]
+    public void BotsComeBackOnceForAPointAndMayRetakeIt()
+    {
+        var at = new[] { V(Assault.Points[0].At) };
+        Assault Taken()
+        {
+            var round = new Assault(Assault, random: new Certain());
+            round.Start(1);
+            while (round.Phase == Phase.Ready) round.Step(Dt, 1, [], []);
+            while (!round.Step(Dt, 1, at, [])) { }
+            Assert.Equal((0, true, 0), (round.Point, round.Holding, round.Wanted(1)));
+            return round;
+        }
+
+        // Kept: the attackers are all beaten, which ends it early and pays.
+        var held = Taken();
+        var before = held.Respawns;
+        for (var t = 0f; t < Assault.CounterDelayS + 1; t += Dt) held.Step(Dt, 1, at, at);
+        Assert.True(held is { Coming: true, Contested: true, Progress: 0 } && held.Wanted(1) > 0);
+        Assert.True(held.Step(Dt, 1, at, []));
+        Assert.Equal((1, false, before + (int)Assault.RespawnsPerHold), (held.Point, held.Holding, held.Respawns));
+
+        // Time alone does not save a point with an attacker in it.
+        var late = Taken();
+        for (var t = 0f; t < Assault.CounterDelayS + Assault.CounterS + 5; t += Dt) late.Step(Dt, 1, at, at);
+        Assert.True(late is { Holding: true, HoldLeft: 0, Point: 0 });
+
+        // Lost: they stand in it alone. Taking it again pays nothing and brings no second attempt.
+        var lost = Taken();
+        before = lost.Respawns;
+        while (!lost.Step(Dt, 1, [], at)) { }
+        Assert.Equal((0, false), (lost.Point, lost.Holding));
+        while (!lost.Step(Dt, 1, at, [])) { }
+        Assert.Equal((1, false, before), (lost.Point, lost.Holding, lost.Respawns));
+    }
 }

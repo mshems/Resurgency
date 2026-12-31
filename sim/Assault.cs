@@ -27,6 +27,7 @@ public sealed record SkirmishState(PointState[] Points, int Waves1, int Waves2, 
 /// The round is lost when time runs out, or when everyone is down with no respawns left.
 /// </summary>
 /// <param name="bots">How many bots to keep alive at once, whatever the match file says. 0 leaves it to the file. Reinforcements grow to match.</param>
+/// <param name="random">Decides whether the bots come back for a point. Without it they never do.</param>
 public sealed class Assault(AssaultStats stats, int bots = 0, Random? random = null) : Contest(stats.TimeLimitS, stats.StartS, stats.RestartS)
 {
     public int Point { get; private set; }
@@ -99,7 +100,7 @@ public sealed class Assault(AssaultStats stats, int bots = 0, Random? random = n
             (Progress, Contested) = (0, false);
             // Each point pays once, and is fought over again once at most.
             if (_countered < Point) Respawns += (int)MathF.Round(stats.RespawnsPerPoint * Crowd(players));
-            if (Point < stats.Points.Length - 1 && _countered < Point && stats.CounterS > 0 && (random?.NextSingle() ?? 0) < stats.CounterChance)
+            if (Point < stats.Points.Length - 1 && _countered < Point && stats.CounterS > 0 && (random?.NextSingle() ?? 1) < stats.CounterChance)
             {
                 (_countered, Holding, HoldLeft, Reinforcements) = (Point, true, stats.CounterDelayS + stats.CounterS, 0);
                 return true;
