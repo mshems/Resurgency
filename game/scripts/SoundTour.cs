@@ -221,7 +221,8 @@ public partial class SoundTour(Main game, bool check) : Node
         await Do(0.8f, aim);
         Expect("walls of every material", "impact_plaster", "impact_wood", "impact_sand", "impact_steel", "impact_concrete");
         game.Caption = "Ricochets";
-        for (int n = 0; n < 4; n++) { Aim(new(-49.9f, 1.4f, -40 - n)); await Do(0.25f, aim); await Single(1, 0.5f, aim); }
+        // Whether a round whirrs away is chance, so a check keeps firing until one does.
+        for (int n = 0; n < 4 || check && n < 20 && !Sounds.Heard.ContainsKey("ricochet"); n++) { Aim(new(-49.9f, 1.4f, -40 - n % 4)); await Do(0.25f, aim); await Single(1, 0.5f, aim); }
         Expect("ricochets", "ricochet");
 
         // Grenades, drawn and heard but harmless.
