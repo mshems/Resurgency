@@ -12,6 +12,8 @@
   "silent_db": -58,
 
   "shots": {
+    // true: recordings of real guns. false: the made-up ones. Suppressed shots are made up either way.
+    "recorded": true,
     "own_db": -5,
     "others_db": -2,
     "reach_m": 13,

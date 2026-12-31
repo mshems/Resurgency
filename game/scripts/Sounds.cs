@@ -148,9 +148,12 @@ public partial class Sounds : Node
         AudioServer.SetBusMute(0, _volume <= 0.001f);
     }
 
+    /// <summary>For comparing: real gun recordings or not, whatever the config says.</summary>
+    public bool? Recorded { get; set; }
+
     AudioStream? Pick(string name)
     {
-        if (!_files.TryGetValue(name, out var all)) return null;
+        if (!((Recorded ?? _mix.Shots.Recorded) && _files.TryGetValue("real_" + name, out var all)) && !_files.TryGetValue(name, out all)) return null;
         // Never the same one twice in a row.
         int i = _random.Next(all.Length);
         if (all.Length > 1 && _last.TryGetValue(name, out var last) && last == i) i = (i + 1) % all.Length;
