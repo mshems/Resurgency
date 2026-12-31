@@ -1,0 +1,198 @@
+using System.Numerics;
+using Resurgency.Sim;
+using Xunit;
+
+public class MovementTests
+{
+    const float Dt = 1 / 60f;
+    readonly Kit _kit = Shipped.Kit();
+    MovementStats M => _kit.Movement;
+
+    PlayerState Run(IWorld world, Command c, float seconds, PlayerState? from = null)
+    {
+        var s = from ?? PlayerState.Spawn(default, M);
+        for (int i = 0; i < seconds * 60; i++) Movement.Step(ref s, c, M, _kit.CarriedKg, world, Dt);
+        return s;
+    }
+
+    /// <summary>The targets written in the plan.</summary>
+    [Theory]
+    [InlineData("Run speed", 4.2, 0.1)]
+    [InlineData("Sprint speed", 6.0, 0.15)]
+    [InlineData("Aimed walk speed", 2.0, 0.1)]
+    [InlineData("Crouch speed", 1.8, 0.1)]
+    [InlineData("Prone speed", 0.7, 0.05)]
+    [InlineData("Time to full run", 0.25, 0.05)]
+    [InlineData("Stop from a run", 0.20, 0.05)]
+    [InlineData("Full lean", 0.2, 0.034)]
+    [InlineData("Stand to crouch", 0.3, 0.034)]
+    [InlineData("Stand to prone", 0.9, 0.05)]
+    public void MatchesThePlan(string name, double want, double slack)
+    {
+        var row = FeelReport.Measure(_kit).Single(r => r.Name == name);
+        Assert.InRange(row.Value, want - slack, want + slack);
+    }
+
+    [Fact]
+    public void WalksUpAStepButNotAWall()
+    {
+        var step = BoxWorld.Flat().Add(new(-5, 0, -10), new(5, 0.3f, -2));
+        var up = Run(step, new() { Forward = 1 }, 1.5f);
+        Assert.InRange(up.Position.Y, 0.29f, 0.32f);
+        var wall = BoxWorld.Flat().Add(new(-5, 0, -10), new(5, 0.6f, -2));
+        var stopped = Run(wall, new() { Forward = 1 }, 1.5f);
+        Assert.InRange(stopped.Position.Z, -1.71f, -1.69f);
+        Assert.True(stopped.Speed < 0.1f);
+    }
+
+    [Fact]
+    public void WalkingDownAStepKeepsFeetOnTheGround()
+    {
+        var world = new BoxWorld().Add(new(-5, -1, -3), new(5, 0, 5)).Add(new(-5, -2, -50), new(5, -0.3f, -3));
+        var s = PlayerState.Spawn(default, M);
+        for (int i = 0; i < 90; i++)
+        {
+            Movement.Step(ref s, new() { Forward = 1 }, M, _kit.CarriedKg, world, Dt);
+            Assert.True(s.Grounded || i == 0);
+        }
+        Assert.InRange(s.Position.Y, -0.31f, -0.29f);
+    }
+
+    [Fact]
+    public void SlidesAlongAWall()
+    {
+        var world = BoxWorld.Flat().Add(new(-50, 0, -10), new(50, 3, -2));
+        var s = Run(world, new() { Forward = 1, Right = 1 }, 2);
+        Assert.True(s.Position.X > 3);
+        Assert.InRange(s.Position.Z, -1.71f, -1.69f);
+    }
+
+    [Fact]
+    public void CannotStandUpUnderALowRoof()
+    {
+        var world = BoxWorld.Flat().Add(new(-5, 1.3f, -5), new(5, 2, 5));
+        var s = PlayerState.Spawn(default, M) with { Height = M.CrouchHeight };
+        s = Run(world, new() { Stance = Stance.Stand }, 1, s);
+        Assert.InRange(s.Height, M.CrouchHeight, 1.3f);
+    }
+
+    [Fact]
+    public void JumpReachesItsHeightAndLandingCostsSpeed()
+    {
+        var world = BoxWorld.Flat();
+        var s = Run(world, new() { Forward = 1 }, 1);
+        float before = s.Speed, peak = 0, slowest = before;
+        for (int i = 0; i < 70; i++)
+        {
+            Movement.Step(ref s, new() { Forward = 1, Jump = i == 0 }, M, _kit.CarriedKg, world, Dt);
+            peak = MathF.Max(peak, s.Position.Y);
+            slowest = MathF.Min(slowest, s.Speed);
+        }
+        Assert.InRange(peak, M.JumpHeight - 0.02f, M.JumpHeight + 0.02f);
+        Assert.InRange(slowest, before * 0.5f, before * 0.7f);
+    }
+
+    [Fact]
+    public void HoldingJumpDoesNotBounce()
+    {
+        var s = Run(BoxWorld.Flat(), new() { Jump = true }, 2);
+        Assert.True(s.Grounded);
+    }
+
+    [Fact]
+    public void LeanStopsAtAWall()
+    {
+        var world = BoxWorld.Flat().Add(new(0.35f, 0, -5), new(1, 3, 5));
+        var s = Run(world, new() { Lean = 1 }, 1);
+        Assert.True(s.Lean < 0.7f);
+        Assert.Equal(-1, Run(world, new() { Lean = -1 }, 1).Lean);
+    }
+
+    [Fact]
+    public void SprintingDrainsStaminaThenStops()
+    {
+        var c = new Command { Forward = 1, Sprint = true };
+        var full = M.SprintSeconds * (1 - M.HeavyStaminaLoss * Movement.Load(M, _kit.CarriedKg));
+        Assert.True(Run(BoxWorld.Flat(), c, full - 0.5f).Sprinting);
+        var s = Run(BoxWorld.Flat(), c, full + 0.5f);
+        Assert.True(s.Stamina < 0.2f);
+        Assert.False(s.Sprinting);
+        Assert.InRange(Run(BoxWorld.Flat(), default, 12, s).Stamina, 0.99f, 1);
+    }
+
+    [Fact]
+    public void HeavyKitIsSlower()
+    {
+        var light = PlayerState.Spawn(default, M);
+        var heavy = light;
+        for (int i = 0; i < 120; i++)
+        {
+            Movement.Step(ref light, new() { Forward = 1 }, M, 0, BoxWorld.Flat(), Dt);
+            Movement.Step(ref heavy, new() { Forward = 1 }, M, 40, BoxWorld.Flat(), Dt);
+        }
+        Assert.Equal(0.8f, heavy.Speed / light.Speed, 2);
+    }
+}
+
+public class GunTests
+{
+    const float Dt = 1 / 60f;
+    readonly Kit _kit = Shipped.Kit();
+
+    [Fact]
+    public void RateOfFireIsRightAtSixtyTicks()
+    {
+        var g = GunState.Fresh(_kit.Weapon) with { Rounds = 1000 };
+        var p = PlayerState.Spawn(default, _kit.Movement);
+        int shots = 0;
+        for (int i = 0; i < 600; i++) if (Gun.Step(ref g, new() { Fire = true }, p, _kit, new BoxWorld(), Dt).Fired) shots++;
+        Assert.InRange(shots, 116, 118); // 700 a minute for 10 seconds
+    }
+
+    [Fact]
+    public void MagazineEmptiesAndReloads()
+    {
+        var g = GunState.Fresh(_kit.Weapon);
+        var p = PlayerState.Spawn(default, _kit.Movement);
+        for (int i = 0; i < 240; i++) Gun.Step(ref g, new() { Fire = true }, p, _kit, new BoxWorld(), Dt);
+        Assert.Equal(0, g.Rounds);
+        for (int i = 0; i < 180; i++) Gun.Step(ref g, new() { Reload = i == 0 }, p, _kit, new BoxWorld(), Dt);
+        Assert.Equal(30, g.Rounds);
+    }
+
+    [Fact]
+    public void CannotFireWhileSprintingOrAgainstAWall()
+    {
+        var p = PlayerState.Spawn(default, _kit.Movement) with { Sprinting = true };
+        var g = GunState.Fresh(_kit.Weapon);
+        for (int i = 0; i < 30; i++) Gun.Step(ref g, default, p, _kit, new BoxWorld(), Dt);
+        Assert.False(Gun.Step(ref g, new() { Fire = true }, p, _kit, new BoxWorld(), Dt).Fired);
+
+        p.Sprinting = false;
+        var wall = new BoxWorld().Add(new(-5, 0, -3), new(5, 3, -0.3f));
+        g = GunState.Fresh(_kit.Weapon);
+        for (int i = 0; i < 30; i++) Gun.Step(ref g, default, p, _kit, wall, Dt);
+        Assert.False(Gun.Step(ref g, new() { Fire = true }, p, _kit, wall, Dt).Fired);
+    }
+
+    [Fact]
+    public void AFastRoundCannotSkipAThinWall()
+    {
+        var world = new BoxWorld().Add(new(-5, -5, -20.02f), new(5, 5, -20));
+        var shot = Projectile.Fire(default, new(0, 0, -1), _kit);
+        RayHit hit = default;
+        while (!shot.Done) hit = shot.Step(world, 9.81f, Dt);
+        Assert.True(hit.Hit);
+        Assert.InRange(hit.Point.Z, -20.01f, -19.99f);
+    }
+
+    [Fact]
+    public void DragMatchesTheExactAnswer()
+    {
+        var shot = Projectile.Fire(default, new(0, 0, -1), _kit);
+        for (int i = 0; i < 30; i++) shot.Step(new BoxWorld(), 0, Dt);
+        // For drag k v^2, speed after distance x is v0 e^(-k x).
+        var want = 796 * MathF.Exp(-_kit.Ammo.DragPerM * shot.Travelled);
+        Assert.InRange(shot.Velocity.Length(), want * 0.99f, want * 1.01f);
+    }
+}

@@ -1,0 +1,25 @@
+// Shared starting point for rifles. A weapon only lists what it changes.
+{
+  "id": "base.rifle",
+  "weight_kg": 3.6,
+  "length_m": 0.85,
+  "rounds_per_minute": 700,
+  "automatic": true,
+  "magazine_rounds": 30,
+  "reload_time_s": 2.8,
+  "aim_time_s": 0.28,
+  "sprint_out_time_s": 0.25,
+  "zoom": 1.25,
+  "free_aim_deg": 4.0,
+  "free_aim_return_s": 0.35,
+  "sway_deg": 0.12,
+  "hip_spread_deg": 0.9,
+  "aim_spread_deg": 0.05,
+  "recoil": {
+    "pitch_deg": 0.75,
+    "yaw_deg": 0.3,
+    "return_fraction": 0.45,
+    "return_time_s": 0.18,
+    "kick_back_m": 0.035
+  }
+}

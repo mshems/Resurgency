@@ -1,0 +1,10 @@
+// The loadout the feel lab starts with.
+// Try: "attachments": ["attachment.suppressor_light", "attachment.foregrip"]
+{
+  "id": "loadout.rifleman",
+  "movement": "movement.infantry",
+  "weapon": "weapon.harrow_carbine",
+  "ammo": "ammo.light_rifle_ball",
+  "attachments": [],
+  "gear_weight_kg": 14
+}

@@ -1,0 +1,52 @@
+// How a soldier moves. Save this file while the game runs and the change applies at once.
+// Every number is a starting guess until it is measured against the reference recordings.
+{
+  "id": "movement.infantry",
+
+  // Top speeds in m/s before carried weight slows them down.
+  "run_speed": 4.6,
+  "sprint_speed": 6.6,
+  "aim_speed": 2.2,
+  "crouch_speed": 2.0,
+  "prone_speed": 0.77,
+  "backward_factor": 0.75,
+  "strafe_factor": 0.9,
+
+  // Weight and grip. Higher accel starts faster; higher friction stops faster.
+  "ground_accel": 9.0,
+  "ground_friction": 6.0,
+  "stop_speed_fraction": 0.82,
+  "air_control": 0.1,
+  "sprint_ramp_s": 0.45,
+
+  "gravity": 15.0,
+  "jump_height": 0.55,
+  "landing_speed_loss": 0.4,
+  "landing_recover_s": 0.5,
+  "landing_min_fall_speed": 2.5,
+
+  // Body size in metres.
+  "hull_half_width": 0.3,
+  "stand_height": 1.75,
+  "crouch_height": 1.15,
+  "prone_height": 0.5,
+  "eye_below_top": 0.12,
+  "crouch_time_s": 0.3,
+  "prone_time_s": 0.9,
+  "step_height": 0.4,
+  "max_slope_deg": 46,
+
+  "lean_deg": 15,
+  "lean_offset_m": 0.35,
+  "lean_time_s": 0.2,
+
+  "sprint_seconds": 14,
+  "stamina_regen_s": 9,
+  "stamina_regen_delay_s": 1.0,
+  "jump_stamina_cost": 0.12,
+
+  // At heavy_weight_kg the full speed and stamina losses apply.
+  "heavy_weight_kg": 40,
+  "heavy_speed_loss": 0.2,
+  "heavy_stamina_loss": 0.5
+}

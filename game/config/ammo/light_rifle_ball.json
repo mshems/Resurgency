@@ -1,0 +1,9 @@
+{
+  "id": "ammo.light_rifle_ball",
+  "name": "Light rifle, ball",
+  "caliber": "cal.light_rifle",
+  "reference_speed": 880,
+  "reference_barrel_mm": 508,
+  "speed_per_barrel_mm": 0.6,
+  "drag_per_m": 0.0012
+}

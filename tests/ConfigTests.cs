@@ -1,0 +1,94 @@
+using Resurgency.Sim;
+using Xunit;
+
+public static class Shipped
+{
+    public static string Folder { get; } = Find();
+    static string Find()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)
+            if (Directory.Exists(Path.Combine(d.FullName, "game", "config"))) return Path.Combine(d.FullName, "game", "config");
+        throw new DirectoryNotFoundException("game/config");
+    }
+    public static Kit Kit(string loadout = "loadout.rifleman") => ConfigStore.Load(Folder).BuildKit(loadout);
+}
+
+public class ConfigTests
+{
+    static ConfigStore With(string id, string body)
+    {
+        var store = ConfigStore.Load(Shipped.Folder);
+        store.Add("test.json", $"{{\n\"id\": \"{id}\",\n{body}\n}}");
+        return store;
+    }
+
+    static string Loadout(string weapon = "weapon.harrow_carbine", string attachments = "") =>
+        $"\"movement\": \"movement.infantry\", \"weapon\": \"{weapon}\", \"ammo\": \"ammo.light_rifle_ball\", \"gear_weight_kg\": 14, \"attachments\": [{attachments}]";
+
+    [Fact]
+    public void LaterFilesWinAndNestedValuesMerge()
+    {
+        var w = Shipped.Kit().Weapon;
+        Assert.Equal(368, w.BarrelMm);          // from the mixin
+        Assert.Equal(0.24f, w.AimTimeS);        // the mixin beats the base
+        Assert.Equal(700, w.RoundsPerMinute);   // from the base
+        Assert.Equal(0.85f, w.Recoil.PitchDeg); // nested, from the mixin
+        Assert.Equal(0.45f, w.Recoil.ReturnFraction);
+    }
+
+    [Fact]
+    public void AttachmentsChangeHandlingAndWeight()
+    {
+        var plain = Shipped.Kit();
+        var store = With("loadout.t", Loadout(attachments: "\"attachment.suppressor_light\", \"attachment.foregrip\""));
+        var kit = store.BuildKit("loadout.t", out var origins);
+        Assert.Equal(0.24f * 1.12f, kit.Weapon.AimTimeS, 4);
+        Assert.Equal(0.85f * 0.92f * 0.8f, kit.Weapon.Recoil.PitchDeg, 4);
+        Assert.Equal(plain.CarriedKg + 0.65f, kit.CarriedKg, 3);
+        Assert.Equal(3, origins["aim_time_s"].Count);
+        Assert.StartsWith("base/rifle.json:", origins["aim_time_s"][0]);
+    }
+
+    [Fact]
+    public void ANewWeaponNeedsOnlyAFile()
+    {
+        var store = With("weapon.long", "\"extends\": [\"weapon.harrow_carbine\"], \"name\": \"Long\", \"barrel_mm\": 508");
+        store.Add("l.json", "{\"id\": \"loadout.t\", " + Loadout("weapon.long") + "}");
+        var kit = store.BuildKit("loadout.t");
+        Assert.Equal(880, kit.Ammo.MuzzleSpeed(kit.Weapon.BarrelMm), 2);
+        Assert.Equal(796, kit.Ammo.MuzzleSpeed(368), 2);
+    }
+
+    [Theory]
+    [InlineData("\"extends\": [\"weapon.harrow_carbine\"], \"aim_tme_s\": 1", "test.json:3", "aim_tme_s")]
+    [InlineData("\"extends\": [\"weapon.missing\"]", "test.json:3", "weapon.missing")]
+    [InlineData("\"extends\": [\"weapon.t\"]", "test.json:3", "circle")]
+    [InlineData("\"extends\": [\"weapon.harrow_carbine\"], \"weight_kg\": \"heavy\"", "test.json:3", "weight_kg")]
+    public void MistakesNameTheFileAndLine(string body, string where, string what)
+    {
+        var store = With("weapon.t", body);
+        store.Add("l.json", "{\"id\": \"loadout.t\", " + Loadout("weapon.t") + "}");
+        var e = Assert.Throws<ConfigException>(() => store.BuildKit("loadout.t"));
+        Assert.Contains(where, e.Message);
+        Assert.Contains(what, e.Message);
+    }
+
+    [Fact]
+    public void AnAttachmentNeedsAFreeSlot()
+    {
+        var store = With("loadout.t", Loadout(attachments: "\"attachment.foregrip\", \"attachment.foregrip\""));
+        Assert.Contains("slot", Assert.Throws<ConfigException>(() => store.BuildKit("loadout.t")).Message);
+    }
+
+    [Fact]
+    public void ValuesAreClampedToTheirLimits()
+    {
+        var store = With("weapon.t", "\"extends\": [\"weapon.harrow_carbine\"], \"zoom\": 99");
+        store.Add("l.json", "{\"id\": \"loadout.t\", " + Loadout("weapon.t") + "}");
+        Assert.Equal(10, store.BuildKit("loadout.t").Weapon.Zoom);
+    }
+
+    [Fact]
+    public void BrokenJsonNamesTheLine() =>
+        Assert.StartsWith("x.json:3", Assert.Throws<ConfigException>(() => new ConfigStore().Add("x.json", "{\n\"id\": \"a\",\n\"b\": oops\n}")).Message);
+}

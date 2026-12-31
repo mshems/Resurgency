@@ -1,0 +1,10 @@
+{
+  "id": "weapon.harrow_carbine",
+  "extends": ["base.rifle", "mixin.short_barrel"],
+  "name": "Harrow carbine",
+  "caliber": "cal.light_rifle",
+  "slots": {
+    "muzzle": ["thread.light"],
+    "underbarrel": ["mount.rail"]
+  }
+}

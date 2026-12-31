@@ -1,0 +1,10 @@
+// Mix into a rifle to make it a carbine: quicker in the hands, slower rounds, more kick.
+{
+  "id": "mixin.short_barrel",
+  "weight_kg": 3.1,
+  "barrel_mm": 368,
+  "length_m": 0.72,
+  "aim_time_s": 0.24,
+  "sprint_out_time_s": 0.21,
+  "recoil": { "pitch_deg": 0.85, "yaw_deg": 0.36 }
+}

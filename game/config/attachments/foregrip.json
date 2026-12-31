@@ -1,0 +1,10 @@
+{
+  "id": "attachment.foregrip",
+  "name": "Foregrip",
+  "fits": "mount.rail",
+  "modifiers": [
+    { "stat": "recoil.pitch_deg", "op": "mul", "value": 0.8 },
+    { "stat": "recoil.yaw_deg", "op": "mul", "value": 0.75 },
+    { "stat": "weight_kg", "op": "add", "value": 0.2 }
+  ]
+}

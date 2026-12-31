@@ -1,0 +1,11 @@
+{
+  "id": "attachment.suppressor_light",
+  "name": "Light suppressor",
+  "fits": "thread.light",
+  "modifiers": [
+    { "stat": "aim_time_s", "op": "mul", "value": 1.12 },
+    { "stat": "length_m", "op": "add", "value": 0.16 },
+    { "stat": "weight_kg", "op": "add", "value": 0.45 },
+    { "stat": "recoil.pitch_deg", "op": "mul", "value": 0.92 }
+  ]
+}

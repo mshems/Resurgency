@@ -1,0 +1,263 @@
+using System.Numerics;
+
+namespace Resurgency.Sim;
+
+public enum Stance { Stand, Crouch, Prone }
+
+/// <summary>One tick of what a player, or later a bot, wants to do.</summary>
+public struct Command
+{
+    public float Forward, Right;      // -1 to 1
+    public float Yaw, Pitch;          // radians; yaw 0 looks down -Z, positive pitch looks up
+    public float Lean;                // -1 left, 1 right
+    public Stance Stance;
+    public bool Sprint, Jump, Aim, Fire, Reload;
+}
+
+public struct PlayerState
+{
+    public Vector3 Position;          // centre of the feet
+    public Vector3 Velocity;
+    public float Height;              // current body height, moves between stances
+    public float Lean;                // -1 to 1 after walls are considered
+    public float Stamina;             // 0 to 1
+    public float RegenWait;
+    public float SprintBlend;         // 0 run, 1 full sprint
+    public float LandingPenalty;      // 1 just landed, 0 recovered
+    public float FallSpeed;           // downward speed just before the last airborne move
+    public bool Grounded, Sprinting, Winded, JumpHeld;
+
+    public static PlayerState Spawn(Vector3 at, MovementStats m) =>
+        new() { Position = at, Height = m.StandHeight, Stamina = 1 };
+
+    public readonly float Speed => new Vector2(Velocity.X, Velocity.Z).Length();
+}
+
+/// <summary>
+/// The movement rules. Input asks for a velocity; acceleration and friction pull the player toward it.
+/// Step has no hidden state, so client, server and tests all get the same answer.
+/// </summary>
+public static class Movement
+{
+    const float GroundProbe = 0.03f;
+    const float HeadHalf = 0.13f;
+
+    public static Vector3 Forward(float yaw) => new(-MathF.Sin(yaw), 0, -MathF.Cos(yaw));
+    public static Vector3 Right(float yaw) => new(MathF.Cos(yaw), 0, -MathF.Sin(yaw));
+
+    public static Vector3 Eye(in PlayerState s, MovementStats m, float yaw)
+    {
+        // The head swings on an arc, so it drops a little at full lean.
+        var drop = m.LeanOffsetM * MathF.Tan(m.LeanDeg * MathF.PI / 360) * MathF.Abs(s.Lean);
+        return s.Position + new Vector3(0, s.Height - m.EyeBelowTop - drop, 0) + Right(yaw) * (s.Lean * m.LeanOffsetM);
+    }
+
+    /// <summary>0 for no load, 1 at the heavy limit.</summary>
+    public static float Load(MovementStats m, float carriedKg) => Math.Clamp(carriedKg / m.HeavyWeightKg, 0, 1);
+
+    public static void Step(ref PlayerState s, in Command c, MovementStats m, float carriedKg, IWorld world, float dt)
+    {
+        var load = Load(m, carriedKg);
+        ChangeStance(ref s, c, m, world, dt);
+        CheckGround(ref s, m, world);
+
+        var forward = Math.Clamp(c.Forward, -1, 1);
+        var right = Math.Clamp(c.Right, -1, 1);
+        var wish = Forward(c.Yaw) * forward + Right(c.Yaw) * right;
+        var amount = MathF.Min(1, wish.Length());
+        if (amount > 0.001f) wish = Vector3.Normalize(wish);
+
+        bool standing = s.Height > m.StandHeight - 0.05f && c.Stance == Stance.Stand;
+        if (s.Stamina <= 0) s.Winded = true;
+        if (s.Stamina >= 0.2f) s.Winded = false;
+        s.Sprinting = c.Sprint && !c.Aim && forward > 0.5f && standing && s.Grounded && !s.Winded;
+        s.SprintBlend = Approach(s.SprintBlend, s.Sprinting ? 1 : 0, dt / MathF.Max(m.SprintRampS, 0.001f));
+
+        var top = TopSpeed(s, c, m) * (1 - m.HeavySpeedLoss * load);
+        // Moving backward or sideways is slower; diagonals land in between.
+        var direction = forward < 0 ? m.BackwardFactor : forward > 0 ? 1 : m.StrafeFactor;
+        if (forward != 0 && right != 0) direction = (direction + m.StrafeFactor) / 2;
+        s.LandingPenalty = Approach(s.LandingPenalty, 0, dt / m.LandingRecoverS);
+        top *= direction * (1 - m.LandingSpeedLoss * s.LandingPenalty);
+        var wanted = top * amount;
+
+        var flat = new Vector3(s.Velocity.X, 0, s.Velocity.Z);
+        if (s.Grounded)
+        {
+            flat = Friction(flat, m, top, dt);
+            flat = Accelerate(flat, wish, wanted, m.GroundAccel, dt);
+        }
+        else flat = Accelerate(flat, wish, wanted, m.GroundAccel * m.AirControl, dt);
+
+        UseStamina(ref s, m, load, dt);
+        s.Velocity = new(flat.X, s.Grounded ? 0 : s.Velocity.Y, flat.Z);
+
+        if (c.Jump && !s.JumpHeld && s.Grounded && standing && s.Stamina >= m.JumpStaminaCost)
+        {
+            s.Velocity.Y = MathF.Sqrt(2 * m.Gravity * m.JumpHeight);
+            s.Grounded = false;
+            s.Stamina -= m.JumpStaminaCost;
+            s.RegenWait = m.StaminaRegenDelayS;
+        }
+        s.JumpHeld = c.Jump;
+
+        if (s.Grounded) WalkMove(ref s, m, world, dt);
+        else
+        {
+            s.Velocity.Y -= m.Gravity * dt / 2;
+            s.FallSpeed = -s.Velocity.Y;
+            Slide(ref s.Position, ref s.Velocity, s.Height, m, world, dt);
+            s.Velocity.Y -= m.Gravity * dt / 2;
+        }
+        MoveLean(ref s, c, m, world, dt);
+    }
+
+    static float TopSpeed(in PlayerState s, in Command c, MovementStats m)
+    {
+        // Speed follows actual body height, so a stance change speeds up or slows down smoothly.
+        var run = s.SprintBlend > 0 ? float.Lerp(m.RunSpeed, m.SprintSpeed, s.SprintBlend) : m.RunSpeed;
+        var speed = s.Height >= m.CrouchHeight
+            ? float.Lerp(m.CrouchSpeed, run, Ratio(s.Height, m.CrouchHeight, m.StandHeight))
+            : float.Lerp(m.ProneSpeed, m.CrouchSpeed, Ratio(s.Height, m.ProneHeight, m.CrouchHeight));
+        return c.Aim ? MathF.Min(speed, m.AimSpeed) : speed;
+    }
+
+    static Vector3 Friction(Vector3 v, MovementStats m, float top, float dt)
+    {
+        var speed = v.Length();
+        if (speed < 0.01f) return Vector3.Zero;
+        // Friction fades with speed but not below this floor, which is what ends a slide cleanly.
+        var control = MathF.Max(speed, m.StopSpeedFraction * top);
+        return v * (MathF.Max(0, speed - control * m.GroundFriction * dt) / speed);
+    }
+
+    static Vector3 Accelerate(Vector3 v, Vector3 wish, float wanted, float rate, float dt)
+    {
+        var missing = wanted - Vector3.Dot(v, wish);
+        return missing <= 0 ? v : v + wish * MathF.Min(missing, rate * wanted * dt);
+    }
+
+    static void UseStamina(ref PlayerState s, MovementStats m, float load, float dt)
+    {
+        if (s.Sprinting && s.Speed > m.RunSpeed * 0.5f)
+        {
+            s.Stamina = MathF.Max(0, s.Stamina - dt / (m.SprintSeconds * (1 - m.HeavyStaminaLoss * load)));
+            s.RegenWait = m.StaminaRegenDelayS;
+        }
+        else if ((s.RegenWait -= dt) <= 0) s.Stamina = MathF.Min(1, s.Stamina + dt / m.StaminaRegenS);
+    }
+
+    static void ChangeStance(ref PlayerState s, in Command c, MovementStats m, IWorld world, float dt)
+    {
+        var target = c.Stance switch { Stance.Prone => m.ProneHeight, Stance.Crouch => m.CrouchHeight, _ => m.StandHeight };
+        if (s.Height == target) return;
+        // stand<->crouch takes crouch_time; stand<->prone takes prone_time in total.
+        var upper = m.StandHeight - m.CrouchHeight;
+        var lower = m.CrouchHeight - m.ProneHeight;
+        bool low = target < s.Height ? s.Height <= m.CrouchHeight + 1e-4f : s.Height < m.CrouchHeight - 1e-4f;
+        var rate = low ? lower / MathF.Max(0.02f, m.ProneTimeS - m.CrouchTimeS) : upper / m.CrouchTimeS;
+        var next = Approach(s.Height, target, rate * dt);
+        if (next > s.Height && !world.Fits(s.Position + new Vector3(0, 0.02f, 0), m.HullHalfWidth, next)) return;
+        s.Height = next;
+    }
+
+    static void CheckGround(ref PlayerState s, MovementStats m, IWorld world)
+    {
+        bool was = s.Grounded;
+        s.Grounded = false;
+        if (s.Velocity.Y > 0.1f) return;
+        var down = world.SweepBox(s.Position, m.HullHalfWidth, s.Height, new(0, -GroundProbe, 0));
+        if (!down.Hit || !Walkable(down.Normal, m)) return;
+        s.Position += down.Travel;
+        s.Grounded = true;
+        if (!was && s.FallSpeed > m.LandingMinFallSpeed)
+        {
+            s.LandingPenalty = 1;
+            s.Velocity *= 1 - m.LandingSpeedLoss;
+        }
+        s.FallSpeed = 0;
+        s.Velocity.Y = 0;
+    }
+
+    static bool Walkable(Vector3 normal, MovementStats m) => normal.Y >= MathF.Cos(m.MaxSlopeDeg * MathF.PI / 180);
+
+    /// <summary>Walks along the ground, trying both a straight path and one lifted over a step.</summary>
+    static void WalkMove(ref PlayerState s, MovementStats m, IWorld world, float dt)
+    {
+        if (s.Speed < 0.001f) return;
+        Vector3 lowPos = s.Position, lowVel = s.Velocity;
+        bool blocked = Slide(ref lowPos, ref lowVel, s.Height, m, world, dt);
+        if (blocked && m.StepHeight > 0)
+        {
+            var up = world.SweepBox(s.Position, m.HullHalfWidth, s.Height, new(0, m.StepHeight, 0)).Travel;
+            Vector3 highPos = s.Position + up, highVel = s.Velocity;
+            Slide(ref highPos, ref highVel, s.Height, m, world, dt);
+            var down = world.SweepBox(highPos, m.HullHalfWidth, s.Height, new(0, -up.Y - GroundProbe, 0));
+            if (down.Hit && Walkable(down.Normal, m) && Flat(highPos - s.Position) > Flat(lowPos - s.Position) + 1e-5f)
+            {
+                s.Position = highPos + down.Travel;
+                s.Velocity = highVel with { Y = 0 };
+                return;
+            }
+        }
+        // Stick to the ground when walking down steps and slopes.
+        var stick = world.SweepBox(lowPos, m.HullHalfWidth, s.Height, new(0, -m.StepHeight - GroundProbe, 0));
+        if (stick.Hit && Walkable(stick.Normal, m)) lowPos += stick.Travel;
+        s.Position = lowPos;
+        s.Velocity = lowVel with { Y = 0 };
+    }
+
+    static float Flat(Vector3 v) => v.X * v.X + v.Z * v.Z;
+
+    /// <summary>Moves and slides along whatever is hit. Returns true if anything was in the way.</summary>
+    static bool Slide(ref Vector3 position, ref Vector3 velocity, float height, MovementStats m, IWorld world, float dt)
+    {
+        var left = velocity * dt;
+        bool blocked = false;
+        Vector3 first = default;
+        for (int i = 0; i < 4 && left.LengthSquared() > 1e-10f; i++)
+        {
+            var sweep = world.SweepBox(position, m.HullHalfWidth, height, left);
+            position += sweep.Travel;
+            if (!sweep.Hit) break;
+            blocked = true;
+            left -= sweep.Travel;
+            left = Clip(left, sweep.Normal);
+            velocity = Clip(velocity, sweep.Normal);
+            // In a corner, only movement along the crease is left.
+            if (i > 0 && Vector3.Dot(left, first) < 0)
+            {
+                var crease = Vector3.Cross(first, sweep.Normal);
+                if (crease.LengthSquared() < 1e-6f) { velocity = Vector3.Zero; break; }
+                crease = Vector3.Normalize(crease);
+                left = crease * Vector3.Dot(left, crease);
+                velocity = crease * Vector3.Dot(velocity, crease);
+            }
+            first = sweep.Normal;
+        }
+        return blocked;
+    }
+
+    static Vector3 Clip(Vector3 v, Vector3 normal)
+    {
+        var into = Vector3.Dot(v, normal);
+        return into < 0 ? v - normal * into : v;
+    }
+
+    static void MoveLean(ref PlayerState s, in Command c, MovementStats m, IWorld world, float dt)
+    {
+        var target = s.Sprinting || s.Height < m.CrouchHeight - 0.05f ? 0 : Math.Clamp(c.Lean, -1, 1);
+        s.Lean = Approach(s.Lean, target, dt / m.LeanTimeS);
+        if (s.Lean == 0 || m.LeanOffsetM <= 0) return;
+        // Keep the head out of walls.
+        var head = s.Position + new Vector3(0, s.Height - m.EyeBelowTop - HeadHalf, 0);
+        var side = Right(c.Yaw) * (s.Lean * m.LeanOffsetM);
+        var sweep = world.SweepBox(head, HeadHalf, HeadHalf * 2, side);
+        if (sweep.Hit) s.Lean *= Math.Clamp(sweep.Travel.Length() / side.Length(), 0, 1);
+    }
+
+    public static float Approach(float from, float to, float by) =>
+        from < to ? MathF.Min(to, from + by) : MathF.Max(to, from - by);
+
+    static float Ratio(float v, float lo, float hi) => Math.Clamp((v - lo) / MathF.Max(hi - lo, 1e-4f), 0, 1);
+}

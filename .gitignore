@@ -1,0 +1,7 @@
+bin/
+obj/
+.godot/
+*.import
+.DS_Store
+/shots/
+/build/
