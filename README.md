@@ -38,7 +38,7 @@ Unpack `Resurgency-server-linux.tar.gz` on any 64-bit Linux machine. Nothing els
 RESURGENCY_PASSWORD=pick-one ./resurgency-server --port 7777
 ```
 
-Open UDP port 7777 in the machine's firewall, and forward it on the router if the server is at home. `resurgency.service` is a ready-made systemd unit with setup steps inside. Add `--match depot`, `--match market` or `--match harbor` for a co-op round against bots, or `--match depot_skirmish`, `--match market_skirmish` or `--match harbor_skirmish` for two sides; without it the server runs the test yard. After each round the players vote on the next one and on the bot difficulty, so the server does not need a restart to change maps. `--level hard` sets how good the bots are (easy, regular, hard or veteran), `--bots 32` keeps that many alive at once whatever the match says (in a skirmish, that many people in all, half on each side), `--team 4` makes the players' side of a co-op round four strong with bots in the empty places, and `--report` says every ten seconds how busy the server is. `--help` lists the options.
+Open UDP port 7777 in the machine's firewall, and forward it on the router if the server is at home. `resurgency.service` is a ready-made systemd unit with setup steps inside. Add `--match depot`, `--match market` or `--match harbor` for a co-op round against bots, `--match market_holdout` or `--match harbor_holdout` to defend one place against waves of them, or `--match depot_skirmish`, `--match market_skirmish` or `--match harbor_skirmish` for two sides; without it the server runs the test yard. After each round the players vote on the next one and on the bot difficulty, so the server does not need a restart to change maps. `--level hard` sets how good the bots are (easy, regular, hard or veteran), `--bots 32` keeps that many alive at once whatever the match says (in a skirmish, that many people in all, half on each side), `--team 4` makes the players' side of a co-op round four strong with bots in the empty places, and `--report` says every ten seconds how busy the server is. `--help` lists the options.
 
 The server's `config` folder decides everything for everyone who joins: movement, weapons, ammo, armor and spawn points. Edits apply to a running match.
 
@@ -54,10 +54,12 @@ Edit and save any file in `config` (`game/config` in the source). The running ga
 - `armor/`: a named set of pieces. A new variant is one new file; it appears on the loadout screen and shows on the body.
 - `grenades/`: throw speeds, fuse, bounce, blast and smoke. Anything with a `blast`, a `smoke` or both is a grenade.
 - `materials/`, `body/human.json`: what cover stops, and how much each part of the body hurts (head, chest, stomach, pelvis, shoulders, arms, legs)
+- `sound/mix.json`: how loud each sound is, how far it carries, how walls, echo and close blasts change it, and how many can play at once. Everyone on a server hears that server's mix; the volume slider in the menu is each player's own.
 - `loadouts/`: ready-made kits. A new file here appears on the loadout screen.
 - `maps/`: a map as a list of boxes, each with a material. Server and players build the same one from it. The game dresses each box by its material and size, so a new map needs no art of its own.
 - `bots/`: how well bots see, hear, turn and aim, how bold they are, and how they work together
 - `match/depot.json`, `match/market.json`, `match/harbor.json`: the co-op rounds: points, time limit, respawns, how many bots per player, and how long the countdown and results last. `counter_*` sets whether, when and in what numbers the bots come back for a point they have lost, and `team_size` puts bots on the players' side
+- `match/market_holdout.json`, `match/harbor_holdout.json`: co-op defence of one place: how many waves, how fast they grow, and the quiet before each
 - `match/depot_skirmish.json`, `match/market_skirmish.json`, `match/harbor_skirmish.json`: the rounds between two sides: how many a side, waves, who holds which point at the start, and what each side is called and wears
 - `pellets` and `pellet_spread_deg` in an ammo file: how many projectiles a shot sends out and how far they spread
 - `spare_magazines` and `magazine_kg` in a weapon, `magazines` in a loadout: how much ammunition is carried and what it weighs
@@ -87,6 +89,7 @@ Places, weapons and gear are made by code in this repository: `game/scripts/look
 - `server/`: the Linux server program.
 - `game/`: the Godot project that reads input, answers collision questions and draws.
 - `tests/`: tests for `sim/`.
+- `game/sounds/`: every sound, made from scratch by `tools/make_sounds.py` (needs Python with numpy and scipy, and ffmpeg). To use a recording instead, save it over a file under the same name. The game picks one of `name_1`, `name_2` and so on each time, so files can be added or removed.
 
 ```sh
 ./check.sh             # every test, the scripted course, a two-player match at 100 ms delay with 2% loss, a whole co-op round, and a skirmish with 32 people

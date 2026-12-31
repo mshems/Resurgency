@@ -94,6 +94,13 @@ public partial class Menu : CanvasLayer
         playing.AddChild(_resume);
         playing.AddChild(_leave);
 
+        var sound = new HBoxContainer();
+        sound.AddChild(new Label { Text = "Volume", CustomMinimumSize = new(150, 0) });
+        sound.AddChild(_volume);
+        all.AddChild(sound);
+        _volume.ValueChanged += _ => VolumeChanged?.Invoke(Volume);
+        _volume.DragEnded += _ => Save();
+
         var help = new Label
         {
             Text = """
@@ -113,6 +120,7 @@ public partial class Menu : CanvasLayer
         _name.Text = file.GetValue("player", "name", "").AsString();
         _address.Text = file.GetValue("server", "address", "").AsString();
         _kit = file.GetValue("player", "kit", "").AsString();
+        _volume.Value = file.GetValue("sound", "volume", 100).AsDouble();
         var (look, high) = SavedLook();
         (_looks.Selected, _quality.Selected) = (Array.FindIndex(Style.Offered, o => o.Id == look), high ? 0 : 1);
         foreach (var choice in new[] { _looks, _quality }) choice.ItemSelected += _ => { Save(); LookChanged?.Invoke(Look, High); };
@@ -131,6 +139,11 @@ public partial class Menu : CanvasLayer
         var look = file.GetValue("picture", "look", "day").AsString();
         return (Style.Offered.Any(o => o.Id == look) ? look : "day", file.GetValue("picture", "high", true).AsBool());
     }
+
+    readonly HSlider _volume = new() { MinValue = 0, MaxValue = 100, Step = 1, Value = 100, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+    /// <summary>How loud everything is, 0 to 1. Only for this player, and remembered.</summary>
+    public float Volume => (float)_volume.Value / 100;
+    public event Action<float>? VolumeChanged;
 
     void Choice(string text, OptionButton from, Container? into = null)
     {
@@ -178,6 +191,7 @@ public partial class Menu : CanvasLayer
         file.SetValue("bots", "count", Bots);
         file.SetValue("picture", "look", Look);
         file.SetValue("picture", "high", High);
+        file.SetValue("sound", "volume", _volume.Value);
         file.SetValue("bots", "team", Team);
         file.Save(Saved);
     }

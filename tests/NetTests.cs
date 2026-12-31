@@ -161,7 +161,8 @@ public class NetTests
         s.Until(() => b.Me.Health < 100);
         Assert.InRange(b.Me.Health, 94, 95.1f);
         a.SendHit(victim.Id, life, Zone.Head, 796);
-        s.Until(() => !b.Me.Alive);
+        // The shooter may hear of it a moment after the victim does.
+        s.Until(() => !b.Me.Alive && a.Me!.Kills > 0 && victim.Deaths > 0);
         Assert.Equal(1, a.Me!.Kills);
         Assert.Equal(1, victim.Deaths);
 

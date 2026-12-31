@@ -32,8 +32,8 @@ public partial class Thrown : Node3D
     public IEnumerable<Grenade> Flying => _items.Where(i => !i.Grenade.Burst).Select(i => i.Grenade);
     public int Bursts { get; private set; }
 
-    /// <summary>A sound to play at a place: name, where, and how far it carries.</summary>
-    public event Action<string, Vector3, float>? Heard;
+    /// <summary>A sound to play at a place.</summary>
+    public event Action<string, Vector3>? Heard;
     /// <summary>One of the local player's grenades went off.</summary>
     public event Action<Grenade, byte>? MineWent;
     /// <summary>Something exploded here.</summary>
@@ -84,7 +84,7 @@ public partial class Thrown : Node3D
                 continue;
             }
             g.Step(world, dt);
-            if (g.Knocked) Heard?.Invoke("clink", g.Position.G(), 5);
+            if (g.Knocked) Heard?.Invoke("clink", g.Position.G());
             item.Spin += g.Velocity.Length() * dt * 2.2f;
             item.Model.Position = g.Position.G();
             item.Model.Rotation = new(item.Spin, item.Spin * 0.3f, 0.4f);
@@ -124,11 +124,11 @@ public partial class Thrown : Node3D
         if (stats.Blast is { } blast && age < 1)
         {
             Explode(at.G());
-            Heard?.Invoke("blast", at.G(), 30);
+            Heard?.Invoke("blast", at.G());
             Shook?.Invoke(at.G(), blast);
         }
         if (stats.Smoke is not { } smoke) return;
-        if (age < 1) Heard?.Invoke("hiss", at.G(), 6);
+        if (age < 1) Heard?.Invoke("hiss", at.G());
         var cloud = Smoke.Add(smoke, at, now - age);
         var node = new Node3D { Position = cloud.Centre.G() };
         AddChild(node);
