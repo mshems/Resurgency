@@ -533,7 +533,7 @@ public partial class Main : Node3D
             // Bodies fall away from whoever hit them, and grenades lift them.
             var from = news.From == me ? _camera.GlobalPosition : news.From is { Track.Ready: true } other ? other.Track.At(_now).Position.G() : default;
             var away = from == default ? default : ((figure.Figure.Stands - from) with { Y = 0 }).Normalized();
-            figure.Figure.Struck(news.Blast ? new Vector3(GD.Randf() - 0.5f, 1, GD.Randf() - 0.5f) * 3 : away * (news.Zone == Zone.Head ? 1.9f : 1.3f));
+            figure.Figure.Struck(news.Blast ? new Vector3(GD.Randf() - 0.5f, 1, GD.Randf() - 0.5f) * 3 : away * (news.Zone == Zone.Head ? 1.9f : 1.3f), news.Blast ? Zone.Chest : news.Zone);
         }
         if (news.From == me && news.Victim != me)
         {

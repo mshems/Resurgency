@@ -149,6 +149,7 @@ public partial class Gallery(Main game) : Node
             people.Add((figure, new Pose { Position = at.N(), Yaw = facing, Height = height == 0 ? m.StandHeight : height, Aim = aim, Lowered = lowered, Grounded = true, Velocity = (way * pace).N(), Stride = people.Count * 1.3f }, start));
         }
         if (shot.StartsWith("follow")) { await Follow(eye, place, kit, shot, Frame); return; }
+        if (shot.StartsWith("falls")) { await Falls(eye, place, kit, shot, Frame); return; }
         if (shot is "throwing" or "moving") { await Act(eye, place, kit, shot, Frame); return; }
         bool walking = shot is "passing" or "steps";
         if (shot == "steps")
@@ -196,6 +197,9 @@ public partial class Gallery(Main game) : Node
         var squares = new StandardMaterial3D { AlbedoColor = new("5f5747"), Roughness = 1, Uv1Scale = new(120, 120, 1), AlbedoTexture = new GradientTexture2D { Width = 64, Height = 64, Gradient = new Gradient { Colors = [new("ffffff"), new("ffffff"), new("b0b0b0")], Offsets = [0, 0.93f, 0.95f] }, Fill = GradientTexture2D.FillEnum.Square, FillFrom = new(0.5f, 0.5f), FillTo = new(1, 0.5f) } };
         place.AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new(120, 120) }, MaterialOverride = squares, Position = new(200, 0, 200) });
         place.AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new(60, 60) }, MaterialOverride = squares, Position = new(0, 0, 20) });
+        var floor = new StaticBody3D();
+        floor.AddChild(new CollisionShape3D { Shape = new WorldBoundaryShape3D() });
+        place.AddChild(floor);
         place.AddChild(new DirectionalLight3D { RotationDegrees = new(-50, 60, 0), ShadowEnabled = true, LightEnergy = 1.3f });
         place.AddChild(new WorldEnvironment { Environment = new() { BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = new("aab4bd"), AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = new("c9d4e0"), AmbientLightEnergy = 0.7f } });
     }
@@ -212,6 +216,7 @@ public partial class Gallery(Main game) : Node
             "follow" => [(0.8f, new()), (2.6f, new() { Forward = 1, Aim = true }), (4.6f, new() { Forward = 1 }), (5.5f, new()), (7.2f, new() { Forward = 1, Sprint = true }), (8.4f, new() { Aim = true }), (10, new() { Forward = -1, Aim = true }), (11, new())],
             "followside" => [(0.6f, new() { Aim = true }), (2.6f, new() { Right = 1, Aim = true }), (4.8f, new() { Right = -1, Aim = true }), (5.8f, new() { Right = 1 }), (6.8f, new() { Right = -1 }), (7.8f, new() { Forward = 1, Right = 1 }), (8.8f, new() { Forward = -1 }), (10, new() { Aim = true })],
             "followlow" => [(0.8f, new() { Aim = true }), (1.8f, new() { Stance = Stance.Crouch, Aim = true }), (4.4f, new() { Forward = 1, Stance = Stance.Crouch }), (6, new() { Right = -1, Stance = Stance.Crouch }), (7.6f, new() { Forward = -1, Stance = Stance.Crouch }), (8.4f, new() { Stance = Stance.Crouch, Aim = true }), (10, new() { Forward = 1 })],
+            "followhands" => [(0.6f, new()), (1.6f, new() { Aim = true }), (1.8f, new() { Aim = true, Fire = true }), (2, new() { Reload = true }), (5.6f, new()), (5.8f, new() { Weapon = 2 }), (7.4f, new() { Weapon = 2, Aim = true }), (8.6f, new() { Weapon = 1 }), (9.2f, new() { Weapon = 1, Grenade = 1 }), (11.4f, new() { Weapon = 1 })],
             _ => [(1, new() { Aim = true }), (3, new() { Aim = true, Yaw = 1.6f }), (4.5f, new() { Aim = true, Yaw = 3.1f }), (6, new() { Yaw = 1.6f }), (8, new() { Forward = 1, Yaw = 0 }), (10, new() { Forward = 1, Yaw = 1.6f }), (11, new() { Yaw = 1.6f })],
         };
         var figure = new Figure(0, kit, shot == "followside" ? 2 : 0);
@@ -236,6 +241,59 @@ public partial class Gallery(Main game) : Node
             (eye.Position, eye.Fov) = (at + new Vector3(shot == "followside" ? 0.6f : 2.6f, 1.25f, shot == "followside" ? -2.9f : -1.3f), 50);
             eye.LookAt(at + new Vector3(0, 0.88f, 0));
             await frame();
+        }
+    }
+
+    /// <summary>One person after another going down: standing, aiming, on the move, crouched, from different hits. "falls2" and "falls3" show others.</summary>
+    async Task Falls(Camera3D eye, Node3D place, Kit kit, string shot, Func<Task> frame)
+    {
+        const float dt = 1 / 30f;
+        var world = BoxWorld.Flat();
+        var m = kit.Movement;
+        // What they were doing, which way the round shoves them (their right, up, their back), and where it hit.
+        (Command Does, Vector3 Push, Zone Zone)[] all =
+        [
+            (new() { Aim = true }, new(0.2f, 0, 1.3f), Zone.Chest), (new() { Forward = 1 }, new(0, 0, 1.3f), Zone.Chest), (new() { Forward = 1, Sprint = true }, new(0.5f, 0, 1.2f), Zone.Stomach),
+            (new() { Aim = true }, new(0, 0, 1.9f), Zone.Head), (new() { Right = 1, Aim = true }, new(-1.2f, 0, 0.4f), Zone.Chest), (new() { Stance = Stance.Crouch, Aim = true }, new(0.3f, 0, 1.3f), Zone.Chest),
+            (new() { Forward = 1, Sprint = true }, new(0, 0, -1.3f), Zone.Legs), (new(), new(0, 0, -1.3f), Zone.Chest), (new() { Forward = -1, Aim = true }, new(1, 2.4f, 1.6f), Zone.Chest),
+            // Against a wall behind, running at one, and over a crate.
+            (new() { Aim = true }, new(0.3f, 0, 1.3f), Zone.Chest), (new() { Forward = 1 }, new(0, 0, -0.6f), Zone.Stomach), (new() { Aim = true }, new(0, 0, 1.3f), Zone.Stomach),
+        ];
+        int first = (shot[^1] is >= '1' and <= '9' ? shot[^1] - '1' : 0) * 3;
+        for (int i = first; i < first + 3; i++)
+        {
+            var (does, push, zone) = all[i % all.Length];
+            var figure = new Figure(i, kit, i % 2 == 1 ? 2 : 0);
+            place.AddChild(figure);
+            StaticBody3D? block = null;
+            if (i >= 9)
+            {
+                var size = i == 11 ? new Vector3(1.4f, 0.5f, 0.6f) : new Vector3(3, 2.4f, 0.2f);
+                place.AddChild(block = new StaticBody3D { Position = new(200, size.Y / 2, i switch { 9 => 210.55f, 10 => 206.9f, _ => 210.75f }) });
+                block.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = size } });
+                block.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = size }, MaterialOverride = new StandardMaterial3D { AlbedoColor = new("8a7f6c") } });
+            }
+            var (state, arms, walker, pose) = (PlayerState.Spawn(new(200, 0, 210), m), Arms.Fresh(kit), new Walker(), default(Pose));
+            var at = state.Position.G();
+            for (float t = 0; t < 4; t += dt)
+            {
+                bool alive = t < 1.2f;
+                for (int k = 0; k < 2 && alive; k++)
+                {
+                    Movement.Step(ref state, does, m, 12, world, dt / 2);
+                    Arms.Step(ref arms, does, state, kit, world, dt / 2);
+                    pose = Pose.Of(state, arms, 0, 0);
+                    walker.Step(ref pose, state.Wish, m, dt / 2);
+                }
+                if (alive && t + dt >= 1.2f) figure.Struck(push, zone);
+                figure.Show(pose, alive, kit, dt);
+                at = at.Lerp(figure.Middle with { Y = 0 }, 1 - Mathf.Exp(-dt * 8));
+                (eye.Position, eye.Fov) = (at + new Vector3(2.7f, 1.35f, -1.7f), 52);
+                eye.LookAt(at + new Vector3(0, 0.7f, 0));
+                await frame();
+            }
+            figure.QueueFree();
+            block?.QueueFree();
         }
     }
 
@@ -363,8 +421,8 @@ public partial class Gallery(Main game) : Node
                 };
                 still.Steps = Steps.Steady(still);
                 figure.Show(still, true, kit, 0.016f);
-                if (p.Dead > 0) { figure.Struck(new Vector3(p.Pace > 0 ? 1.2f : -1.8f, 0, 0.2f)); if (GetTree().GetFrame() < 5) await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame); }
-                for (float dead = 0; dead < p.Dead; dead += 0.0166f) figure.Show(default, false, kit, 0.0166f);
+                if (p.Dead > 0) figure.Struck(new Vector3(p.Pace > 0 ? 1.2f : -1.8f, 0, 0.2f));
+                for (float dead = 0; dead < p.Dead; dead += 1 / 60f) { figure.Show(default, false, kit, 1 / 60f); await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame); }
             }
             eye.Position = scene.Eye;
             eye.LookAt(scene.Target);

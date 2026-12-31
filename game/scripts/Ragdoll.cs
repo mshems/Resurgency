@@ -4,263 +4,354 @@ using Resurgency.Sim;
 namespace Resurgency.Game;
 
 /// <summary>
-/// A body going down: joints that fall, held apart by bones and stopped by the floor and walls. For the first moments muscles still work:
-/// the legs give way rather than vanish, the hands come up to the wound or out to the ground, and nothing flaps. Only for drawing, nobody can hit it.
+/// A body going down: fourteen solid pieces with the weights and joints of a person, falling in the physics engine. For the first moments muscles still work:
+/// legs give way rather than vanish, the trunk folds over the wound, arms come in or go out to the ground. Then they let go.
+/// Only for drawing, nobody can hit it.
 /// </summary>
-public sealed class Ragdoll
+public sealed partial class Ragdoll : Node
 {
-    const int Head = 0, ShoulderR = 1, ElbowR = 2, WristR = 3, ShoulderL = 4, ElbowL = 5, WristL = 6, HipR = 7, KneeR = 8, AnkleR = 9, HipL = 10, KneeL = 11, AnkleL = 12, Joints = 13;
-    const float Step = 1 / 120f, Settled = 4;
-    static readonly float[] Thick = [0.11f, 0.12f, 0.055f, 0.05f, 0.12f, 0.055f, 0.05f, 0.125f, 0.08f, 0.06f, 0.125f, 0.08f, 0.06f];
+    const int Head = 0, Chest = 1, Belly = 2, Hips = 3, ArmR = 4, ForeR = 5, ArmL = 6, ForeL = 7, ThighR = 8, ShinR = 9, FootR = 10, ThighL = 11, ShinL = 12, FootL = 13, Pieces = 14;
+    // Bodies touch the world and each other, and nothing in the game can touch them.
+    const uint World = 1, Layer = 1 << 8;
+    const float Settled = 6;
+    // Which piece each hit box is part of, and what each piece hangs from.
+    static readonly int[] Of = [Head, Chest, Belly, Hips, ArmR, ArmR, ForeR, ArmL, ArmL, ForeL, ThighR, ShinR, FootR, ThighL, ShinL, FootL];
+    static readonly int[] From = [Chest, Belly, Hips, -1, Chest, ArmR, Chest, ArmL, Hips, ThighR, ShinR, Hips, ThighL, ShinL];
+    static readonly float[] Mass = [5.5f, 22, 11, 14, 2.6f, 2, 2.6f, 2, 9, 4.2f, 1.4f, 9, 4.2f, 1.4f];
+    // How hard each joint is to turn: about the inertia of what hangs from it.
+    static readonly float[] Inertia = [0.09f, 0.7f, 0.9f, 0, 0.16f, 0.05f, 0.16f, 0.05f, 0.75f, 0.2f, 0.02f, 0.75f, 0.2f, 0.02f];
+    // The most a joint's muscles manage, in newton metres.
+    static readonly float[] Strong = [18, 120, 150, 0, 40, 25, 40, 25, 130, 110, 50, 130, 110, 50];
 
-    // Which joints a bone holds apart, by how much, and whether it only keeps them from coming closer.
-    readonly List<(int A, int B, float From, float Full, bool Least)> _bones = [];
-    readonly Vector3[] _at = new Vector3[Joints], _was = new Vector3[Joints];
-    readonly float[] _floor = new float[Joints];
-    readonly Basis[] _turns;
-    readonly Transform3D[] _parts;
-    readonly float _twist, _legs, _hurt;
-    readonly bool _reaches;
-    float _time, _owed;
+    readonly Rid[] _bodies = new Rid[Pieces], _joints = new Rid[Pieces];
+    readonly PhysicsDirectBodyState3D[] _states = new PhysicsDirectBodyState3D[Pieces];
+    readonly List<Shape3D> _shapes = [];
+    readonly Transform3D[] _was = new Transform3D[Pieces], _at = new Transform3D[Pieces], _inPiece, _parts;
+    readonly Quaternion[] _start = new Quaternion[Pieces], _fold = new Quaternion[Pieces];
+    readonly bool[] _behind = new bool[Pieces];
+    readonly World3D _world;
+    readonly float _legs, _holds, _lets;
+    readonly bool _cut, _reaches;
+    readonly int _weak;
+    Rid _gun, _grip;
+    Transform3D _gunWas, _gunAt, _gunIn;
+    float _time;
+    bool _done;
 
-    /// <param name="push">How the last hit moves the upper body, in m/s.</param>
-    public Ragdoll(Part[] parts, Vector3 velocity, Vector3 push, float twist)
+    /// <param name="before">The same parts a moment earlier, so that swinging limbs keep swinging.</param>
+    /// <param name="push">How the last hit moves the chest, in m/s.</param>
+    /// <param name="zone">Where it hit.</param>
+    /// <param name="twist">From -1 to 1, so that no two fall alike.</param>
+    /// <param name="gun">The weapon's box in the world, and the box's half size.</param>
+    public Ragdoll(World3D world, Part[] parts, Part[]? before, float moment, Vector3 velocity, Vector3 push, Zone zone, float twist, (Transform3D At, Vector3 Half) gun)
     {
-        // How long the legs hold for, how long the arms still act, and whether they go out to the ground.
+        _world = world;
         float chance = Mathf.Abs(twist) % 0.1f * 10;
-        (_twist, _legs, _hurt) = (twist, Mathf.Lerp(0.2f, 0.4f, chance) * (push.Length() > 3.5f ? 0.5f : 1), Mathf.Lerp(0.6f, 1.1f, 1 - chance));
-        _reaches = (velocity + push * 0.6f).Dot(-new Basis(new Quaternion(parts[1].Turn.X, parts[1].Turn.Y, parts[1].Turn.Z, parts[1].Turn.W)).Z) > 0.8f;
-        _parts = [.. parts.Select(p => new Transform3D(new Basis(new Quaternion(p.Turn.X, p.Turn.Y, p.Turn.Z, p.Turn.W).Normalized()), p.Centre.G()))];
-        _turns = [.. _parts.Select(p => p.Basis)];
-        Vector3 End(int part, int way) => _parts[part].Origin + _parts[part].Basis.Y * (way * (parts[part].Half.Y - 0.02f));
-        _at[Head] = _parts[0].Origin;
+        _cut = zone == Zone.Head;
+        _weak = twist > 0 ? 0 : 1;
+        (_legs, _holds, _lets) = _cut ? (0.3f, 0.2f, 0.1f + 0.2f * chance) : (Mathf.Lerp(0.3f, 0.6f, chance), Mathf.Lerp(0.8f, 1.5f, chance), Mathf.Lerp(0.35f, 0.9f, 1 - chance));
+        _parts = [.. parts.Select(Placed)];
+        var pieces = Assemble(parts);
+        _inPiece = [.. _parts.Select((p, i) => pieces[Of[i]].AffineInverse() * p)];
+        var old = before is null ? null : Assemble(before);
+        var ahead = -pieces[Chest].Basis.Z;
+        _reaches = !_cut && (velocity + push * 0.6f).Dot(ahead) > 0.8f;
+        for (int i = 0; i < Pieces; i++)
+        {
+            var body = _bodies[i] = PhysicsServer3D.BodyCreate();
+            _was[i] = _at[i] = pieces[i];
+            Vector3 going = velocity, spin = default;
+            if (old is not null && moment > 0.001f)
+            {
+                going = velocity + ((pieces[i].Origin - old[i].Origin) / moment - velocity).LimitLength(4);
+                var turn = (pieces[i].Basis * old[i].Basis.Transposed()).GetRotationQuaternion();
+                spin = Turning(turn) / moment;
+                spin = spin.LimitLength(9);
+            }
+            going += push * (i is Head ? _cut ? 0.8f : 0.6f : i is Chest or ArmL or ArmR ? _cut ? 0.1f : 0.5f : i is Belly ? _cut ? 0.05f : 0.35f : i is Hips ? 0.2f : 0.1f);
+            if (i is Chest or Belly) spin += Vector3.Up * (twist * 1.6f);
+            // Knees unlock, one before the other.
+            if (i >= ThighR && i is not (FootR or FootL) && pieces[Hips].Origin.Y - pieces[i >= ThighL ? FootL : FootR].Origin.Y > 0.6f)
+                spin += pieces[Hips].Basis.X * ((i is ThighR or ThighL ? 2.4f : -2.8f) * ((i >= ThighL ? 1 : 0) == _weak ? 1 : 0.6f) * (_cut ? 1.3f : 1));
+            Make(body, Mass[i], pieces[i], going, spin, 0.75f);
+            AddShapes(i, body, parts);
+        }
+        for (int i = 0; i < Pieces; i++) if (From[i] >= 0) Join(i, pieces);
+        // Neighbours overlap at the joint.
+        for (int i = 0; i < Pieces; i++)
+            for (int k = 0; k < i; k++)
+                if (From[i] == k || From[k] == i || From[i] >= 0 && From[i] == From[k] && i is not (ThighL or ThighR) || Near(i, k)) { PhysicsServer3D.BodyAddCollisionException(_bodies[i], _bodies[k]); PhysicsServer3D.BodyAddCollisionException(_bodies[k], _bodies[i]); }
+
+        _gun = PhysicsServer3D.BodyCreate();
+        (_gunWas, _gunAt, _gunIn) = (gun.At, gun.At, gun.At);
+        Make(_gun, 3.6f, gun.At, velocity + push * 0.4f, default, 0.5f);
+        var box = new BoxShape3D { Size = gun.Half * 2 };
+        _shapes.Add(box);
+        PhysicsServer3D.BodyAddShape(_gun, box.GetRid());
+        PhysicsServer3D.BodySetCollisionMask(_gun, World);
+        PhysicsServer3D.BodySetCollisionLayer(_gun, 0);
+        var hand = pieces[ForeR] * new Vector3(0, -0.14f, 0);
+        PhysicsServer3D.JointMakePin(_grip = PhysicsServer3D.JointCreate(), _bodies[ForeR], pieces[ForeR].AffineInverse() * hand, _gun, gun.At.AffineInverse() * hand);
+
+        for (int i = 0; i < Pieces; i++)
+        {
+            if (From[i] < 0) continue;
+            _start[i] = Between(pieces, i);
+            _fold[i] = Folded(i, twist, chance);
+        }
+        for (int i = ArmR; i < Pieces; i++) if (Blocked(pieces[i].Origin)) { _behind[i] = true; PhysicsServer3D.BodySetCollisionMask(_bodies[i], 0); }
+    }
+
+    static bool Near(int a, int b) => (a, b) is (Hips, Chest) or (Chest, Hips) or (ShinR, FootR) or (ShinL, FootL) or (ArmR or ArmL, Belly) or (Belly, ArmR or ArmL) or (Head, ArmR or ArmL) or (ArmR or ArmL, Head) or (ThighR or ThighL, Belly);
+
+    void Make(Rid body, float mass, Transform3D at, Vector3 going, Vector3 spin, float friction)
+    {
+        PhysicsServer3D.BodySetMode(body, PhysicsServer3D.BodyMode.Rigid);
+        PhysicsServer3D.BodySetSpace(body, _world.Space);
+        PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.Mass, mass);
+        PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.Friction, friction);
+        PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.LinearDamp, 0.05f);
+        PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.AngularDamp, 0.4f);
+        PhysicsServer3D.BodySetCollisionLayer(body, Layer);
+        PhysicsServer3D.BodySetCollisionMask(body, World | Layer);
+        PhysicsServer3D.BodySetState(body, PhysicsServer3D.BodyState.Transform, at);
+        PhysicsServer3D.BodySetState(body, PhysicsServer3D.BodyState.LinearVelocity, going);
+        PhysicsServer3D.BodySetState(body, PhysicsServer3D.BodyState.AngularVelocity, spin);
+    }
+
+    static Transform3D Placed(Part p) => new(new Basis(new Quaternion(p.Turn.X, p.Turn.Y, p.Turn.Z, p.Turn.W).Normalized()), p.Centre.G());
+
+    /// <summary>Where the pieces are. An arm or leg points down its Y axis, and its elbow or knee turns about X.</summary>
+    static Transform3D[] Assemble(Part[] parts)
+    {
+        var at = parts.Select(Placed).ToArray();
+        var pieces = new Transform3D[Pieces];
+        for (int i = 0; i <= Hips; i++) pieces[i] = at[i];
+        Vector3 End(int part, int way) => at[part].Origin + at[part].Basis.Y * (way * (parts[part].Half.Y - 0.02f));
         for (int side = 0; side < 2; side++)
         {
-            int arm = 4 + side * 3, leg = 10 + side * 3, s = side * 3;
-            (_at[ShoulderR + s], _at[ElbowR + s], _at[WristR + s]) = (End(arm, 1), End(arm + 1, -1), End(arm + 2, -1));
-            (_at[HipR + s], _at[KneeR + s], _at[AnkleR + s]) = (End(leg, 1), End(leg, -1), End(leg + 1, -1));
+            int arm = 4 + side * 3, leg = 10 + side * 3;
+            Limb(ArmR + side * 2, End(arm, 1), End(arm + 1, -1), End(arm + 2, -1), at[1].Basis.X, 1);
+            Limb(ThighR + side * 3, End(leg, 1), End(leg, -1), End(leg + 1, -1), at[leg].Basis.X, -1);
+            pieces[FootR + side * 3] = at[leg + 2];
         }
+        return pieces;
 
-        void Hold(int a, int b, float full, bool least = false) => _bones.Add((a, b, _at[a].DistanceTo(_at[b]), full, least));
-        Hold(ShoulderR, ShoulderL, 0.43f);
-        Hold(HipR, HipL, 0.19f);
-        for (int s = 0; s <= 3; s += 3)
+        void Limb(int piece, Vector3 top, Vector3 joint, Vector3 end, Vector3 across, float way)
         {
-            Hold(ShoulderR + s, HipR + s, 0.61f);
-            Hold(ShoulderR + s, HipL - s, 0.67f);
-            Hold(Head, ShoulderR + s, 0.3f);
-            Hold(Head, HipR + s, 0.68f, true);
-            Hold(ShoulderR + s, ElbowR + s, 0.28f);
-            Hold(ElbowR + s, WristR + s, 0.28f);
-            Hold(ShoulderR + s, WristR + s, 0.2f, true);
-            Hold(WristR + s, HipR + s, 0.14f, true);
-            Hold(WristR + s, HipL - s, 0.14f, true);
-            Hold(ElbowR + s, HipL - s, 0.26f, true);
-            Hold(WristR + s, ShoulderL - s, 0.2f, true);
-            Hold(WristR + s, Head, 0.17f, true);
-            Hold(HipR + s, KneeR + s, 0.394f);
-            Hold(KneeR + s, AnkleR + s, 0.394f);
-            Hold(HipR + s, AnkleR + s, 0.27f, true);
-            Hold(ShoulderR + s, KneeR + s, 0.42f, true);
-        }
-        Hold(KneeR, KneeL, 0.15f, true);
-        Hold(AnkleR, AnkleL, 0.13f, true);
-        Hold(WristR, WristL, 0.1f, true);
-
-        // The hit moves the chest and head, and the knees give way, one before the other.
-        var ahead = -_parts[1].Basis.Z;
-        for (int i = 0; i < Joints; i++)
-        {
-            var v = velocity * 0.85f + push * (i is Head or ShoulderR or ShoulderL ? 1 : i is HipR or HipL ? 0.45f : 0.3f);
-            if (i is KneeR or KneeL) v += ahead * (i == KneeR == twist > 0 ? 1.6f : 0.7f);
-            if (i is ShoulderR or ShoulderL) v += ahead * (twist * (i == ShoulderR ? 0.7f : -0.7f));
-            _was[i] = _at[i] - v * Step;
-            _floor[i] = _parts[12].Origin.Y - 0.05f;
-        }
-    }
-
-    public Transform3D[] Fall(float dt, PhysicsDirectSpaceState3D? space)
-    {
-        if (_time > Settled) return _parts;
-        _owed = Mathf.Min(_owed + dt, 0.1f);
-        if (space is not null) Feel(space);
-        for (; _owed >= Step; _owed -= Step) Move();
-        Pose();
-        return _parts;
-    }
-
-    /// <summary>Finds the ground under every joint, and keeps limbs from reaching through walls.</summary>
-    void Feel(PhysicsDirectSpaceState3D space)
-    {
-        var middle = (_at[HipR] + _at[HipL] + _at[ShoulderR] + _at[ShoulderL]) / 4;
-        for (int i = 0; i < Joints; i++)
-        {
-            var out_ = _at[i] - middle;
-            using var wall = Look(space, middle, _at[i] + out_.Normalized() * Thick[i]);
-            if (wall.Count > 0 && wall["normal"].AsVector3() is { Y: < 0.5f } facing)
+            Vector3 upper = (joint - top).Normalized(), lower = (end - joint).Normalized();
+            var axis = upper.Cross(lower) * way;
+            // A straight limb says nothing about which way it bends.
+            axis = across.Lerp(axis.Normalized(), Mathf.Clamp(axis.Length() * 6 - 0.3f, 0, 1));
+            Transform3D Along(Vector3 from, Vector3 to, Vector3 dir)
             {
-                var deep = Thick[i] - (_at[i] - wall["position"].AsVector3()).Dot(facing);
-                if (deep > 0) { _at[i] += facing * deep; _was[i] += facing * deep; }
+                var x = (axis - dir * axis.Dot(dir)).Normalized();
+                return new(new Basis(x, -dir, x.Cross(-dir)), (from + to) / 2);
             }
-            using var ground = Look(space, _at[i] + Vector3.Up * 0.2f, _at[i] + Vector3.Down * 3);
-            if (ground.Count > 0) _floor[i] = ground["position"].AsVector3().Y;
+            (pieces[piece], pieces[piece + 1]) = (Along(top, joint, upper), Along(joint, end, lower));
         }
     }
+
+    void AddShapes(int piece, Rid body, Part[] parts)
+    {
+        void Add(Shape3D shape, Vector3 at = default)
+        {
+            _shapes.Add(shape);
+            PhysicsServer3D.BodyAddShape(body, shape.GetRid(), new(Basis.Identity, at));
+        }
+        void Round(float radius, float length) => Add(new CapsuleShape3D { Radius = radius, Height = length + radius });
+        switch (piece)
+        {
+            case Head: Add(new SphereShape3D { Radius = 0.115f }, new(0, 0.01f, 0)); break;
+            case Chest: Add(new BoxShape3D { Size = new(0.34f, 0.32f, 0.27f) }); break;
+            case Belly: Add(new BoxShape3D { Size = new(0.3f, 0.2f, 0.23f) }); break;
+            case Hips: Add(new BoxShape3D { Size = new(0.32f, 0.16f, 0.22f) }); break;
+            case ArmR or ArmL: Round(0.05f, 0.24f); break;
+            case ForeR or ForeL: Round(0.042f, 0.3f); break;
+            case ThighR or ThighL: Round(0.075f, 0.36f); break;
+            case ShinR or ShinL: Round(0.055f, 0.36f); break;
+            default: Add(new BoxShape3D { Size = parts[12].Half.G() * 2 }); break;
+        }
+    }
+
+    static Quaternion About(Vector3 axis, float angle) => new(axis, angle);
+    static Quaternion Bend(float angle) => new(Vector3.Right, angle);
+
+    /// <summary>A piece's turn from what it hangs from, in the middle of all the joint allows.</summary>
+    static Quaternion Middle(int piece)
+    {
+        float side = piece is ArmR or ThighR ? 1 : -1;
+        return piece switch
+        {
+            Head => Bend(-0.1f),
+            Chest or Belly => Bend(-0.2f),
+            ArmR or ArmL => About(Vector3.Back, side * 0.55f) * Bend(0.75f),
+            ThighR or ThighL => About(Vector3.Back, side * 0.2f) * Bend(0.75f),
+            _ => Bend(-0.3f),
+        };
+    }
+
+    /// <summary>Frames for the joints: turning about X, or swinging round Y.</summary>
+    static readonly Basis Frame = new(Vector3.Up, Vector3.Back, Vector3.Right);
+
+    void Join(int i, Transform3D[] pieces)
+    {
+        int from = From[i];
+        Transform3D a = pieces[from], b = pieces[i];
+        var at = i switch
+        {
+            Head => a * new Vector3(0, 0.17f, 0.01f),
+            Chest => (a * new Vector3(0, 0.11f, 0) + b * new Vector3(0, -0.17f, 0)) / 2,
+            Belly => (a * new Vector3(0, 0.06f, 0) + b * new Vector3(0, -0.12f, 0)) / 2,
+            ArmR or ArmL => b * new Vector3(0, 0.14f, 0),
+            ForeR or ForeL => b * new Vector3(0, 0.14f, 0),
+            ThighR or ThighL or ShinR or ShinL => b * new Vector3(0, 0.197f, 0),
+            _ => a * new Vector3(0, -0.197f, 0),
+        };
+        Vector3 inA = a.AffineInverse() * at, inB = b.AffineInverse() * at;
+        var joint = _joints[i] = PhysicsServer3D.JointCreate();
+        if (i is ForeR or ForeL or ShinR or ShinL)
+        {
+            PhysicsServer3D.JointMakeHinge(joint, _bodies[from], new(Frame, inA), _bodies[i], new(Frame, inB));
+            return;
+        }
+        PhysicsServer3D.JointMakeConeTwist(joint, _bodies[from], new(new Basis(Middle(i)) * Frame, inA), _bodies[i], new(Frame, inB));
+        var (swing, twist) = i switch
+        {
+            Head => (0.75f, 0.9f), Chest or Belly => (0.42f, 0.35f), ArmR or ArmL => (1.45f, 1), ThighR or ThighL => (1.15f, 0.5f), _ => (0.55f, 0.25f),
+        };
+        // Nothing snaps into place at the start.
+        var off = Middle(i).Inverse() * Between(pieces, i);
+        var tipped = (off * Vector3.Up).AngleTo(Vector3.Up);
+        var spun = 2 * Mathf.Abs(Mathf.Atan2(off.Y, Mathf.Abs(off.W)));
+        PhysicsServer3D.ConeTwistJointSetParam(joint, PhysicsServer3D.ConeTwistJointParam.SwingSpan, Mathf.Max(swing, tipped + 0.05f));
+        PhysicsServer3D.ConeTwistJointSetParam(joint, PhysicsServer3D.ConeTwistJointParam.TwistSpan, Mathf.Max(twist, spun + 0.05f));
+    }
+
+    static Quaternion Between(Transform3D[] pieces, int i) => (pieces[From[i]].Basis.GetRotationQuaternion().Inverse() * pieces[i].Basis.GetRotationQuaternion()).Normalized();
+
+    /// <summary>What the muscles pull each joint toward as the body goes down.</summary>
+    Quaternion Folded(int i, float twist, float chance)
+    {
+        int side = i is ArmR or ForeR or ThighR or ShinR or FootR ? 0 : 1;
+        bool weak = side == _weak;
+        float way = side == 0 ? 1 : -1;
+        return i switch
+        {
+            Head => Bend(-0.45f) * About(Vector3.Up, twist * 0.5f),
+            Chest or Belly => Bend(_reaches ? -0.12f : -0.32f) * About(Vector3.Back, twist * 0.16f),
+            // Falling forward the arms go out to the ground. Otherwise one hand goes to the wound, and the other follows.
+            ArmR or ArmL => _reaches ? About(Vector3.Back, way * 0.35f) * Bend(1.5f) : About(Vector3.Up, way * (weak ? 0.7f : 0.3f)) * Bend(weak ? 0.45f : 0.7f),
+            ForeR or ForeL => Bend(_reaches ? 0.7f : weak ? 1.75f : 1.3f),
+            // Knees go forward and the seat drops between the heels.
+            ThighR or ThighL => About(Vector3.Back, way * 0.12f) * Bend(weak ? 1.2f + 0.3f * chance : 0.85f),
+            ShinR or ShinL => Bend(weak ? -2.1f : -1.75f),
+            _ => Bend(-0.2f),
+        };
+    }
+
+    static Vector3 Turning(Quaternion q)
+    {
+        if (q.W < 0) q = -q;
+        var v = new Vector3(q.X, q.Y, q.Z);
+        float s = v.Length();
+        return s < 1e-5f ? v * 2 : v * (2 * Mathf.Atan2(s, q.W) / s);
+    }
+
+    bool Blocked(Vector3 to) { using var hit = Look(_world.DirectSpaceState, _at[Chest].Origin, to); return hit.Count > 0; }
 
     public static Godot.Collections.Dictionary Look(PhysicsDirectSpaceState3D space, Vector3 from, Vector3 to)
     {
-        using var query = PhysicsRayQueryParameters3D.Create(from, to, 1);
+        using var query = PhysicsRayQueryParameters3D.Create(from, to, World);
         return space.IntersectRay(query);
     }
 
-    void Move()
+    public override void _PhysicsProcess(double delta)
     {
-        _time += Step;
-        for (int i = 0; i < Joints; i++)
+        if (_done) return;
+        float dt = (float)delta;
+        bool still = _time > 1.5f;
+        for (int i = 0; i < Pieces; i++)
         {
-            var going = (_at[i] - _was[i]) * 0.995f;
-            // Nothing slides far once it is down.
-            if (_at[i].Y < _floor[i] + Thick[i] + 0.004f) going *= new Vector3(0.8f, 0.3f, 0.8f);
-            _was[i] = _at[i];
-            _at[i] += going + Vector3.Down * (9.8f * Step * Step);
+            var s = _states[i] ??= PhysicsServer3D.BodyGetDirectState(_bodies[i]);
+            (_was[i], _at[i]) = (_at[i], s.Transform);
+            still &= s.Sleeping || s.LinearVelocity.LengthSquared() < 0.0004f;
+            if (_behind[i] && !Blocked(_at[i].Origin)) { _behind[i] = false; PhysicsServer3D.BodySetCollisionMask(_bodies[i], World | Layer); }
         }
+        (_gunWas, _gunAt) = (_gunAt, PhysicsServer3D.BodyGetState(_gun, PhysicsServer3D.BodyState.Transform).AsTransform3D());
+        if (_grip != default && _time >= _lets) { PhysicsServer3D.FreeRid(_grip); _grip = default; }
         Muscles();
-        float grown = Mathf.Min(1, _time / 0.4f);
-        for (int round = 0; round < 6; round++)
+        // Nobody stays propped on their knees or sitting up: what still stands goes over to one side.
+        float high = Mathf.Max(_at[Hips].Origin.Y, _at[Chest].Origin.Y) - Mathf.Min(_at[FootR].Origin.Y, _at[FootL].Origin.Y);
+        if (_time is > 0.7f and < 3.5f && high > 0.26f)
         {
-            foreach (var (a, b, from, full, least) in _bones)
-            {
-                var apart = _at[b] - _at[a];
-                float far = Mathf.Max(apart.Length(), 0.001f), want = least ? Mathf.Lerp(Mathf.Min(from, full), full, grown) : Mathf.Lerp(from, full, grown);
-                if (least && far >= want) continue;
-                // The trunk is heavier than what hangs off it.
-                float weightA = Heavy(a) ? 0.35f : 1, weightB = Heavy(b) ? 0.35f : 1;
-                var fix = apart * ((far - want) / far / (weightA + weightB));
-                _at[a] += fix * weightA;
-                _at[b] -= fix * weightB;
-            }
-            var body = Trunk();
-            for (int s = 0; s <= 3; s += 3)
-            {
-                // Knees only bend one way, and thighs do not swing far behind.
-                var bend = (_at[KneeR + s] - (_at[HipR + s] + _at[AnkleR + s]) / 2).Dot(-body.Z);
-                if (bend < 0.01f) { _at[KneeR + s] -= body.Z * ((0.01f - bend) * 0.5f); _at[AnkleR + s] += body.Z * ((0.01f - bend) * 0.5f); }
-                var behind = (_at[KneeR + s] - _at[HipR + s]).Dot(body.Z) - 0.12f;
-                if (behind > 0) { _at[KneeR + s] -= body.Z * (behind * 0.6f); _at[HipR + s] += body.Z * (behind * 0.2f); }
-            }
-            for (int i = 0; i < Joints; i++) _at[i].Y = Mathf.Max(_at[i].Y, _floor[i] + Thick[i]);
+            var over = (_at[Hips].Basis.X with { Y = 0 }).Normalized() * (_weak == 0 ? 1 : -1) * Mathf.Min(1, (_time - 0.7f) * 2);
+            _states[Hips].ApplyCentralForce(over * 75);
+            _states[Chest].ApplyCentralForce(over * 60);
         }
+        _time += dt;
+        if (still && _time > 2 || _time > Settled) { Release(); (_done, _gunWas) = (true, _gunAt); _at.CopyTo(_was, 0); }
     }
 
-    /// <summary>What a living body still does while it falls. All of it fades.</summary>
     void Muscles()
     {
-        // Joints resist being swung, a lot at first and always a little, so limbs follow the body instead of flapping.
-        float stiff = 0.03f + 0.09f * Mathf.Exp(-_time * 2.2f);
-        foreach (var (a, b, _, _, least) in _bones)
+        float awake = Mathf.Clamp(1 - _time / _holds, 0, 1), going = Mathf.SmoothStep(0, 1, Mathf.Clamp(_time / (_cut ? 0.1f : 0.25f), 0, 1));
+        for (int i = 0; i < Pieces; i++)
         {
-            if (least) continue;
-            var apart = (_at[b] - _was[b] - _at[a] + _was[a]) * (stiff * 0.5f);
-            float weightA = Heavy(a) ? 0.4f : 1, weightB = Heavy(b) ? 0.4f : 1;
-            _was[a] -= apart * weightA;
-            _was[b] += apart * weightB;
-        }
-        var body = Trunk();
-        Vector3 top = (_at[ShoulderR] + _at[ShoulderL]) / 2, ahead = -body.Z;
-        void Pull(int joint, Vector3 to, float strength) => _at[joint] += ((to - _at[joint]) * strength).LimitLength(5 * Step);
-
-        // The neck holds the head up to begin with, and never lets it hang right back.
-        Pull(Head, top + body.Y * 0.27f + ahead * 0.05f, 0.015f + 0.1f * Mathf.Exp(-_time * 2.5f));
-
-        // One leg gives way before the other, so the body turns as it sinks.
-        for (int s = 0; s <= 3; s += 3)
-        {
-            float holds = _legs * (s == 0 == _twist > 0 ? 0.6f : 1.25f);
-            if (_time > holds || _at[AnkleR + s].Y > _floor[AnkleR + s] + 0.2f) continue;
-            float carried = (1 - _time / holds) * 9.8f * Step * Step;
-            _at[HipR + s].Y += carried * 1.7f;
-            _at[ShoulderR + s].Y += carried * 0.9f;
-        }
-
-        // Knees fold and the hips drop between them, rather than the whole body tipping over like a plank.
-        float fold = Mathf.Min(1, _time / 0.15f) * Mathf.Clamp(1.6f - _time / 0.6f, 0, 1);
-        for (int s = 0; s <= 3; s += 3)
-        {
-            bool weak = s == 0 == _twist > 0;
-            _at[KneeR + s] += (ahead * (weak ? 26 : 17) + body.X * ((s == 0 ? 1 : -1) * 4)) * (fold * Step * Step);
-            _at[HipR + s] -= ahead * ((weak ? 7 : 4) * fold * Step * Step);
-        }
-        // Nobody is left sitting up: what still stands leans over to one side.
-        if (_time > 0.45f && body.Y.Y > 0.25f)
-            for (int s = 0; s <= 3; s += 3) _at[ShoulderR + s] += (body.X * (_twist > 0 ? 1 : -1) * 5 + ahead * (_reaches ? 5 : 2)) with { Y = 0 } * (Step * Step);
-
-        float acts = Mathf.Clamp(1 - _time / _hurt, 0, 1) * Mathf.Min(1, _time / 0.12f);
-        if (acts <= 0) return;
-        // It folds over the wound a little.
-        for (int s = 0; s <= 3; s += 3) _at[ShoulderR + s] += ahead * (acts * (_reaches ? 0.5f : 2.2f) * Step * Step);
-        bool near = top.Y - _floor[ShoulderR] < 1.15f;
-        for (int s = 0; s <= 3; s += 3)
-        {
-            var side = body.X * (s == 0 ? 1 : -1);
-            // Going down forwards the arms go out to break the fall. Otherwise one hand goes to the wound and the other trails.
-            var hand = _reaches && near ? _at[ShoulderR + s] + ahead * 0.3f + side * 0.12f + Vector3.Down * 0.25f
-                : top - body.Y * (s == 0 == _twist > 0 ? 0.26f : 0.42f) + ahead * 0.2f + side * (s == 0 == _twist > 0 ? -0.03f : 0.2f);
-            Pull(WristR + s, hand, 0.06f * acts);
-            Pull(ElbowR + s, _at[ShoulderR + s] - body.Y * 0.2f + side * 0.14f + ahead * 0.06f, 0.03f * acts);
+            int from = From[i];
+            if (from < 0) continue;
+            PhysicsDirectBodyState3D a = _states[from], b = _states[i];
+            Quaternion ta = _at[from].Basis.GetRotationQuaternion(), tb = _at[i].Basis.GetRotationQuaternion();
+            var now = (ta.Inverse() * tb).Normalized();
+            var target = _start[i].Slerp(_fold[i], going);
+            bool leg = i >= ThighR;
+            float tone = leg ? Mathf.Clamp(1 - _time / (_legs * ((i >= ThighL ? 1 : 0) == _weak ? 0.6f : 1.4f)), 0, 1) : awake;
+            // Limp is not loose: flesh and tendons always slow a joint a little.
+            float pull = 90 * tone + (leg ? 6 : 4) * awake, slow = 3.5f + 12 * tone;
+            var off = tb * Turning((now.Inverse() * target).Normalized());
+            var torque = (off * pull - (b.AngularVelocity - a.AngularVelocity) * slow) * Inertia[i];
+            torque = torque.LimitLength(Strong[i]);
+            // Elbows and knees bend one way, and only so far.
+            if (i is ForeR or ForeL or ShinR or ShinL)
+            {
+                float bent = 2 * Mathf.Atan2(now.X, now.W);
+                bent = Mathf.Wrap(bent, -Mathf.Pi, Mathf.Pi);
+                var (least, most) = i is ForeR or ForeL ? (0.08f, 2.45f) : (-2.4f, -0.04f);
+                float over = bent < least ? least - bent : bent > most ? most - bent : 0;
+                if (over != 0) torque += tb * Vector3.Right * ((over * 400 - (b.AngularVelocity - a.AngularVelocity).Dot(tb * Vector3.Right) * 14) * Inertia[i]);
+            }
+            // Thighs do not spread or cross far.
+            if (i is ThighR or ThighL)
+            {
+                float side = i == ThighR ? 1 : -1, wide = (now * Vector3.Down).X * side;
+                float over = wide > 0.6f ? 0.6f - wide : wide < -0.2f ? -0.2f - wide : 0;
+                if (over != 0) torque += ta * Vector3.Back * (side * over * 250 * Inertia[i]);
+            }
+            if (torque.LengthSquared() < 1e-6f || _time > 3) continue;
+            b.ApplyTorque(torque);
+            a.ApplyTorque(-torque);
         }
     }
 
-    static bool Heavy(int joint) => joint is ShoulderR or ShoulderL or HipR or HipL;
-
-    Basis Trunk()
+    /// <summary>Where every hit box is drawn now, and the weapon.</summary>
+    public (Transform3D[] Parts, Transform3D Gun) Fallen()
     {
-        var up = (_at[ShoulderR] + _at[ShoulderL] - _at[HipR] - _at[HipL]).Normalized();
-        var back = (_at[ShoulderR] - _at[ShoulderL] + _at[HipR] - _at[HipL]).Cross(up).Normalized();
-        return new(up.Cross(back), up, back);
+        float t = _done ? 1 : (float)Engine.GetPhysicsInterpolationFraction();
+        for (int i = 0; i < _parts.Length; i++) _parts[i] = _was[Of[i]].InterpolateWith(_at[Of[i]], t) * _inPiece[i];
+        return (_parts, _gunWas.InterpolateWith(_gunAt, t));
     }
 
-    void Pose()
+    void Release()
     {
-        var body = Trunk();
-        Vector3 top = (_at[ShoulderR] + _at[ShoulderL]) / 2, low = (_at[HipR] + _at[HipL]) / 2;
-        // Eases out of the pose the body died in.
-        float ease = 1 - Mathf.Exp(-_time * 9);
-        void Trunked(int part, float down) => _parts[part] = new(Turn(part, body, ease), top.Lerp(low, down));
-        Trunked(1, 0.176f);
-        Trunked(2, 0.735f);
-        Trunked(3, 1.088f);
-        var up = (_at[Head] - top).Normalized();
-        var back = body.X.Cross(up).Normalized();
-        _parts[0] = new(Turn(0, new(up.Cross(back), up, back), ease), _at[Head]);
-        for (int side = 0; side < 2; side++)
-        {
-            int arm = 4 + side * 3, leg = 10 + side * 3, s = side * 3;
-            Vector3 shoulder = _at[ShoulderR + s], elbow = _at[ElbowR + s], cap = shoulder.Lerp(elbow, 0.42f);
-            Bone(arm, shoulder, cap);
-            Bone(arm + 1, cap, elbow);
-            Bone(arm + 2, elbow, _at[WristR + s]);
-            Bone(leg, _at[HipR + s], _at[KneeR + s]);
-            Bone(leg + 1, _at[KneeR + s], _at[AnkleR + s]);
-            // Feet hang loose, and lie flat rather than dig in.
-            var shin = _parts[leg + 1].Basis;
-            var ankle = _at[AnkleR + s];
-            var toe = (-shin.Z - shin.Y * 0.55f).Normalized();
-            float room = (_floor[AnkleR + s] + 0.05f - ankle.Y) / 0.17f;
-            if (toe.Y < room) toe = ((toe - shin.Y * 0.4f) with { Y = 0 }).Normalized() + Vector3.Up * room;
-            toe = toe.Normalized();
-            var across = toe.Cross(shin.Y + shin.Z * 0.3f).Normalized();
-            var foot = Turn(leg + 2, new(across, across.Cross(toe) * 1, -toe), ease);
-            _parts[leg + 2] = new(foot, ankle + foot * new Vector3(0, -0.005f, -0.045f));
-        }
+        foreach (var joint in _joints) if (joint != default) PhysicsServer3D.FreeRid(joint);
+        if (_grip != default) PhysicsServer3D.FreeRid(_grip);
+        foreach (var body in _bodies) PhysicsServer3D.FreeRid(body);
+        PhysicsServer3D.FreeRid(_gun);
+        Array.Clear(_joints);
+        Array.Clear(_states);
+        _grip = default;
+        _shapes.Clear();
     }
 
-    Basis Turn(int part, Basis to, float ease) => ease > 0.99f ? to : new(_turns[part].GetRotationQuaternion().Slerp(to.Orthonormalized().GetRotationQuaternion(), ease));
-
-    /// <summary>Swings a bone the shortest way to its new line, so it never flips round.</summary>
-    void Bone(int part, Vector3 from, Vector3 to)
-    {
-        Vector3 was = _parts[part].Basis.Y, now = (from - to).Normalized();
-        var turn = was.Dot(now) < 0.99999f ? new Basis(new Quaternion(was, now)) * _parts[part].Basis : _parts[part].Basis;
-        _parts[part] = new(turn.Orthonormalized(), (from + to) / 2);
-    }
+    public override void _ExitTree() { if (!_done) Release(); _done = true; }
 }
