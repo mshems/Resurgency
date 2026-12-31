@@ -21,6 +21,7 @@ public class BotTests
     [InlineData("harbor_holdout")]
     [InlineData("market_raid")]
     [InlineData("depot_raid")]
+    [InlineData("harbor_raid")]
     public void EverySpawnAndPointCanBeWalkedTo(string match)
     {
         var rules = Rules.Build(ConfigStore.Load(Shipped.Folder), match);
@@ -68,6 +69,7 @@ public class BotTests
     [InlineData("harbor_holdout")]
     [InlineData("market_raid")]
     [InlineData("depot_raid")]
+    [InlineData("harbor_raid")]
     public void ABotReachesEveryPoint(string match)
     {
         var rules = Rules.Build(ConfigStore.Load(Shipped.Folder), match);
