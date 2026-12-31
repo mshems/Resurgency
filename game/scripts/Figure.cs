@@ -23,9 +23,11 @@ public partial class Figure : Node3D
     Pose _pose;
     /// <summary>How long a body stays where it fell.</summary>
     const float Lies = 10;
-    Vector3 _push, _gunGoing;
+    Vector3 _push;
+    Zone _struck = Zone.Chest;
     Ragdoll? _body;
-    float _dead, _flash, _bolt, _floor, _breath = GD.Randf() * 40;
+    Part[]? _now, _before;
+    float _moment, _dead, _flash, _bolt, _breath = GD.Randf() * 40;
 
     public static Color Cloth(int id) => Colors[id % Colors.Length];
 
@@ -70,9 +72,9 @@ public partial class Figure : Node3D
     }
 
     /// <param name="push">Which way the hit shoves the body, in m/s. It shows if this was the last one.</param>
-    public void Struck(Vector3 push = default) 
+    public void Struck(Vector3 push = default, Zone zone = Zone.Chest)
     {
-        _push = push;
+        (_push, _struck) = (push, zone);
         _knock.Push((push.LimitLength(1.3f) * 0.06f) with { Y = -0.025f });
         // The muzzle is thrown off with the body.
         _kick.Push(new(-0.12f, 0, 0.015f));
@@ -80,6 +82,9 @@ public partial class Figure : Node3D
 
     /// <summary>Where the feet were last seen.</summary>
     public Vector3 Stands => _pose.Position.G();
+
+    /// <summary>Where the middle of the body is, also after it falls.</summary>
+    public Vector3 Middle => _body?.Fallen().Parts[2].Origin ?? Stands;
 
     public void Fired(Kit kit)
     {
@@ -93,7 +98,12 @@ public partial class Figure : Node3D
     {
         var m = kit.Movement;
         var last = _pose.Stride;
-        if (alive) (_pose, _dead, _body, _breath) = (pose with { Breath = _breath, Give = Thrown(pose, dt) }, 0, null, _breath + dt * 1.6f);
+        if (alive)
+        {
+            (_pose, _dead, _breath) = (pose with { Breath = _breath, Give = Thrown(pose, dt) }, 0, _breath + dt * 1.6f);
+            _body?.QueueFree();
+            _body = null;
+        }
         else Collapse(m, dt);
         Visible = _dead < Lies;
         if (!Visible) return false;
@@ -107,7 +117,8 @@ public partial class Figure : Node3D
         _gun.Visible = true;
         if (_body is not null)
         {
-            var fallen = _body.Fall(dt, GetWorld3D()?.DirectSpaceState);
+            var (fallen, dropped) = _body.Fallen();
+            _gun.Transform = dropped * new Transform3D(Basis.Identity, -Box(_gun).Middle);
             if (_bones is not null) _bones.Position = fallen[3].Origin;
             for (int i = 0; i < fallen.Length; i++)
             {
@@ -120,6 +131,7 @@ public partial class Figure : Node3D
             return false;
         }
         var parts = Hitbox.Parts(_pose, m);
+        if (alive) (_before, _now, _moment) = (_now, parts, dt);
         // The skeleton walks with the body, so the engine can tell when it is out of sight.
         if (_bones is not null) _bones.Position = _pose.Position.G();
         for (int i = 0; i < parts.Length; i++)
@@ -185,26 +197,17 @@ public partial class Figure : Node3D
 
     static Quaternion Turn(Num.Quaternion q) => new Quaternion(q.X, q.Y, q.Z, q.W).Normalized();
 
-    /// <summary>The body goes limp, and the weapon falls beside it.</summary>
+    /// <summary>The space a weapon takes up, from its sight line.</summary>
+    static (Vector3 Middle, Vector3 Half) Box(GunModel gun) => (new(0, gun.Middle.Y, (gun.Muzzle + gun.Butt) / 2), new(0.025f, 0.075f, (gun.Butt - gun.Muzzle) / 2));
+
+    /// <summary>The body goes down where it was last seen, still moving as it was, and the weapon slips from the hand.</summary>
     void Collapse(MovementStats m, float dt)
     {
-        if (_body is null)
-        {
-            var push = _push == default ? new Vector3(Mathf.Sin(_pose.Yaw), 0, Mathf.Cos(_pose.Yaw)) * _twist : _push;
-            _body = new(Hitbox.Parts(_pose, m), _pose.Velocity.G(), push, _twist);
-            _gunGoing = _pose.Velocity.G() * 0.8f + push * 0.4f + new Vector3(0, 0.4f, 0);
-            _floor = _pose.Position.Y;
-            using var under = GetWorld3D()?.DirectSpaceState is { } space ? Ragdoll.Look(space, _gun.Position, _gun.Position + Vector3.Down * 6) : null;
-            if (under is { Count: > 0 }) _floor = under["position"].AsVector3().Y;
-        }
         _dead += dt;
-        var at = _gun.Position;
-        if (_gunGoing == default) return;
-        _gunGoing.Y -= 9.8f * dt;
-        at += _gunGoing * dt;
-        if (at.Y <= _floor + 0.03f) (at.Y, _gunGoing) = (_floor + 0.03f, default);
-        // It lands on its side.
-        var flat = new Basis(Vector3.Up, _pose.Yaw + _twist) * new Basis(Vector3.Back, Mathf.Pi / 2);
-        _gun.Transform = new(new Basis(_gun.Quaternion.Slerp(flat.GetRotationQuaternion(), _gunGoing == default ? 1 : 1 - Mathf.Exp(-dt * 6))), at);
+        if (_body is not null || GetWorld3D() is not { } world) return;
+        var parts = _now ?? Hitbox.Parts(_pose, m);
+        var (middle, half) = Box(_gun);
+        AddChild(_body = new(world, parts, _before, _moment, _pose.Velocity.G(), _push, _struck, _twist, (_gun.Transform * new Transform3D(Basis.Identity, middle), half)));
+        (_now, _before, _push, _struck) = (null, null, default, Zone.Chest);
     }
 }
