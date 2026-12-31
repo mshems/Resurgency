@@ -1,0 +1,27 @@
+// Small, light and quick up close. Fires sidearm rounds, so armor and distance both hurt it.
+{
+  "id": "weapon.pellar_smg",
+  "extends": ["base.rifle"],
+  "name": "Pellar submachine gun",
+  "caliber": "cal.pistol",
+  "weight_kg": 2.7,
+  "barrel_mm": 225,
+  "length_m": 0.62,
+  "rounds_per_minute": 850,
+  "magazine_rounds": 32,
+  "spare_magazines": 5,
+  "magazine_kg": 0.35,
+  "reload_time_s": 2.3,
+  "aim_time_s": 0.2,
+  "draw_time_s": 0.45,
+  "aim_spread_deg": 0.12,
+  "hip_spread_deg": 0.8,
+  "loudness": 0.8,
+  "recoil": { "pitch_deg": 0.42, "yaw_deg": 0.3, "kick_back_m": 0.02 },
+  "look": { "guard_mm": 120, "stock_mm": 150, "magazine_mm": 190, "tint": "5a5f66" },
+  "slots": {
+    "muzzle": ["thread.pistol"],
+    "underbarrel": ["mount.rail"],
+    "sight": ["mount.sight"]
+  }
+}

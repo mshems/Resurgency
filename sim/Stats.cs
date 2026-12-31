@@ -112,7 +112,7 @@ public sealed class LookStats
     public string Tint { get; init; } = "6d7258";
 }
 
-public enum Fitting { Plain, Suppressor, Grip, Dot, Scope }
+public enum Fitting { Plain, Suppressor, Grip, Dot, Scope, Brake }
 
 public sealed class AmmoStats
 {
@@ -127,6 +127,11 @@ public sealed class AmmoStats
     [Limits(0, 500)] public required float Penetration { get; init; }
     /// <summary>Damage to a zone with multiplier 1 at the reference speed. Falls with speed.</summary>
     [Limits(0, 500)] public required float Damage { get; init; }
+
+    /// <summary>How many projectiles leave at once. Penetration and damage are for each of them.</summary>
+    [Limits(1, 24)] public float Pellets { get; init; } = 1;
+    /// <summary>How far from the middle the outermost pellets go.</summary>
+    [Limits(0, 15)] public float PelletSpreadDeg { get; init; }
 
     public float MuzzleSpeed(float barrelMm) =>
         MathF.Max(50, ReferenceSpeed + (barrelMm - ReferenceBarrelMm) * SpeedPerBarrelMm);

@@ -1,0 +1,14 @@
+// Nine pellets a shot. Light vests only hold them at a distance, and plates always do, so aim for what armor leaves open.
+{
+  "id": "ammo.shell_buck",
+  "name": "Buckshot",
+  "caliber": "cal.shell",
+  "pellets": 9,
+  "pellet_spread_deg": 2.2,
+  "reference_speed": 400,
+  "reference_barrel_mm": 470,
+  "speed_per_barrel_mm": 0.2,
+  "drag_per_m": 0.007,
+  "penetration": 26,
+  "damage": 17
+}

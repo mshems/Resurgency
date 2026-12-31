@@ -18,7 +18,7 @@ if (args.Contains("--help"))
           --max-players 16
           --match depot        what to play: a file in config/match (yard is the default)
           --level hard         how good the bots are: easy, regular, hard or veteran (a file in config/bots)
-          --bots 32            keep this many bots alive at once, up to 64, whatever the match says
+          --bots 32            keep this many bots alive at once, up to 64, whatever the match says (in a skirmish: people in all)
           --report             say every ten seconds how busy the server is
           --config folder      settings; the default is the config folder beside this program
           --no-dummies         leave out the practice targets

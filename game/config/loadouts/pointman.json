@@ -1,0 +1,19 @@
+// First through the door.
+{
+  "id": "loadout.pointman",
+  "name": "Pointman",
+  "movement": "movement.infantry",
+  "primary": {
+    "weapon": "weapon.dunmore_shotgun",
+    "ammo": "ammo.shell_buck",
+    "attachments": []
+  },
+  "sidearm": {
+    "weapon": "weapon.wren_pistol",
+    "ammo": "ammo.pistol_ball",
+    "attachments": []
+  },
+  "armor": "armor.plate",
+  "grenades": ["grenade.frag", "grenade.frag"],
+  "gear_weight_kg": 1.5
+}

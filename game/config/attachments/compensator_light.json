@@ -1,0 +1,13 @@
+{
+  "id": "attachment.compensator_light",
+  "name": "Light compensator",
+  "fits": "thread.light",
+  "look": "brake",
+  "modifiers": [
+    { "stat": "recoil.pitch_deg", "op": "mul", "value": 0.8 },
+    { "stat": "recoil.yaw_deg", "op": "mul", "value": 0.85 },
+    { "stat": "loudness", "op": "mul", "value": 1.2 },
+    { "stat": "length_m", "op": "add", "value": 0.05 },
+    { "stat": "weight_kg", "op": "add", "value": 0.12 }
+  ]
+}

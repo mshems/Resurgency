@@ -1,0 +1,12 @@
+// One heavy lump instead of pellets. Goes further, and gets through light plates up close.
+{
+  "id": "ammo.shell_slug",
+  "name": "Slug",
+  "caliber": "cal.shell",
+  "reference_speed": 430,
+  "reference_barrel_mm": 470,
+  "speed_per_barrel_mm": 0.2,
+  "drag_per_m": 0.003,
+  "penetration": 30,
+  "damage": 95
+}
