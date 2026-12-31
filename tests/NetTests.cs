@@ -206,8 +206,8 @@ public class NetTests
         // And they can be killed; a replacement uses up the reserve.
         var left = a.Round.BotsLeft;
         var victim = bots.First(b => b.Alive);
-        a.SendHit(victim.Id, victim.Life, Zone.Head, 796);
-        a.SendHit(victim.Id, victim.Life, Zone.Head, 796);
+        // Bots pick their kits at random and some helmets stop this round, so keep hitting until it is down.
+        for (int i = 0; i < 20; i++) a.SendHit(victim.Id, victim.Life, Zone.Head, 796);
         s.Until(() => a.Me.Kills == 1 && a.Round.BotsLeft == left - 1);
     }
 
