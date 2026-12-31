@@ -97,7 +97,7 @@ public partial class Gallery(Main game) : Node
         }
     }
 
-    /// <summary>People and weapons in motion, for --write-movie: passing, falling or hands.</summary>
+    /// <summary>People and weapons in motion, for --write-movie: passing, steps, falling or hands.</summary>
     async Task Moves(Camera3D eye, Node3D place, GunView gun, Kit kit, Rules rules, string shot)
     {
         game.ShowPlace(rules.Map);
@@ -136,8 +136,8 @@ public partial class Gallery(Main game) : Node
             }
             return;
         }
-        (eye.Position, eye.Fov) = shot == "passing" ? (new Vector3(-1.2f, 1.35f, 31.5f), 48f) : (new Vector3(-1.2f, 1.6f, 31.6f), 44f);
-        eye.LookAt(shot == "passing" ? new(-1.2f, 0.95f, 26) : new(-1.2f, 0.7f, 26));
+        (eye.Position, eye.Fov) = shot != "falling" ? (new Vector3(-1.2f, 1.35f, 31.5f), 48f) : (new Vector3(-1.2f, 1.6f, 31.6f), 44f);
+        eye.LookAt(shot != "falling" ? new(-1.2f, 0.95f, 26) : new(-1.2f, 0.7f, 26));
         var people = new List<(Figure Figure, Pose Pose, float Start)>();
         void Add(Vector3 at, float facing, bool foe, float pace, float slant = 0, float height = 0, float aim = 1, float lowered = 0, float start = 0)
         {
@@ -146,7 +146,18 @@ public partial class Gallery(Main game) : Node
             var way = new Vector3(-Mathf.Sin(facing + slant), 0, -Mathf.Cos(facing + slant));
             people.Add((figure, new Pose { Position = at.N(), Yaw = facing, Height = height == 0 ? m.StandHeight : height, Aim = aim, Lowered = lowered, Grounded = true, Velocity = (way * pace).N(), Stride = people.Count * 1.3f }, start));
         }
-        if (shot == "passing")
+        bool walking = shot is "passing" or "steps";
+        if (shot == "steps")
+        {
+            // Left and right with the weapon up, straight back, back in a crouch, and slanting back at a jog.
+            const float right = -Mathf.Pi / 2;
+            Add(new(1.6f, 0, 27.3f), Mathf.Pi, false, 1.9f, right);
+            Add(new(-4.4f, 0, 26.2f), Mathf.Pi, true, 1.9f, -right);
+            Add(new(2.4f, 0, 25.2f), right, false, 1.8f, Mathf.Pi);
+            Add(new(-0.4f, 0, 24.2f), -right, true, 1.3f, Mathf.Pi, m.CrouchHeight);
+            Add(new(4.6f, 0, 26.0f), right - 0.4f, true, 2.9f, Mathf.Pi - 0.4f, 0, 0.5f);
+        }
+        else if (shot == "passing")
         {
             const float right = -Mathf.Pi / 2;
             Add(new(-5.2f, 0, 26.4f), right, false, 1.9f);
@@ -156,15 +167,15 @@ public partial class Gallery(Main game) : Node
             Add(new(9.5f, 0, 25.9f), -right, true, 4.4f, 0, 0, 0);
         }
         else for (int i = 0; i < 5; i++) Add(new(-4.4f + i * 1.6f + (i == 4 ? 1.6f : 0), 0, i == 4 ? 25.2f : 26.4f + i % 2 * 0.5f), i == 4 ? Mathf.Pi / 2 : Mathf.Pi + (i - 2) * 0.3f, i % 2 == 1, i == 4 ? 4.6f : 0, 0, i == 2 ? m.CrouchHeight : 0, 1, 0, i == 4 ? 1 : 0.5f + i * 0.4f);
-        for (float t = 0; t < (shot == "passing" ? 5 : 4.5f); t += dt)
+        for (float t = 0; t < (shot == "passing" ? 5 : shot == "steps" ? 4 : 4.5f); t += dt)
         {
             for (int i = 0; i < people.Count; i++)
             {
                 var (figure, pose, start) = people[i];
-                bool alive = shot == "passing" || t < start;
+                bool alive = walking || t < start;
                 if (alive)
                 {
-                    pose.Stride = (pose.Stride + Movement.StrideRate(pose.Velocity.Length()) * dt) % Mathf.Tau;
+                    pose.Stride = (pose.Stride + Movement.StrideRate(pose.Velocity.Length(), Movement.Ahead(pose.Velocity, pose.Yaw)) * dt) % Mathf.Tau;
                     pose.Position += pose.Velocity * dt;
                     if (shot == "falling" && t + dt >= start) figure.Struck(new Vector3(i % 2 == 0 ? 0.6f : -0.8f, 0, i % 3 == 0 ? -1.5f : 0.5f));
                     people[i] = (figure, pose, start);

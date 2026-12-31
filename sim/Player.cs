@@ -114,11 +114,22 @@ public static class Movement
             s.Velocity.Y -= m.Gravity * dt / 2;
         }
         MoveLean(ref s, c, m, world, dt);
-        if (s.Grounded) s.Stride = (s.Stride + StrideRate(s.Speed) * dt) % MathF.Tau;
+        if (s.Grounded) s.Stride = (s.Stride + StrideRate(s.Speed, Ahead(s.Velocity, c.Yaw)) * dt) % MathF.Tau;
     }
 
     /// <summary>How fast the walk cycle turns, radians a second. Steps get longer with speed.</summary>
-    public static float StrideRate(float speed) => MathF.PI * speed / (0.45f + 0.25f * speed);
+    public static float StrideRate(float speed, float ahead = 1) => MathF.PI * speed / StepLength(speed, ahead);
+
+    /// <summary>From one foot to the other, in metres. Nobody dares a long step sideways, and less so backward.</summary>
+    /// <param name="ahead">1 going forward, 0 sideways, -1 backward.</param>
+    public static float StepLength(float speed, float ahead = 1) => (0.45f + 0.25f * speed) * (0.85f + 0.15f * ahead);
+
+    /// <summary>How far a movement goes where someone faces: 1 forward, 0 sideways, -1 backward.</summary>
+    public static float Ahead(Vector3 velocity, float yaw)
+    {
+        var flat = velocity with { Y = 0 };
+        return flat.LengthSquared() < 1e-6f ? 1 : Vector3.Dot(Vector3.Normalize(flat), Forward(yaw));
+    }
 
     static float TopSpeed(in PlayerState s, in Command c, MovementStats m)
     {

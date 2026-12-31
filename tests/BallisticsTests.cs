@@ -214,16 +214,19 @@ public class BallisticsTests
 
     /// <summary>A foot on the ground stays put while the body walks over it, and while someone standing looks around a little.</summary>
     [Theory]
-    [InlineData(1.6f)]
-    [InlineData(4.6f)]
-    public void FeetDoNotSlide(float speed)
+    [InlineData(1.6f, 0)]
+    [InlineData(4.6f, 0)]
+    [InlineData(2.2f, 180)]
+    [InlineData(2.2f, 90)]
+    [InlineData(2.2f, -90)]
+    public void FeetDoNotSlide(float speed, float way)
     {
         var m = Rifleman.Movement;
         const float dt = 0.005f;
-        var pose = new Pose { Height = m.StandHeight, Grounded = true, Velocity = new(0, 0, -speed) };
+        var pose = new Pose { Height = m.StandHeight, Grounded = true, Yaw = way * MathF.PI / 180, Velocity = new(0, 0, -speed) };
         float slid = 0;
         int down = 0;
-        for (Vector3? was = null; pose.Stride < MathF.Tau; pose.Stride += Movement.StrideRate(speed) * dt, pose.Position += pose.Velocity * dt)
+        for (Vector3? was = null; pose.Stride < MathF.Tau; pose.Stride += Movement.StrideRate(speed, Movement.Ahead(pose.Velocity, pose.Yaw)) * dt, pose.Position += pose.Velocity * dt)
         {
             var boot = Hitbox.Parts(pose, m)[12].Centre;
             if (boot.Y > 0.085f) { was = null; continue; }

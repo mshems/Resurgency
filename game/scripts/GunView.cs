@@ -253,8 +253,8 @@ public partial class GunView : Node3D
         (0.3f, new(0.2f, 0.28f, -0.62f)), (0.4f, new(0.24f, 0.3f, -0.66f)), (0.52f, new(0.33f, 0.24f, -0.8f)), (0.585f, new(0.3f, 0.22f, -0.78f)), (0.61f, new(0.38f, 0.2f, -0.72f)),
         (0.67f, new(0.3f, 0.17f, -0.62f)), (0.76f, new(0.26f, 0.2f, -0.56f)), (0.815f, new(0.24f, 0.12f, -0.42f)), (0.84f, new(0.22f, 0.13f, -0.46f)), (0.93f, new(-0.02f, -0.01f, -0.03f)), (1, default));
     // The left hand, from the magazine well: to the magazine, down to the pouch with it, back up with a fresh one, and a slap to be sure.
-    static readonly Vector3 Pouch = new(-0.15f, -0.3f, 0.17f);
-    static readonly Track Fetch = new((0.1f, default), (0.17f, new(0, 0.004f, 0)), (0.2f, new(0, -0.012f, 0.002f)), (0.26f, new(-0.02f, -0.11f, 0.03f)), (0.35f, Pouch), (0.41f, Pouch + new Vector3(0.01f, -0.02f, 0.01f)),
+    static readonly Vector3 Pouch = new(-0.135f, -0.25f, 0.125f);
+    static readonly Track Fetch = new((0.1f, default), (0.17f, new(0, 0.004f, 0)), (0.2f, new(0, -0.012f, 0.002f)), (0.26f, new(-0.02f, -0.11f, 0.03f)), (0.325f, Pouch), (0.375f, Pouch + new Vector3(0.01f, -0.015f, 0.01f)), (0.44f, new(-0.055f, -0.15f, 0.045f)),
         (0.51f, new(-0.012f, -0.1f, 0.012f)), (0.55f, new(0, -0.062f, 0.004f)), (0.575f, new(0, -0.05f, 0.002f)), (0.6f, default), (0.635f, new(-0.012f, -0.075f, 0.01f)), (0.66f, new(0, -0.052f, 0)), (0.69f, new(-0.01f, -0.07f, 0.005f)));
 
     /// <summary>A turn for the left hand that points its fingers and its palm these ways, in the space of the gun.</summary>
@@ -289,7 +289,7 @@ public partial class GunView : Node3D
         if (reload > 0)
         {
             var fetch = _model.Well + Fetch[reload];
-            turn = turn.Slerp(AtMagazine, Between(reload, 0.02f, 0.11f)).Slerp(AtPouch, Between(reload, 0.23f, 0.34f)).Slerp(AtMagazine, Between(reload, 0.41f, 0.52f))
+            turn = turn.Slerp(AtMagazine, Between(reload, 0.02f, 0.11f)).Slerp(AtPouch, Between(reload, 0.23f, 0.32f)).Slerp(AtMagazine, Between(reload, 0.375f, 0.48f))
                 .Slerp(Slap, Between(reload, 0.605f, 0.65f));
             left = left.Lerp(fetch, Between(reload, 0.015f, 0.11f)) + new Vector3(-0.03f, -0.02f, 0) * Mathf.Sin(Between(reload, 0.015f, 0.11f) * Mathf.Pi);
             if (_empty)
@@ -309,7 +309,7 @@ public partial class GunView : Node3D
                 turn = turn.Slerp(Quaternion.Identity, back);
                 open = During(reload, 0.7f, 0.74f, 0.79f, 0.85f);
             }
-            float taken = _empty ? During(reload, 0.36f, 0.4f, 0.6f, 0.625f) : During(reload, 0.09f, 0.12f, 0.345f, 0.36f) + During(reload, 0.38f, 0.4f, 0.6f, 0.625f);
+            float taken = _empty ? During(reload, 0.335f, 0.365f, 0.6f, 0.625f) : During(reload, 0.09f, 0.12f, 0.32f, 0.335f) + During(reload, 0.35f, 0.37f, 0.6f, 0.625f);
             close = Mathf.Max(close, taken);
             open = Mathf.Max(open, Between(reload, 0.015f, 0.04f) * (1 - taken) * (1 - Between(reload, 0.65f, 0.72f)));
             // The magazine is in the hand from the moment it is out until it is home. One from an empty gun is left to fall.
@@ -318,7 +318,7 @@ public partial class GunView : Node3D
                 var grip = new Transform3D(new(turn), left);
                 _model.Magazine.Transform = grip * new Transform3D(new(AtMagazine), _model.Well).AffineInverse();
             }
-            _model.Magazine.Visible = !_empty || reload is < 0.2f or > 0.35f;
+            _model.Magazine.Visible = !_empty || reload is < 0.2f or > 0.34f;
         }
         else _model.Magazine.Visible = true;
         Fingers(5, close, open);
