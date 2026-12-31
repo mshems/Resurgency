@@ -8,6 +8,8 @@ namespace Resurgency.Net;
 public static class Protocol
 {
     public const int Version = 10;
+    /// <summary>Ids from here on belong to bots.</summary>
+    public const byte FirstBot = 100;
     public const string Magic = "RSG";
     public const int DefaultPort = 7777;
     public const float SendInterval = 1 / 30f;
