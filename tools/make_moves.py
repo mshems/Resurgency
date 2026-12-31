@@ -1,13 +1,32 @@
-"""Turns clips from Quaternius's Universal Animation Library (public domain, CC0) into sim/moves.bin: how hips, backs and feet move.
-Usage: python tools/make_moves.py AnimationLibrary_Godot_Standard.glb sim/moves.bin
-The file is in the "Standard" download at https://opengameart.org/content/universal-animation-library. Needs numpy.
-Arms are left out, since they hold weapons; sim/Hitbox.cs reads the result and does the rest."""
+"""Turns recordings of real people walking, running, stopping, turning and stepping aside into sim/moves.bin.
+Usage: python tools/make_moves.py cmu_2020_dfe3e9e0.h5 AnimationLibrary_Godot_Standard.glb sim/moves.bin
+
+The recordings are from the Carnegie Mellon motion capture database, mocap.cs.cmu.edu, as fitted to one skeleton by DeepMind's dm_control:
+https://storage.googleapis.com/dm_control/cmu_2020_dfe3e9e0.h5. Standing ready and kneeling are clips from Quaternius's
+Universal Animation Library (public domain), in the "Standard" download at https://opengameart.org/content/universal-animation-library.
+Needs numpy and h5py. Arms are left out, since they hold weapons; sim/Moves.cs and sim/Hitbox.cs read the result and do the rest."""
 import json, struct, sys
+import h5py
 import numpy as np
 
-FRAMES = 32
-CLIPS = ["Pistol_Idle_Loop", "Walk_Loop", "Jog_Fwd_Loop", "Sprint_Loop", "Crouch_Idle_Loop", "Crouch_Fwd_Loop"]
-raw = open(sys.argv[1], "rb").read()
+HIP = 0.7725        # Hip to ankle, in the game.
+RATE = 100 / 3      # Frames a second.
+
+# Which recordings, by person: walks, jogs, runs, starts, stops, turns, backward and sideways steps.
+TAKES = {
+    "008": [1, 2, 5, 6, 8, 9], "016": [8, *range(17, 47), *range(48, 55), 57], "035": [1, 2, 3, 17, 18, 20, 22, 24, 26], "009": [1, 2, 4, 6, 8, 10],
+    "127": [3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20], "139": [10, 11, 12, 13], "143": [1, 2, 3, 4, 14, 29, 32, 39, 40, 42],
+    "069": [1, 3, 4, 5, 16, 18, 50, 51, 53, 54, 56, 57, 59, 60, 62, 65],
+    # Bent low, for crouching. These have to come last.
+    "139 low": [14, 15], "078 low": [21, 22, 25, 26, 27, 28, 29, 30, 32, 33], "108 low": [23], "143 low": [39],
+}
+# Where each body is in the file.
+AT = dict(root=0, thigh_l=1, shin_l=2, foot_l=3, toes_l=4, thigh_r=6, shin_r=7, foot_r=8, toes_r=9, thorax=12, neck=13)
+
+
+# ---- Quaternius's clips ----
+
+raw = open(sys.argv[2], "rb").read()
 size = struct.unpack("<I", raw[12:16])[0]
 doc, body = json.loads(raw[20:20 + size]), raw[28 + size:]
 nodes = doc["nodes"]
@@ -28,12 +47,6 @@ def turn(q):
     return np.stack([np.stack([1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], -1),
                      np.stack([2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], -1),
                      np.stack([2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)], -1)], -2)
-
-
-def quaternion(m):
-    w = np.sqrt(np.maximum(0, 1 + m[..., 0, 0] + m[..., 1, 1] + m[..., 2, 2])) / 2
-    v = np.stack([m[..., 2, 1] - m[..., 1, 2], m[..., 0, 2] - m[..., 2, 0], m[..., 1, 0] - m[..., 0, 1]], -1) / (4 * w[..., None])
-    return np.concatenate([v, w[..., None]], -1)
 
 
 # The library faces +Z; the game faces -Z.
@@ -69,44 +82,148 @@ def play(name, at):
     return lambda bone: (world(named["DEF-" + bone])[0] @ ABOUT.T, ABOUT @ world(named["DEF-" + bone])[1] @ ABOUT.T)
 
 
-rest = play("A_TPose", np.zeros(1))
-hip = (rest("thigh.R")[0] + rest("thigh.L")[0])[0] / 2
-SCALE = 0.7725 / (hip[1] - rest("foot.R")[0][0, 1])     # Hip to ankle, theirs to the game's.
-out = bytearray(struct.pack("<ii", len(CLIPS), FRAMES))
-for name in CLIPS:
-    at = np.arange(FRAMES) / FRAMES
-    if name != CLIPS[0] and "Idle" not in name:
-        # Half way round the cycle, the right foot is on the ground passing under the body.
-        fine = np.arange(960) / 960
-        pose = play(name, fine)
-        way = pose("foot.R")[0][:, 2] - (pose("thigh.R")[0] + pose("thigh.L")[0])[:, 2] / 2
-        low = pose("foot.R")[0][:, 1]
-        back = np.roll(way, -5) > np.roll(way, 5)
-        cross = [i for i in range(960) if way[i - 1] < 0 <= way[i] and back[i] and low[i] < np.median(low)]
-        at = at + fine[cross[0]] - 0.5
-    pose = play(name, at)
+def quaternion(m):
+    """Of turns, x y z w, with the nearest one for a matrix that is slightly off."""
+    out = []
+    for t in m:
+        k = np.array([[t[0, 0] - t[1, 1] - t[2, 2], 0, 0, 0], [t[1, 0] + t[0, 1], t[1, 1] - t[0, 0] - t[2, 2], 0, 0],
+                      [t[2, 0] + t[0, 2], t[2, 1] + t[1, 2], t[2, 2] - t[0, 0] - t[1, 1], 0], [t[2, 1] - t[1, 2], t[0, 2] - t[2, 0], t[1, 0] - t[0, 1], np.trace(t)]])
+        q = np.linalg.eigh(k)[1][:, -1]
+        out.append(q if q[3] >= 0 else -q)
+    return np.array(out)
+
+
+def clip(name):
+    """Somebody standing or kneeling, as a loop."""
+    frames = 32
+    rest, pose = play("A_TPose", np.zeros(1)), play(name, np.arange(frames) / frames)
+    hip = (rest("thigh.R")[0] + rest("thigh.L")[0])[0] / 2
+    scale = HIP / (hip[1] - rest("foot.R")[0][0, 1])
     middle = (pose("thigh.R")[0] + pose("thigh.L")[0]) / 2
-    spine = pose("neck")[0] - middle
-    spine /= np.linalg.norm(spine, axis=-1, keepdims=True)
-    chest = pose("spine.003")[1] @ rest("spine.003")[1].transpose(0, 2, 1)
-    yaw = np.arctan2(chest[:, 0, 2], chest[:, 2, 2])
-    pelvis = quaternion(pose("hips")[1] @ rest("hips")[1].transpose(0, 2, 1))
-    keep = [np.stack([middle[:, 0], (middle[:, 1] - hip[1]), np.zeros(FRAMES)], -1) * SCALE, spine, yaw[:, None], pelvis]
-    slopes = []
+    turned = lambda bone: quaternion(pose(bone)[1] @ rest(bone)[1].transpose(0, 2, 1))
+    keep = [np.stack([middle[:, 0], middle[:, 1] - hip[1], np.zeros(frames)], -1) * scale, unit(pose("neck")[0] - middle), turned("spine.003"), turned("hips")]
     for side in "RL":
         ankle = pose(f"foot.{side}")[0]
-        foot = (ankle - middle) * SCALE
-        foot[:, 1] = (ankle[:, 1] - rest(f"foot.{side}")[0][0, 1]) * SCALE
-        pole = pose(f"shin.{side}")[0] - (pose(f"thigh.{side}")[0] + ankle) / 2
-        pole /= np.linalg.norm(pole, axis=-1, keepdims=True)
-        keep += [foot, pole, quaternion(pose(f"foot.{side}")[1] @ rest(f"foot.{side}")[1].transpose(0, 2, 1))]
-        if "Idle" not in name:
-            speed = (np.roll(foot[:, 2], -1) - np.roll(foot[:, 2], 1)) / (4 * np.pi / FRAMES)
-            slopes.append(np.median(speed[(foot[:, 1] < foot[:, 1].min() + 0.05) & (speed > 0)]))
-    # How far a foot on the ground travels per radian of the cycle.
-    pace = float(np.mean(slopes)) if slopes else 0.0
-    data = np.concatenate(keep, -1).astype("<f4")
-    print(f"{name:18} pace {pace:.3f}  bob {np.ptp(keep[0][:, 1]):.3f} mean {keep[0][:, 1].mean():.3f}  lean {np.degrees(np.arctan2(-spine[:, 2], spine[:, 1])).mean():.0f}  yaw +-{np.degrees(np.ptp(yaw)) / 2:.0f}")
-    out += struct.pack("<f", pace) + data.tobytes()
-open(sys.argv[2], "wb").write(out)
-print(data.shape[1], "numbers a frame,", len(out), "bytes")
+        foot = (ankle - middle) * scale
+        foot[:, 1] = (ankle[:, 1] - rest(f"foot.{side}")[0][0, 1]) * scale
+        keep += [foot, unit(pose(f"shin.{side}")[0] - (pose(f"thigh.{side}")[0] + ankle) / 2), turned(f"foot.{side}")]
+    return np.concatenate(keep + [np.zeros((frames, 4)), np.ones((frames, 2))], 1)
+
+
+# ---- Recordings ----
+
+def unit(v): return v / np.linalg.norm(v, axis=-1, keepdims=True)
+
+
+def smooth(x, s):
+    """A running average, carried straight on at both ends so that walking on is not mistaken for stopping."""
+    r = int(s * 4) + 1
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / s) ** 2)
+    before = 2 * x[0] - x[np.minimum(np.arange(r, 0, -1), len(x) - 1)]
+    after = 2 * x[-1] - x[np.maximum(len(x) - 2 - np.arange(r), 0)]
+    y = np.concatenate([before, x, after])
+    return np.stack([np.convolve(c, k / k.sum(), "valid") for c in y.T], 1)
+
+
+def about_up(yaw):
+    c, s, o = np.cos(yaw), np.sin(yaw), 0 * yaw
+    return np.stack([np.stack([c, o, s], -1), np.stack([o, o + 1, o], -1), np.stack([-s, o, c], -1)], -2)
+
+
+def average(m):
+    u, _, v = np.linalg.svd(m.mean(0))
+    return u @ np.diag([1, 1, np.sign(np.linalg.det(u @ v))]) @ v
+
+
+def pace_of(x): return np.linalg.norm(np.gradient(x, 1 / RATE, axis=0), axis=1)
+
+
+class Take:
+    def __init__(self, store, name, who):
+        walker = store[name]["walkers/walker_0"]
+        self.p = walker["body_positions"][:].T.reshape(-1, 31, 3).astype(float)
+        q = walker["body_quaternions"][:].T.reshape(-1, 31, 4).astype(float)
+        self.name, self.who, self.hip = name, who, (self.of("thigh_l") + self.of("thigh_r")) / 2
+        across = unit((self.of("thigh_r") - self.of("thigh_l")) * [1, 1, 0])
+        self.ahead = unit(smooth(np.stack([-across[:, 1], across[:, 0], 0 * across[:, 0]], 1), 5))
+        # Where the body as a whole goes, without the sway of single steps.
+        self.root = smooth(self.hip, 5) * [1, 1, 0]
+        f = self.ahead
+        self.own = np.stack([np.stack([f[:, 1], -f[:, 0], 0 * f[:, 0]], 1), np.broadcast_to([0, 0, 1.0], f.shape), -f], 1)
+        r = turn(q[..., [1, 2, 3, 0]])
+        self.turned = {b: self.own @ r[:, AT[b]] for b in ("root", "thorax", "foot_l", "foot_r")}
+
+    def of(self, bone): return self.p[:, AT[bone]]
+    def inside(self, v): return np.einsum("fij,fj->fi", self.own, v)
+
+
+def describe(t, level, lean):
+    scale = HIP / (np.linalg.norm(t.p[0, 1] - t.p[0, 2]) + np.linalg.norm(t.p[0, 2] - t.p[0, 3]))
+    floor = min(np.percentile(t.of("foot_" + s)[:, 2], 4) for s in "rl")
+    hips = t.inside(t.hip - t.root) * scale
+    hips[:, 1] = (t.hip[:, 2] - floor) * scale - HIP
+    keep = [hips, unit(t.inside(t.of("neck") - t.hip)) @ lean.T, quaternion(t.turned["thorax"] @ level["thorax"].T), quaternion(t.turned["root"] @ level["root"].T)]
+    going = np.gradient(t.root, 1 / RATE, axis=0) * scale
+    speed = np.linalg.norm(going, axis=1)
+    down = []
+    for s in "rl":
+        ankle, ball = t.of("foot_" + s), t.of("toes_" + s)
+        foot = t.inside(ankle - t.root) * scale
+        foot[:, 1] = np.maximum(0, (ankle[:, 2] - floor) * scale)
+        sole = t.turned["foot_" + s] @ level["foot_" + s].T
+        keep += [foot, unit(t.inside(t.of("shin_" + s) - (t.of("thigh_" + s) + ankle) / 2) - 0.03 * sole[:, :, 2]), quaternion(sole)]
+        on = (pace_of(ball) < np.maximum(0.9, 0.35 * speed / scale)) & (ball[:, 2] < np.percentile(ball[:, 2], 4) + 0.06)
+        for i in range(1, len(on) - 1):
+            if on[i - 1] == on[i + 1]: on[i] = on[i - 1]
+        down.append(on)
+    # Which foot is ahead along the way the body goes tells where in a stride it is.
+    way = unit(smooth(np.where(speed[:, None] > 0.2, going, t.ahead), 3))
+    x = ((t.of("foot_r") - t.of("foot_l")) * way).sum(1, keepdims=True)
+    x = smooth(x - smooth(x, 14), 1.5)
+    dx = np.gradient(x, axis=0)
+    beat = np.sqrt(smooth(dx ** 2, 8).clip(1e-9) / smooth(x ** 2, 8).clip(1e-9)).clip(0.03)
+    phase = np.arctan2(x, dx / beat) / (2 * np.pi) % 1
+    yaw = np.unwrap(np.arctan2(-t.ahead[:, 0], t.ahead[:, 1]))
+    going = t.inside(going)
+    return np.concatenate(keep + [going[:, [0]], -going[:, [2]], np.gradient(yaw, 1 / RATE)[:, None], phase, np.stack(down, 1)], 1)
+
+
+store = h5py.File(sys.argv[1], "r")
+takes = [Take(store, f"CMU_{who[:3]}_{n:02d}", who) for who, all in TAKES.items() for n in all]
+# What level and flat mean for this skeleton, from ordinary walking.
+walks = [t for t in takes if t.who in ("008", "016", "035", "069") and pace_of(t.root).mean() < 1.9]
+level = {b: average(np.concatenate([t.turned[b] for t in walks])) for b in ("root", "thorax")}
+people = {}
+for s, who in [(s, who) for s in "lr" for who in ["", *TAKES]]:
+    flat = []
+    for t in takes:
+        if t.who != who and (who or t not in walks): continue
+        still = (pace_of(t.of("foot_" + s)) < 0.25) & (pace_of(t.of("toes_" + s)) < 0.25)
+        toward = t.inside(t.of("toes_" + s) - t.of("foot_" + s))
+        flat.append((about_up(-np.arctan2(-toward[:, 0], -toward[:, 2])) @ t.turned["foot_" + s])[still])
+    flat = np.concatenate(flat)
+    # Someone who never stood flat gets what holds for the others.
+    people.setdefault(who, dict(level))["foot_" + s] = average(flat) if len(flat) > 40 else people[""]["foot_" + s]
+back = np.concatenate([unit(t.inside(t.of("neck") - t.hip)) for t in walks]).mean(0)
+fix = np.arctan2(-back[2], back[1]) - np.radians(3)
+lean = np.array([[1, 0, 0], [0, np.cos(fix), -np.sin(fix)], [0, np.sin(fix), np.cos(fix)]])
+
+data = [clip("Pistol_Idle_Loop"), clip("Crouch_Idle_Loop")] + [describe(t, people[t.who], lean) for t in takes]
+# Everyone stands straight, with feet under the hips, when they stand still.
+for who in TAKES:
+    theirs = [d for t, d in zip(takes, data[2:]) if t.who == who]
+    still = np.concatenate([d[np.hypot(d[:, 34], d[:, 35]) < 0.15] for d in theirs])
+    low, behind = (np.median(still[:, 1]), np.median(still[:, [16, 26]])) if len(still) > 10 and not who.endswith("low") else (-0.02, 0.08)
+    print(who, len(still), "standing frames; hips", round(low, 3), "feet behind by", round(behind, 3))
+    for d in theirs:
+        d[:, 1] += np.clip(-0.008 - low, 0, 0.03)
+        d[:, [16, 26]] -= behind - 0.02
+for t, d in zip(takes, data[2:]):
+    s = np.hypot(d[:, 34], d[:, 35])
+    print(f"{t.name} {len(d):4} frames  {s.min():.1f}-{s.max():.1f} m/s  hips {d[:, 1].min():.2f} to {d[:, 1].max():.2f}  feet down {d[:, 38].mean():.2f} {d[:, 39].mean():.2f}")
+frames = np.concatenate(data)
+assert np.abs(frames).max() < 8 and np.isfinite(frames).all()
+with open(sys.argv[3], "wb") as out:
+    out.write(struct.pack("<iii", len(data), sum(t.who.endswith("low") for t in takes), frames.shape[1]) + np.array([len(d) for d in data], "<i4").tobytes() + np.round(frames * 4000).astype("<i2").tobytes())
+print(len(frames), "frames of", frames.shape[1], "numbers")
+np.savez("/tmp/w/bake.npz", **{f"{i:03d}": d for i, d in enumerate(data)})

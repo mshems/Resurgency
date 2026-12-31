@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace Resurgency.Sim;
 
-/// <summary>How a body stands at one moment of a clip, in its own space: facing -Z, with feet around the origin.</summary>
+/// <summary>How a body stands at one moment, in its own space: hips facing -Z, with feet around the origin.</summary>
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
 public struct Stand
 {
@@ -11,19 +11,45 @@ public struct Stand
     public Vector3 Hips;
     /// <summary>From the hips to the neck, one long.</summary>
     public Vector3 Spine;
-    /// <summary>How far the chest is turned.</summary>
-    public float Chest;
-    public Quaternion Pelvis;
+    public Quaternion Chest, Pelvis;
     public Leg Right, Left;
+    /// <summary>How fast the recorded person was going, to the right and ahead, and how fast they were turning.</summary>
+    public Vector2 Going;
+    public float Turning;
+    /// <summary>Share of a stride: half way through one, the right foot is on the ground passing under the body.</summary>
+    public float Phase;
+    /// <summary>1 with the foot on the ground.</summary>
+    public float RightDown, LeftDown;
 
-    public static Stand Mix(in Stand a, in Stand b, float t) => new()
+    public static Stand Mix(in Stand a, in Stand b, float t) => t <= 0 ? a : t >= 1 ? b : new()
     {
-        Hips = Vector3.Lerp(a.Hips, b.Hips, t), Spine = Vector3.Normalize(Vector3.Lerp(a.Spine, b.Spine, t)), Chest = float.Lerp(a.Chest, b.Chest, t),
+        Hips = Vector3.Lerp(a.Hips, b.Hips, t), Spine = Vector3.Normalize(Vector3.Lerp(a.Spine, b.Spine, t)), Chest = Quaternion.Lerp(a.Chest, b.Chest, t),
         Pelvis = Quaternion.Lerp(a.Pelvis, b.Pelvis, t), Right = Leg.Mix(a.Right, b.Right, t), Left = Leg.Mix(a.Left, b.Left, t),
+        Going = Vector2.Lerp(a.Going, b.Going, t), Turning = float.Lerp(a.Turning, b.Turning, t), Phase = t < 0.5f ? a.Phase : b.Phase,
+        RightDown = float.Lerp(a.RightDown, b.RightDown, t), LeftDown = float.Lerp(a.LeftDown, b.LeftDown, t),
     };
+
+    /// <summary>The same with left and right swapped.</summary>
+    public readonly Stand Mirrored() => new()
+    {
+        Hips = Flip(Hips), Spine = Flip(Spine), Chest = Flip(Chest), Pelvis = Flip(Pelvis), Right = Flip(Left), Left = Flip(Right),
+        Going = Going with { X = -Going.X }, Turning = -Turning, Phase = (Phase + 0.5f) % 1, RightDown = LeftDown, LeftDown = RightDown,
+    };
+
+    static Vector3 Flip(Vector3 v) => v with { X = -v.X };
+    static Quaternion Flip(Quaternion q) => new(q.X, -q.Y, -q.Z, q.W);
+    static Leg Flip(Leg l) => new(Flip(l.Ankle), Flip(l.Knee), Flip(l.Foot));
+
+    /// <summary>Turned about the vertical, all but how it was going.</summary>
+    public readonly Stand Turned(Quaternion by)
+    {
+        var back = Quaternion.Conjugate(by);
+        Leg Round(Leg l) => new(Vector3.Transform(l.Ankle, by), Vector3.Transform(l.Knee, by), by * l.Foot);
+        return this with { Hips = Vector3.Transform(Hips, by), Spine = Vector3.Transform(Spine, by), Chest = by * Chest * back, Pelvis = by * Pelvis, Right = Round(Right), Left = Round(Left) };
+    }
 }
 
-/// <param name="Ankle">Across and ahead from the hips, and up from where it is with the foot flat.</param>
+/// <param name="Ankle">Across and ahead from the middle of the body, and up from where it is with the foot flat.</param>
 /// <param name="Knee">The way the knee points.</param>
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
 public record struct Leg(Vector3 Ankle, Vector3 Knee, Quaternion Foot)
@@ -31,30 +57,184 @@ public record struct Leg(Vector3 Ankle, Vector3 Knee, Quaternion Foot)
     public static Leg Mix(in Leg a, in Leg b, float t) => new(Vector3.Lerp(a.Ankle, b.Ankle, t), Vector3.Lerp(a.Knee, b.Knee, t), Quaternion.Lerp(a.Foot, b.Foot, t));
 }
 
-/// <summary>Animated clips, written by tools/make_moves.py. The server, the bots and every screen read the same ones, so rounds hit people where they are drawn.</summary>
+/// <summary>
+/// Recordings of real people moving, written by tools/make_moves.py, each also kept mirrored.
+/// The server, the bots and every screen read the same ones, so rounds hit people where they are drawn.
+/// </summary>
 public static class Moves
 {
-    /// <param name="Pace">How far a foot on the ground goes back per radian of the walk cycle.</param>
-    public sealed record Clip(float Pace, Stand[] Frames)
+    /// <summary>Recorded frames a second.</summary>
+    public const float Rate = 100 / 3f;
+    /// <summary>What is compared to find a fitting moment: where feet are and how they move, how the body goes and will go, whether it is speeding up, and how it leans.</summary>
+    public const int Traits = 32;
+
+    /// <summary>A stretch of frames that follow each other.</summary>
+    public readonly record struct Take(int From, int Count)
     {
-        public Stand At(float cycle)
-        {
-            float at = cycle / MathF.Tau * Frames.Length;
-            float whole = MathF.Floor(at);
-            int n = Frames.Length, i = (((int)whole % n) + n) % n;
-            return Stand.Mix(Frames[i], Frames[(i + 1) % n], at - whole);
-        }
+        public int End => From + Count;
     }
 
-    public static readonly Clip Idle, Walk, Jog, Sprint, Kneel, Sneak;
+    public static readonly Stand[] Frames;
+    public static readonly Take[] Takes;
+    /// <summary>Loops made by hand: standing ready, and kneeling.</summary>
+    public static readonly Take Ready, Kneel;
+    static readonly Take[] Tall, Low;
+    static readonly int[] TakeOf;
+    static readonly float[] Known, Scale;
 
     static Moves()
     {
         using var file = new BinaryReader(typeof(Moves).Assembly.GetManifestResourceStream("moves.bin")!);
-        var clips = new Clip[file.ReadInt32()];
-        int frames = file.ReadInt32();
-        for (int i = 0; i < clips.Length; i++)
-            clips[i] = new(file.ReadSingle(), MemoryMarshal.Cast<byte, Stand>(file.ReadBytes(frames * Marshal.SizeOf<Stand>())).ToArray());
-        (Idle, Walk, Jog, Sprint, Kneel, Sneak) = (clips[0], clips[1], clips[2], clips[3], clips[4], clips[5]);
+        int count = file.ReadInt32(), low = file.ReadInt32(), wide = file.ReadInt32();
+        var lengths = new int[count];
+        for (int i = 0; i < count; i++) lengths[i] = file.ReadInt32();
+        int half = lengths.Sum();
+        var numbers = new float[half * wide];
+        for (int i = 0; i < numbers.Length; i++) numbers[i] = file.ReadInt16() / 4000f;
+        Frames = new Stand[half * 2];
+        MemoryMarshal.Cast<float, Stand>(numbers).CopyTo(Frames);
+        for (int i = 0; i < half; i++) Frames[half + i] = Frames[i].Mirrored();
+        Takes = new Take[count * 2];
+        TakeOf = new int[Frames.Length];
+        for (int i = 0, at = 0; i < count * 2; at += lengths[i % count], i++)
+        {
+            Takes[i] = new(at, lengths[i % count]);
+            Array.Fill(TakeOf, i, at, Takes[i].Count);
+        }
+        (Ready, Kneel) = (Takes[0], Takes[1]);
+        // Nobody stands ready left-handed.
+        Tall = [Ready, .. Takes[2..(count - low)], .. Takes[(count + 2)..^low]];
+        Low = [Kneel, .. Takes[(count - low)..count], .. Takes[^low..]];
+
+        Known = new float[Frames.Length * Traits];
+        for (int i = 0; i < Frames.Length; i++) Describe(i, Known.AsSpan(i * Traits, Traits));
+        // Each kind of trait counts by how much it varies over all recordings.
+        Scale = new float[Traits];
+        (int From, int Count, float Weight)[] kinds = [(0, 6, 0.9f), (6, 6, 0.8f), (12, 2, 1.3f), (14, 1, 0.4f), (15, 3, 1.7f), (18, 3, 1.4f), (21, 3, 1.1f), (24, 2, 1.2f), (26, 2, 0.8f), (28, 1, 0.5f), (29, 3, 0)];
+        foreach (var (from, n, weight) in kinds)
+        {
+            double sum = 0;
+            for (int i = 0; i < Frames.Length; i++) for (int k = from; k < from + n; k++) sum += Known[i * Traits + k] * Known[i * Traits + k];
+            for (int k = from; k < from + n; k++) Scale[k] = weight / (float)Math.Sqrt(sum / (Frames.Length * n) + 1e-9);
+        }
+        for (int i = 0; i < Known.Length; i++) Known[i] *= Scale[i % Traits];
+    }
+
+    public static Take Of(int frame) => Takes[TakeOf[frame]];
+
+    public static bool IsLow(int frame) => Array.IndexOf(Low, Of(frame)) >= 0;
+
+    static bool Loops(in Take take) => take.From <= Kneel.From;
+
+    /// <summary>The body part way between two frames.</summary>
+    public static Stand At(float frame)
+    {
+        int i = Math.Clamp((int)frame, 0, Frames.Length - 1);
+        var take = Of(i);
+        int next = i + 1 < take.End ? i + 1 : Loops(take) ? take.From : i;
+        return Stand.Mix(Frames[i], Frames[next], frame - i);
+    }
+
+    /// <summary>The frame some seconds on, or null when the recording has ended.</summary>
+    public static float? After(float frame, float seconds)
+    {
+        var take = Of((int)frame);
+        var next = frame + seconds * Rate;
+        if (next < take.End - 1.01f) return next;
+        return Loops(take) ? take.From + (next - take.From) % take.Count : null;
+    }
+
+    /// <summary>Fills in nine traits from 15 on: where the body will be and which way its hips will face after a fifth of a second, two and three.</summary>
+    public static void Ahead(Span<float> traits, Func<float, (Vector2 Going, float Turning)> plan)
+    {
+        const float step = 0.05f;
+        Vector2 at = default;
+        float turn = 0;
+        for (int i = 1; i <= 12; i++)
+        {
+            var (going, turning) = plan((i - 0.5f) * step);
+            var (s, c) = MathF.SinCos(turn);
+            // Turned to the left, ahead is partly to the left.
+            at += new Vector2(going.X * c - going.Y * s, going.X * s + going.Y * c) * step;
+            turn += turning * step;
+            if (i % 4 != 0) continue;
+            int k = 15 + (i / 4 - 1) * 3;
+            (traits[k], traits[k + 1], traits[k + 2]) = (at.X, at.Y, turn * 0.5f);
+        }
+    }
+
+    static void Describe(int i, Span<float> to)
+    {
+        var take = Of(i);
+        int before = Math.Max(take.From, i - 1), after = Math.Min(take.End - 1, i + 1);
+        ref var now = ref Frames[i];
+        var speed = Rate / MathF.Max(1, after - before);
+        now.Right.Ankle.CopyTo(to);
+        now.Left.Ankle.CopyTo(to[3..]);
+        ((Frames[after].Right.Ankle - Frames[before].Right.Ankle) * speed).CopyTo(to[6..]);
+        ((Frames[after].Left.Ankle - Frames[before].Left.Ankle) * speed).CopyTo(to[9..]);
+        (to[12], to[13], to[14]) = (now.Going.X, now.Going.Y, now.Turning);
+        Ahead(to, t =>
+        {
+            var then = Frames[Math.Min(take.End - 1, i + (int)(t * Rate))];
+            return (then.Going, then.Turning);
+        });
+        // Someone braking leans back with their feet ahead, which looks wrong on someone running on.
+        int early = Math.Max(take.From, i - 3), late = Math.Min(take.End - 1, i + 3);
+        ((Frames[late].Going - Frames[early].Going) * (Rate / MathF.Max(1, late - early))).CopyTo(to[24..]);
+        (to[26], to[27], to[28]) = (now.Spine.X, now.Spine.Z, now.Hips.Y);
+    }
+
+    /// <summary>The frame of someone going steadily like this, at this share of a stride.</summary>
+    public static int Steady(Vector2 going, float phase, bool low)
+    {
+        int best = low ? Kneel.From : Ready.From;
+        if (going.Length() < 0.3f) return best;
+        float least = float.PositiveInfinity;
+        foreach (var take in (low ? Low : Tall)[1..])
+            for (int i = take.From; i < take.End; i++)
+            {
+                ref var f = ref Frames[i];
+                var off = Vector2.DistanceSquared(f.Going, going) + 6 * MathF.Pow(MathF.IEEERemainder(f.Phase - phase, 1), 2) + 0.05f * f.Turning * f.Turning;
+                if (off < least) (best, least) = (i, off);
+            }
+        return best;
+    }
+
+    /// <summary>The recorded moment whose traits are nearest.</summary>
+    /// <param name="feet">The frame that shows how the feet are now, so that they carry on from there.</param>
+    /// <param name="wanted">Traits from 12 to 25: how the body goes and will go, and how fast that changes.</param>
+    /// <param name="low">Whether to look among crouched people.</param>
+    /// <returns>The best frame, how far off it is, and how far off carrying on from <paramref name="feet"/> would be.</returns>
+    public static (int Frame, float Off, float Stay) Find(int feet, ReadOnlySpan<float> wanted, bool low)
+    {
+        Span<float> q = stackalloc float[Traits];
+        for (int k = 0; k < Traits; k++) q[k] = k is < 12 or >= 26 ? Known[feet * Traits + k] : wanted[k] * Scale[k];
+        ReadOnlySpan<Vector<float>> want = MemoryMarshal.Cast<float, Vector<float>>(q);
+        static float Off(int i, ReadOnlySpan<Vector<float>> want, float limit)
+        {
+            var known = MemoryMarshal.Cast<float, Vector<float>>(Known.AsSpan(i * Traits, Traits));
+            float sum = 0;
+            for (int k = known.Length - 1; k >= 0 && sum < limit; k--)
+            {
+                var d = known[k] - want[k];
+                sum += Vector.Dot(d, d);
+            }
+            return sum;
+        }
+        int best = feet;
+        float least = float.PositiveInfinity;
+        foreach (var take in low ? Low : Tall)
+        {
+            // The end of a recording leads nowhere.
+            int end = Loops(take) ? take.End : take.End - 9;
+            // Every other frame is near enough.
+            for (int i = take.From; i < end; i += 2)
+            {
+                var off = Off(i, want, least);
+                if (off < least) (best, least) = (i, off);
+            }
+        }
+        return (best, least, Off(feet, want, float.PositiveInfinity));
     }
 }

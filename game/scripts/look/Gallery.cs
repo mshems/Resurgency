@@ -100,7 +100,7 @@ public partial class Gallery(Main game) : Node
     /// <summary>People and weapons in motion, for --write-movie: passing, steps, falling, throwing, moving or hands.</summary>
     async Task Moves(Camera3D eye, Node3D place, GunView gun, Kit kit, Rules rules, string shot)
     {
-        game.ShowPlace(rules.Map);
+        if (OS.GetCmdlineUserArgs().Contains("--bare")) Bare(place); else game.ShowPlace(rules.Map);
         gun.Visible = shot == "hands";
         var m = kit.Movement;
         const float dt = 1 / 30f;
@@ -139,13 +139,16 @@ public partial class Gallery(Main game) : Node
         (eye.Position, eye.Fov) = shot != "falling" ? (new Vector3(-1.2f, 1.35f, 31.5f), 48f) : (new Vector3(-1.2f, 1.6f, 31.6f), 44f);
         eye.LookAt(shot != "falling" ? new(-1.2f, 0.95f, 26) : new(-1.2f, 0.7f, 26));
         var people = new List<(Figure Figure, Pose Pose, float Start)>();
+        var walkers = new List<Walker>();
         void Add(Vector3 at, float facing, bool foe, float pace, float slant = 0, float height = 0, float aim = 1, float lowered = 0, float start = 0)
         {
             var figure = new Figure(people.Count, kit, foe ? 2 : 0);
             place.AddChild(figure);
+            walkers.Add(new());
             var way = new Vector3(-Mathf.Sin(facing + slant), 0, -Mathf.Cos(facing + slant));
             people.Add((figure, new Pose { Position = at.N(), Yaw = facing, Height = height == 0 ? m.StandHeight : height, Aim = aim, Lowered = lowered, Grounded = true, Velocity = (way * pace).N(), Stride = people.Count * 1.3f }, start));
         }
+        if (shot.StartsWith("follow")) { await Follow(eye, place, kit, shot, Frame); return; }
         if (shot is "throwing" or "moving") { await Act(eye, place, kit, shot, Frame); return; }
         bool walking = shot is "passing" or "steps";
         if (shot == "steps")
@@ -176,14 +179,63 @@ public partial class Gallery(Main game) : Node
                 bool alive = walking || t < start;
                 if (alive)
                 {
-                    pose.Stride = (pose.Stride + Movement.StrideRate(pose.Velocity.Length(), Movement.Ahead(pose.Velocity, pose.Yaw)) * dt) % Mathf.Tau;
                     pose.Position += pose.Velocity * dt;
+                    for (int k = 0; k < 2; k++) walkers[i].Step(ref pose, pose.Velocity, m, dt / 2);
                     if (shot == "falling" && t + dt >= start) figure.Struck(new Vector3(i % 2 == 0 ? 0.6f : -0.8f, 0, i % 3 == 0 ? -1.5f : 0.5f));
                     people[i] = (figure, pose, start);
                 }
                 figure.Show(pose, alive, kit, dt);
             }
             await Frame();
+        }
+    }
+
+    /// <summary>A plain floor in plain light, which is quick to draw and hides nothing.</summary>
+    static void Bare(Node3D place)
+    {
+        var squares = new StandardMaterial3D { AlbedoColor = new("5f5747"), Roughness = 1, Uv1Scale = new(120, 120, 1), AlbedoTexture = new GradientTexture2D { Width = 64, Height = 64, Gradient = new Gradient { Colors = [new("ffffff"), new("ffffff"), new("b0b0b0")], Offsets = [0, 0.93f, 0.95f] }, Fill = GradientTexture2D.FillEnum.Square, FillFrom = new(0.5f, 0.5f), FillTo = new(1, 0.5f) } };
+        place.AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new(120, 120) }, MaterialOverride = squares, Position = new(200, 0, 200) });
+        place.AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new(60, 60) }, MaterialOverride = squares, Position = new(0, 0, 20) });
+        place.AddChild(new DirectionalLight3D { RotationDegrees = new(-50, 60, 0), ShadowEnabled = true, LightEnergy = 1.3f });
+        place.AddChild(new WorldEnvironment { Environment = new() { BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = new("aab4bd"), AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = new("c9d4e0"), AmbientLightEnergy = 0.7f } });
+    }
+
+    /// <summary>One person going through everything, with the camera keeping up beside them.</summary>
+    async Task Follow(Camera3D eye, Node3D place, Kit kit, string shot, Func<Task> frame)
+    {
+        const float dt = 1 / 30f;
+        var world = BoxWorld.Flat();
+        var m = kit.Movement;
+        // Until when, and what they do. Yaw 0 is up the street.
+        (float Until, Command Does)[] acts = shot switch
+        {
+            "follow" => [(0.8f, new()), (2.6f, new() { Forward = 1, Aim = true }), (4.6f, new() { Forward = 1 }), (5.5f, new()), (7.2f, new() { Forward = 1, Sprint = true }), (8.4f, new() { Aim = true }), (10, new() { Forward = -1, Aim = true }), (11, new())],
+            "followside" => [(0.6f, new() { Aim = true }), (2.6f, new() { Right = 1, Aim = true }), (4.8f, new() { Right = -1, Aim = true }), (5.8f, new() { Right = 1 }), (6.8f, new() { Right = -1 }), (7.8f, new() { Forward = 1, Right = 1 }), (8.8f, new() { Forward = -1 }), (10, new() { Aim = true })],
+            "followlow" => [(0.8f, new() { Aim = true }), (1.8f, new() { Stance = Stance.Crouch, Aim = true }), (4.4f, new() { Forward = 1, Stance = Stance.Crouch }), (6, new() { Right = -1, Stance = Stance.Crouch }), (7.6f, new() { Forward = -1, Stance = Stance.Crouch }), (8.4f, new() { Stance = Stance.Crouch, Aim = true }), (10, new() { Forward = 1 })],
+            _ => [(1, new() { Aim = true }), (3, new() { Aim = true, Yaw = 1.6f }), (4.5f, new() { Aim = true, Yaw = 3.1f }), (6, new() { Yaw = 1.6f }), (8, new() { Forward = 1, Yaw = 0 }), (10, new() { Forward = 1, Yaw = 1.6f }), (11, new() { Yaw = 1.6f })],
+        };
+        var figure = new Figure(0, kit, shot == "followside" ? 2 : 0);
+        place.AddChild(figure);
+        var (state, arms, walker, pose) = (PlayerState.Spawn(OS.GetCmdlineUserArgs().Contains("--bare") ? new(200, 0, 210) : new(1.8f, 0, 26), m), Arms.Fresh(kit), new Walker(), default(Pose));
+        var at = state.Position.G();
+        float yaw = 0;
+        for (float t = 0; t < acts[^1].Until; t += dt)
+        {
+            var c = acts.First(a => t < a.Until).Does;
+            yaw = Mathf.RotateToward(yaw, c.Yaw, 3.2f * dt);
+            c.Yaw = yaw;
+            for (int k = 0; k < 2; k++)
+            {
+                Movement.Step(ref state, c, m, 12, world, dt / 2);
+                Arms.Step(ref arms, c, state, kit, world, dt / 2);
+                pose = Pose.Of(state, arms, c.Yaw, 0);
+                walker.Step(ref pose, state.Wish, m, dt / 2);
+            }
+            figure.Show(pose, true, kit, dt);
+            at = at.Lerp(state.Position.G(), 1 - Mathf.Exp(-dt * 7));
+            (eye.Position, eye.Fov) = (at + new Vector3(shot == "followside" ? 0.6f : 2.6f, 1.25f, shot == "followside" ? -2.9f : -1.3f), 50);
+            eye.LookAt(at + new Vector3(0, 0.88f, 0));
+            await frame();
         }
     }
 
@@ -207,11 +259,11 @@ public partial class Gallery(Main game) : Node
                 (new(0.7f, 0, 26.9f), Mathf.Pi + 0.2f, true, t => new() { Aim = true, Lean = t is > 0.5f and < 1.6f ? 1 : t is > 1.9f and < 3 ? -1 : 0, Stance = t > 3.5f ? Stance.Crouch : Stance.Stand }, []),
                 (new(1.6f, 0, 25.3f), -right, true, t => new() { Forward = t is > 0.4f and < 1.1f or > 3 ? 1 : 0, Right = t is > 1.7f and < 2.4f ? 1 : 0, Jump = t is > 4 and < 4.1f }, []),
             ];
-        var who = new (Figure Figure, PlayerState State, Arms Arms)[cast.Length];
+        var who = new (Figure Figure, PlayerState State, Arms Arms, Walker Walker, Pose Pose)[cast.Length];
         for (int i = 0; i < cast.Length; i++)
         {
             place.AddChild(who[i].Figure = new Figure(i, kit, cast[i].Foe ? 2 : 0));
-            (who[i].State, who[i].Arms) = (PlayerState.Spawn(cast[i].At.N(), kit.Movement), Arms.Fresh(kit));
+            (who[i].State, who[i].Arms, who[i].Walker) = (PlayerState.Spawn(cast[i].At.N(), kit.Movement), Arms.Fresh(kit), new());
         }
         for (float t = 0; t < 5.5f; t += dt)
         {
@@ -222,9 +274,11 @@ public partial class Gallery(Main game) : Node
                 {
                     Movement.Step(ref who[i].State, c, kit.Movement, 12, world, dt / 2);
                     Arms.Step(ref who[i].Arms, c, who[i].State, kit, world, dt / 2);
+                    who[i].Pose = Pose.Of(who[i].State, who[i].Arms, c.Yaw, 0);
+                    who[i].Walker.Step(ref who[i].Pose, who[i].State.Wish, kit.Movement, dt / 2);
                 }
                 foreach (var hit in cast[i].Hits) if (t <= hit && t + dt > hit) who[i].Figure.Struck(new Vector3(Mathf.Sin(hit * 5), 0, -1).Normalized() * 1.3f);
-                who[i].Figure.Show(Pose.Of(who[i].State, who[i].Arms, c.Yaw, 0), true, kit, dt);
+                who[i].Figure.Show(who[i].Pose, true, kit, dt);
             }
             await frame();
         }
@@ -302,11 +356,13 @@ public partial class Gallery(Main game) : Node
                 var m = kit.Movement;
                 var figure = new Figure(id++, kit, p.Foe ? 2 : 0, "", rules.Store is { } store && Rules.Build(store, map).Match.Skirmish is { } two ? two.Sides[p.Foe ? 1 : 0].Color : null);
                 place.AddChild(figure);
-                figure.Show(new Pose
+                var still = new Pose
                 {
                     Position = p.At.N(), Yaw = p.Facing, Height = p.Stance switch { Stance.Crouch => m.CrouchHeight, Stance.Prone => m.ProneHeight, _ => m.StandHeight }, Aim = p.Aim, Lowered = p.Lowered, Reload = p.Reload, Stride = p.Stride, Grounded = true,
                     Velocity = (new Vector3(-Mathf.Sin(p.Facing + p.Slant), 0, -Mathf.Cos(p.Facing + p.Slant)) * p.Pace).N(),
-                }, true, kit, 0.016f);
+                };
+                still.Steps = Steps.Steady(still);
+                figure.Show(still, true, kit, 0.016f);
                 if (p.Dead > 0) { figure.Struck(new Vector3(p.Pace > 0 ? 1.2f : -1.8f, 0, 0.2f)); if (GetTree().GetFrame() < 5) await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame); }
                 for (float dead = 0; dead < p.Dead; dead += 0.0166f) figure.Show(default, false, kit, 0.0166f);
             }

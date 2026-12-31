@@ -1,0 +1,277 @@
+using System.Numerics;
+
+namespace Resurgency.Sim;
+
+/// <summary>Which recorded movements a body follows at one moment. It travels with the pose, so every screen and every round sees the same legs.</summary>
+public struct Steps
+{
+    /// <summary>Up to three moments, each laid over the one before by its share: a new one fades in over what was there. 0 is none.</summary>
+    public float First, Second, Third;
+    public float SecondShare, ThirdShare;
+    /// <summary>Where the hips face, from where the body looks.</summary>
+    public float Yaw;
+    /// <summary>How far each foot is moved from where the recording has it, in the world, to stay where it was put down.</summary>
+    public Vector3 Right, Left;
+
+    public readonly bool Any => First > 0;
+
+    public readonly Stand Stand
+    {
+        get
+        {
+            var stand = Moves.At(First);
+            if (Second > 0) stand = Stand.Mix(stand, Moves.At(Second), Smooth(SecondShare));
+            if (Third > 0) stand = Stand.Mix(stand, Moves.At(Third), Smooth(ThirdShare));
+            return stand;
+        }
+    }
+
+    /// <summary>The body in the middle of steady steps, for people nobody walks: the recorded moment nearest to going like this at this point of a stride.</summary>
+    public static Steps Steady(in Pose p)
+    {
+        var walker = new Walker();
+        var pose = p;
+        return walker.Steady(ref pose);
+    }
+
+    static float Smooth(float t) => t * t * (3 - 2 * t);
+
+    /// <summary>How much faster than recorded steps are taken. The game's people are quick and a little smaller; what is still missing makes steps longer.</summary>
+    public static float Quicker(float speed, float recorded) => recorded < 0.2f ? 1.1f : Math.Clamp(MathF.Sqrt(speed / recorded) * 1.05f, 0.9f, 1.45f);
+
+    public static Steps Lerp(in Pose a, in Pose b, float t)
+    {
+        Steps from = a.Steps, to = b.Steps;
+        if (!from.Any || !to.Any) return t < 0.5f ? from : to;
+        var mixed = to with { Right = Vector3.Lerp(from.Right, to.Right, t), Left = Vector3.Lerp(from.Left, to.Left, t) };
+        // Yaw is told from the view, which turns too.
+        mixed.Yaw = from.Yaw + MathF.IEEERemainder(to.Yaw - from.Yaw, MathF.Tau) * t;
+        // The same moment is a little earlier, and one that was not there before is only starting.
+        (float Frame, float Share) Was(float frame)
+        {
+            foreach (var (f, share) in (ReadOnlySpan<(float, float)>)[(from.Third, from.ThirdShare), (from.Second, from.SecondShare), (from.First, 1)])
+                if (f > 0 && frame >= f - 0.01f && frame - f < 8 && Moves.Of((int)f) == Moves.Of((int)frame)) return (f, share);
+            return (0, 0);
+        }
+        float Between(float frame) => Was(frame).Frame is > 0 and var was ? float.Lerp(was, frame, t) : frame;
+        mixed.First = Between(to.First);
+        if (to.Second > 0) (mixed.Second, mixed.SecondShare) = (Between(to.Second), float.Lerp(Was(to.Second).Share, to.SecondShare, t));
+        if (to.Third > 0) (mixed.Third, mixed.ThirdShare) = (Between(to.Third), float.Lerp(Was(to.Third).Share, to.ThirdShare, t));
+        return mixed;
+    }
+}
+
+/// <summary>
+/// Moves one person's legs. A few times a second it looks for the recorded moment that best carries on from how they stand
+/// and leads where they want to go, and fades over to it; feet on the ground stay where they were put.
+/// Whoever moves the person keeps one of these and puts what it says in the pose.
+/// </summary>
+public sealed class Walker
+{
+    const float Fade = 0.22f, Look = 0.1f;
+    /// <summary>Standing, the hips let the chest turn this far before the feet follow.</summary>
+    const float Twist = 0.85f;
+    /// <summary>A rifle is held with the right foot back.</summary>
+    const float Bladed = -0.3f;
+
+    /// <summary>The height where standing becomes crouching.</summary>
+    static float Between(MovementStats m) => (m.StandHeight + m.CrouchHeight) / 2;
+
+    struct Foot
+    {
+        public Vector3 Put, Off;
+        public bool Held;
+        public float Step;            // 1 to 0 while it is set right with the body standing still
+    }
+
+    Steps _steps;
+    Foot _right, _left;
+    float _hips, _cycle, _look, _quiet, _spin, _stuck;
+    bool _turning, _started;
+    Vector3 _was;
+
+    /// <param name="wanted">The velocity asked for, which the body is on its way to.</param>
+    public void Step(ref Pose p, Vector3 wanted, MovementStats m, float dt)
+    {
+        var going = p.Velocity with { Y = 0 };
+        float speed = going.Length();
+        if (!_started || Vector3.DistanceSquared(p.Position, _was) > 4)
+        {
+            (_steps, _right, _left, _started) = (new() { First = (p.Height < Between(m) ? Moves.Kneel : Moves.Ready).From + 0.001f }, default, default, true);
+            (_hips, _cycle, _look, _spin, _turning) = (p.Yaw + Bladed, p.Stride, 0, 0, false);
+        }
+        _was = p.Position;
+        if (dt <= 0) { Write(ref p); return; }
+
+        // Walking into a wall gets nobody anywhere, and looks like it.
+        _stuck = speed < wanted.Length() * 0.3f ? _stuck + dt : 0;
+        if (_stuck > 0.2f) wanted = going;
+        bool moving = speed > 0.35f || wanted.LengthSquared() > 0.1f;
+        TurnHips(p, going, wanted, moving, dt);
+        Play(speed, dt);
+        _look -= dt;
+        bool free = _steps.Second <= 0 || _steps.SecondShare >= 1 || _steps.Third <= 0;
+        if (_look <= 0 && free) { _look = Look; Choose(going, wanted, moving, p.Height < Between(m)); }
+
+        float bent = Math.Clamp((m.StandHeight - p.Height) / (m.StandHeight - m.CrouchHeight), 0, 1);
+        if (p.Grounded) _cycle += Movement.StrideRate(speed, Movement.Ahead(going, p.Yaw)) * dt;
+        if (speed > 0.4f && p.Height > m.CrouchHeight - 0.05f)
+        {
+            float top = _steps.Third > 0 ? _steps.Third : _steps.Second > 0 ? _steps.Second : _steps.First;
+            _cycle += MathF.IEEERemainder(Moves.At(top).Phase * MathF.Tau - _cycle, MathF.Tau) * (1 - MathF.Exp(-14 * dt));
+        }
+        _cycle -= MathF.Floor(_cycle / MathF.Tau) * MathF.Tau;
+
+        Write(ref p);
+        _quiet = moving || _turning || bent is > 0.02f and < 0.98f ? 0 : _quiet + dt;
+        Plant(ref _right, p, m, 1, speed, _left.Step > 0, dt);
+        Plant(ref _left, p, m, -1, speed, _right.Step > 0, dt);
+        (p.Steps.Right, p.Steps.Left) = (_right.Off, _left.Off);
+    }
+
+    /// <summary>What the pose was last given.</summary>
+    public Steps Now => _steps with { Right = _right.Off, Left = _left.Off };
+
+    internal Steps Steady(ref Pose p)
+    {
+        var going = p.Velocity with { Y = 0 };
+        bool moving = going.Length() > 0.35f;
+        _hips = p.Yaw + (moving ? Bladed * 0.3f + Toward(p.Yaw, going) : Bladed);
+        var (s, c) = MathF.SinCos(_hips);
+        var way = new Vector2(going.X * c - going.Z * s, -going.X * s - going.Z * c);
+        _steps.First = Moves.Steady(way / 1.2f, p.Stride / MathF.Tau, p.Height < 1.45f) + 0.001f;
+        _steps.Yaw = MathF.IEEERemainder(_hips - p.Yaw, MathF.Tau);
+        return _steps;
+    }
+
+    void Write(ref Pose p)
+    {
+        _steps.Yaw = MathF.IEEERemainder(_hips - p.Yaw, MathF.Tau);
+        p.Steps = _steps with { Right = _right.Off, Left = _left.Off };
+        p.Stride = _cycle;
+    }
+
+    /// <summary>Hips face the way the body goes, as far as looking elsewhere allows, or stay with the feet when standing.</summary>
+    void TurnHips(in Pose p, Vector3 going, Vector3 wanted, bool moving, float dt)
+    {
+        float aim = p.Yaw, off = MathF.IEEERemainder(aim + Bladed - _hips, MathF.Tau), target;
+        if (moving)
+        {
+            _turning = false;
+            target = aim + Bladed * 0.3f + Toward(aim, wanted.LengthSquared() > 0.1f ? wanted : going);
+        }
+        else
+        {
+            if (MathF.Abs(off) > Twist) _turning = true;
+            if (MathF.Abs(off) < 0.06f) _turning = false;
+            target = _turning ? aim + Bladed : _hips;
+        }
+        // A spring without swing: quick when moving, at the pace of a few steps when turning on the spot.
+        float k = moving ? 11 : 7, x = MathF.IEEERemainder(_hips - target, MathF.Tau), decay = MathF.Exp(-k * dt), j = _spin + k * x;
+        _hips = target + (x + j * dt) * decay;
+        _spin = (_spin - j * k * dt) * decay;
+        // Nobody's back twists further than this.
+        float most = 1.35f, twist = MathF.IEEERemainder(_hips - aim, MathF.Tau);
+        if (MathF.Abs(twist) > most) _hips = aim + MathF.Sign(twist) * most;
+    }
+
+    float Toward(float aim, Vector3 way)
+    {
+        float speed = way.Length(), angle = MathF.IEEERemainder(MathF.Atan2(-way.X, -way.Z) - aim, MathF.Tau);
+        float share = float.Lerp(0.3f, 0.72f, Math.Clamp((speed - 1.1f) / 1.4f, 0, 1));
+        // Going back, the hips face away from the way. In between, whichever they are nearer to already.
+        bool back = MathF.Abs(angle) > (MathF.Abs(MathF.IEEERemainder(_hips - aim, MathF.Tau) - angle * share) < 0.7f ? 1.95f : 1.7f);
+        if (back) angle -= MathF.Sign(angle) * MathF.PI;
+        return angle * share;
+    }
+
+    /// <summary>Time passes in every recording that still shows.</summary>
+    void Play(float speed, float dt)
+    {
+        float On(float frame)
+        {
+            if (frame <= 0) return 0;
+            var by = dt * Steps.Quicker(speed, Moves.Frames[(int)frame].Going.Length());
+            if (Moves.After(frame, by) is { } next) return next;
+            _look = 0;
+            return frame;
+        }
+        (_steps.First, _steps.Second, _steps.Third) = (On(_steps.First), On(_steps.Second), On(_steps.Third));
+        if (_steps.Second > 0) _steps.SecondShare = MathF.Min(1, _steps.SecondShare + dt / Fade);
+        if (_steps.Third > 0) _steps.ThirdShare = MathF.Min(1, _steps.ThirdShare + dt / Fade);
+        if (_steps.Second > 0 && _steps.SecondShare >= 1)
+            (_steps.First, _steps.Second, _steps.SecondShare, _steps.Third, _steps.ThirdShare) = (_steps.Second, _steps.Third, _steps.ThirdShare, 0, 0);
+    }
+
+    void Choose(Vector3 going, Vector3 wanted, bool moving, bool low)
+    {
+        float now = _steps.Third > 0 ? _steps.Third : _steps.Second > 0 ? _steps.Second : _steps.First;
+        var take = Moves.Of((int)now);
+        if (!moving && !_turning && take == (low ? Moves.Kneel : Moves.Ready)) return;
+
+        if (!moving && !_turning && Moves.Frames[(int)now].Going.Length() < 0.7f)
+        {
+            // Come to a stop, people settle into their stance.
+            Show((low ? Moves.Kneel : Moves.Ready).From + 0.001f);
+            return;
+        }
+        Span<float> traits = stackalloc float[Moves.Traits];
+        // Seen from the hips, and as fast as the recorded people would have gone.
+        var (s, c) = MathF.SinCos(_hips);
+        Vector2 Local(Vector3 v) => new Vector2(v.X * c - v.Z * s, -v.X * s - v.Z * c) / float.Lerp(1.1f, 1.35f, Math.Clamp(v.Length() / 6, 0, 1));
+        Vector2 have = Local(going), want = Local(wanted);
+        (traits[12], traits[13], traits[14]) = (have.X, have.Y, _spin);
+        var gain = want - have;
+        if (gain.Length() is > 0.05f and var much) gain *= MathF.Min(much * 4, 5) / much;
+        (traits[24], traits[25]) = (gain.X, gain.Y);
+        float spin = _spin;
+        Moves.Ahead(traits, t => (Vector2.Lerp(want, have, MathF.Exp(-t * 7)), spin * MathF.Exp(-t * 5)));
+        bool ended = Moves.After(now, 0.12f) is null || Moves.IsLow((int)now) != low;
+        var (frame, off, stay) = Moves.Find((int)now, traits, low);
+        if (Moves.Of(frame) == take && MathF.Abs(frame - now) < 7) return;
+        if (!ended && off > stay * 0.82f - 0.05f) return;
+        Show(frame + 0.001f);
+    }
+
+    void Show(float frame)
+    {
+        if (_steps.Second <= 0) (_steps.Second, _steps.SecondShare) = (frame, 0);
+        else (_steps.Third, _steps.ThirdShare) = (frame, 0);
+    }
+
+    /// <summary>A foot that comes down stays there until the recording lifts it.</summary>
+    void Plant(ref Foot foot, in Pose p, MovementStats m, int side, float speed, bool otherSteps, float dt)
+    {
+        if (!p.Grounded || p.Height < m.CrouchHeight - 0.02f) { foot = foot with { Held = false, Step = 0, Off = foot.Off * MathF.Exp(-12 * dt) }; return; }
+        var (ball, down) = Hitbox.Foot(p, m, side);
+        var bare = ball - foot.Off;
+        if (speed < 0.15f && !_turning) down = true;
+        if (foot.Step > 0)
+        {
+            // Setting a foot right: up, over and down.
+            foot.Step = MathF.Max(0, foot.Step - dt / 0.34f);
+            float t = 1 - foot.Step, over = t * t * (3 - 2 * t);
+            foot.Off = (foot.Put * (1 - over)) with { Y = 0.05f * MathF.Sin(t * MathF.PI) };
+            if (foot.Step <= 0) foot.Off = default;
+            foot.Held = false;
+            return;
+        }
+        if (!down)
+        {
+            foot.Held = false;
+            foot.Off *= MathF.Exp(-9 * dt);
+            return;
+        }
+        if (!foot.Held) (foot.Held, foot.Put) = (true, ball with { Y = 0 });
+        var off = (foot.Put - bare) with { Y = 0 };
+        const float most = 0.4f;
+        if (off.Length() > most)
+        {
+            // It cannot reach any more, so it drags along.
+            off *= most / off.Length();
+            foot.Put = (bare + off) with { Y = 0 };
+        }
+        foot.Off = off;
+        if (_quiet > 0.18f && !otherSteps && off.Length() > 0.07f) (foot.Step, foot.Put) = (1, off);
+    }
+}
