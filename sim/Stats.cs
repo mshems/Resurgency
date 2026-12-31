@@ -85,6 +85,8 @@ public sealed class WeaponStats
     [Limits(0, 5)] public required float SwayDeg { get; init; }
     [Limits(0, 10)] public required float HipSpreadDeg { get; init; }
     [Limits(0, 2)] public required float AimSpreadDeg { get; init; }
+    /// <summary>1 is a bare muzzle. Scales how far the shot carries.</summary>
+    [Limits(0.02, 2)] public required float Loudness { get; init; }
     public required RecoilStats Recoil { get; init; }
     public Dictionary<string, string[]> Slots { get; init; } = [];
 }
@@ -98,6 +100,10 @@ public sealed class AmmoStats
     [Limits(0, 5)] public required float SpeedPerBarrelMm { get; init; }
     /// <summary>Drag deceleration = drag_per_m x speed squared.</summary>
     [Limits(0, 0.05)] public required float DragPerM { get; init; }
+    /// <summary>Rating this round defeats at its reference speed. Falls with speed squared.</summary>
+    [Limits(0, 500)] public required float Penetration { get; init; }
+    /// <summary>Damage to a zone with multiplier 1 at the reference speed. Falls with speed.</summary>
+    [Limits(0, 500)] public required float Damage { get; init; }
 
     public float MuzzleSpeed(float barrelMm) =>
         MathF.Max(50, ReferenceSpeed + (barrelMm - ReferenceBarrelMm) * SpeedPerBarrelMm);
@@ -119,14 +125,60 @@ public sealed class AttachmentStats
 
 public sealed class LoadoutStats
 {
+    public required string Name { get; init; }
     public required string Movement { get; init; }
     public required string Weapon { get; init; }
     public required string Ammo { get; init; }
     public string[] Attachments { get; init; } = [];
+    public required string Armor { get; init; }
     [Limits(0, 60)] public required float GearWeightKg { get; init; }
+}
+
+public sealed class ArmorStats
+{
+    public required string Name { get; init; }
+    [Limits(0, 500)] public required float Rating { get; init; }
+    public required Zone[] Zones { get; init; }
+    [Limits(0, 40)] public required float WeightKg { get; init; }
+}
+
+public sealed class MaterialStats
+{
+    public required string Name { get; init; }
+    /// <summary>Rating per centimetre of path through it.</summary>
+    [Limits(0, 1000)] public required float RatingPerCm { get; init; }
+}
+
+public enum Zone { Head, Chest, Stomach, Arms, Legs }
+
+public sealed class BodyStats
+{
+    [Limits(1, 1000)] public required float Health { get; init; }
+    [Limits(0, 1000)] public required float RatingPerCm { get; init; }
+    /// <summary>Share of base damage that still hurts when armor stops the round.</summary>
+    [Limits(0, 1)] public required float BluntFraction { get; init; }
+    public required Dictionary<Zone, float> Zones { get; init; }
+}
+
+public sealed class DummyStats
+{
+    public required string Name { get; init; }
+    public required string Loadout { get; init; }
+    /// <summary>x, y, z and facing in degrees.</summary>
+    public required float[] At { get; init; }
+    /// <summary>Metres walked to each side.</summary>
+    public float WalkM { get; init; }
+}
+
+public sealed class MatchStats
+{
+    public required string Name { get; init; }
+    [Limits(0, 60)] public required float RespawnS { get; init; }
+    public required float[][] SpawnPoints { get; init; }
+    public DummyStats[] Dummies { get; init; } = [];
 }
 
 /// <summary>Everything the simulation needs for one player, fully resolved.</summary>
 public sealed record Kit(
-    MovementStats Movement, WeaponStats Weapon, AmmoStats Ammo,
+    string Id, string Name, string WeaponId, MovementStats Movement, WeaponStats Weapon, AmmoStats Ammo, ArmorStats Armor,
     IReadOnlyList<string> AttachmentNames, float CarriedKg);

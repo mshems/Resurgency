@@ -23,7 +23,7 @@ public class ConfigTests
     }
 
     static string Loadout(string weapon = "weapon.harrow_carbine", string attachments = "") =>
-        $"\"movement\": \"movement.infantry\", \"weapon\": \"{weapon}\", \"ammo\": \"ammo.light_rifle_ball\", \"gear_weight_kg\": 14, \"attachments\": [{attachments}]";
+        $"\"name\": \"T\", \"armor\": \"armor.plate\", \"movement\": \"movement.infantry\", \"weapon\": \"{weapon}\", \"ammo\": \"ammo.light_rifle_ball\", \"gear_weight_kg\": 6.5, \"attachments\": [{attachments}]";
 
     [Fact]
     public void LaterFilesWinAndNestedValuesMerge()

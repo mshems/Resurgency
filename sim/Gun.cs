@@ -139,33 +139,3 @@ public static class Gun
         return (x & 0xFFFFFF) / 16777216f;
     }
 }
-
-/// <summary>A round in flight. Every tick checks the whole stretch it travelled, so fast rounds cannot skip a wall.</summary>
-public struct Projectile
-{
-    public Vector3 Position, Velocity;
-    public float DragPerM, Age, Travelled;
-    public bool Done;
-
-    public static Projectile Fire(Vector3 from, Vector3 direction, Kit kit) => new()
-    {
-        Position = from,
-        Velocity = Vector3.Normalize(direction) * kit.Ammo.MuzzleSpeed(kit.Weapon.BarrelMm),
-        DragPerM = kit.Ammo.DragPerM,
-    };
-
-    public RayHit Step(IWorld world, float gravity, float dt)
-    {
-        var pull = new Vector3(0, -gravity, 0);
-        // Two half steps keep drag accurate at rifle speeds.
-        var mid = Velocity + (pull - Velocity * Velocity.Length() * DragPerM) * (dt / 2);
-        var next = Position + mid * dt;
-        Velocity += (pull - mid * mid.Length() * DragPerM) * dt;
-        var hit = world.Ray(Position, next);
-        Travelled += Vector3.Distance(Position, hit.Hit ? hit.Point : next);
-        Position = hit.Hit ? hit.Point : next;
-        Age += dt;
-        Done = hit.Hit || Age > 4;
-        return hit;
-    }
-}

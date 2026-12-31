@@ -1,0 +1,159 @@
+using System.Numerics;
+
+namespace Resurgency.Sim;
+
+/// <summary>All settings for a match, checked together so a broken file is caught before anyone plays with it.</summary>
+public sealed class Rules
+{
+    public required ConfigStore Store { get; init; }
+    public required IReadOnlyDictionary<string, Kit> Kits { get; init; }
+    public required IReadOnlyDictionary<string, MaterialStats> Materials { get; init; }
+    public required BodyStats Body { get; init; }
+    public required MatchStats Match { get; init; }
+
+    public static Rules Build(ConfigStore store)
+    {
+        var rules = new Rules
+        {
+            Store = store,
+            Kits = store.Ids("loadout").ToDictionary(id => id, store.BuildKit),
+            Materials = store.Ids("material").ToDictionary(id => id, store.Build<MaterialStats>),
+            Body = store.Build<BodyStats>("body.human"),
+            Match = store.Build<MatchStats>(store.Ids("match").FirstOrDefault() ?? throw new ConfigException("no match file found")),
+        };
+        if (rules.Kits.Count == 0) throw new ConfigException("no loadout files found");
+        foreach (var zone in Enum.GetValues<Zone>())
+            if (!rules.Body.Zones.ContainsKey(zone)) throw new ConfigException($"body.human: zones is missing \"{zone.ToString().ToLowerInvariant()}\"");
+        if (rules.Match.SpawnPoints.Length == 0 || rules.Match.SpawnPoints.Concat(rules.Match.Dummies.Select(d => d.At)).Any(p => p.Length != 4))
+            throw new ConfigException("match: every position needs four numbers: x, y, z and facing");
+        foreach (var dummy in rules.Match.Dummies)
+            if (!rules.Kits.ContainsKey(dummy.Loadout)) throw new ConfigException($"match: {dummy.Name} uses unknown loadout \"{dummy.Loadout}\"");
+        return rules;
+    }
+
+    public Kit KitOrFirst(string id) => Kits.TryGetValue(id, out var kit) ? kit : Kits.Values.First();
+
+    /// <summary>Rating of a stretch of material. Unknown materials cannot be shot through.</summary>
+    public float Rating(string material, float metres) =>
+        Materials.TryGetValue(material, out var m) ? m.RatingPerCm * metres * 100 : float.PositiveInfinity;
+}
+
+public readonly record struct Wound(float Damage, bool Stopped, float SpeedAfter);
+
+/// <summary>The three formulas in the plan: penetration, speed left after a barrier, and damage.</summary>
+public static class Ballistics
+{
+    public static float Penetration(AmmoStats ammo, float speed)
+    {
+        var share = speed / ammo.ReferenceSpeed;
+        return ammo.Penetration * share * share;
+    }
+
+    /// <summary>Speed left after a barrier, or 0 if it stops the round.</summary>
+    public static float SpeedAfter(AmmoStats ammo, float speed, float rating)
+    {
+        if (rating <= 0) return speed;
+        var power = Penetration(ammo, speed);
+        return power <= rating ? 0 : speed * MathF.Sqrt(1 - rating / power);
+    }
+
+    public static Wound Hit(AmmoStats ammo, ArmorStats armor, BodyStats body, Zone zone, float speed)
+    {
+        var after = armor.Zones.Contains(zone) ? SpeedAfter(ammo, speed, armor.Rating) : speed;
+        if (after <= 0) return new(ammo.Damage * body.BluntFraction * speed / ammo.ReferenceSpeed, true, 0);
+        return new(ammo.Damage * after / ammo.ReferenceSpeed * body.Zones[zone], false, after);
+    }
+}
+
+/// <summary>Someone a round can hit.</summary>
+public readonly record struct Body(int Id, Pose Pose, Kit Kit);
+
+public readonly record struct WallHit(Vector3 Point, Vector3 Normal, string Material, float ThicknessM, float SpeedIn, float SpeedOut, Vector3 Exit);
+
+public readonly record struct BodyHit(int Id, Zone Zone, Vector3 Point, float Speed, Wound Wound);
+
+/// <summary>
+/// A round in flight. Each tick applies gravity and drag, then checks the whole stretch travelled,
+/// so a fast round cannot skip a wall. It carries on through anything it can defeat.
+/// </summary>
+public sealed class Round(Vector3 from, Vector3 direction, Kit kit)
+{
+    const int MaxBarriers = 12;
+    const float SlowestUseful = 30;
+    readonly HashSet<int> _struck = [];
+
+    public Kit Kit { get; } = kit;
+    public Vector3 Position { get; private set; } = from;
+    public Vector3 Velocity { get; private set; } = Vector3.Normalize(direction) * kit.Ammo.MuzzleSpeed(kit.Weapon.BarrelMm);
+    public float Travelled { get; private set; }
+    public float Age { get; private set; }
+    public bool Done { get; private set; }
+
+    public void Step(IWorld world, Rules rules, IReadOnlyList<Body> bodies, float gravity, float dt, Action<WallHit>? onWall = null, Action<BodyHit>? onBody = null)
+    {
+        var pull = new Vector3(0, -gravity, 0);
+        var drag = Kit.Ammo.DragPerM;
+        // Two half steps keep drag accurate at rifle speeds.
+        var mid = Velocity + (pull - Velocity * Velocity.Length() * drag) * (dt / 2);
+        Velocity += (pull - mid * mid.Length() * drag) * dt;
+        var left = mid * dt;
+
+        for (int i = 0; !Done && left.LengthSquared() > 1e-8f; i++)
+        {
+            var end = Position + left;
+            var length = left.Length();
+            var wall = world.Ray(Position, end);
+            var wallAt = wall.Hit ? Vector3.Distance(Position, wall.Point) : float.PositiveInfinity;
+            var body = Nearest(rules, bodies, end, length);
+            if (body is null && !wall.Hit) { Advance(end); break; }
+            if (i >= MaxBarriers) { Done = true; break; }
+
+            var speed = Velocity.Length();
+            var along = left / length;
+            float passed, after;
+            if (body is { } hit && hit.At <= wallAt)
+            {
+                _struck.Add(hit.Body.Id);
+                var point = Position + along * hit.At;
+                var wound = Ballistics.Hit(Kit.Ammo, hit.Body.Kit.Armor, rules.Body, hit.Zone, speed);
+                onBody?.Invoke(new(hit.Body.Id, hit.Zone, point, speed, wound));
+                after = Ballistics.SpeedAfter(Kit.Ammo, wound.SpeedAfter, rules.Body.RatingPerCm * hit.Depth * 100);
+                if (wound.Stopped) after = 0;
+                // Walls inside the body's space are still checked, so only step to the point of entry.
+                passed = hit.At;
+            }
+            else
+            {
+                after = Ballistics.SpeedAfter(Kit.Ammo, speed, rules.Rating(wall.Material, wall.Thickness));
+                var exit = wall.Point + along * (after > 0 ? wall.Thickness : 0);
+                onWall?.Invoke(new(wall.Point, wall.Normal, wall.Material, wall.Thickness, speed, after, exit));
+                passed = wallAt + (after > 0 ? wall.Thickness + 0.002f : 0);
+            }
+            Advance(Position + along * passed);
+            if (after < SlowestUseful) { Done = true; break; }
+            Velocity *= after / speed;
+            // Whatever is left of this tick is flown at the new, lower speed.
+            left = along * (MathF.Max(0, length - passed) * after / speed);
+        }
+        Age += dt;
+        if (Age > 4) Done = true;
+    }
+
+    void Advance(Vector3 to)
+    {
+        Travelled += Vector3.Distance(Position, to);
+        Position = to;
+    }
+
+    (Body Body, Zone Zone, float At, float Depth)? Nearest(Rules rules, IReadOnlyList<Body> bodies, Vector3 end, float length)
+    {
+        (Body, Zone, float At, float)? best = null;
+        foreach (var body in bodies)
+        {
+            if (_struck.Contains(body.Id)) continue;
+            if (Hitbox.Ray(body.Pose, body.Kit.Movement, Position, end, rules.Body) is { } hit && (best is null || hit.At * length < best.Value.At))
+                best = (body, hit.Zone, hit.At * length, hit.Depth * length);
+        }
+        return best;
+    }
+}

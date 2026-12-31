@@ -1,0 +1,8 @@
+// Defeats plates and cover, wounds less.
+{
+  "id": "ammo.light_rifle_ap",
+  "extends": ["ammo.light_rifle_ball"],
+  "name": "Armor-piercing",
+  "penetration": 60,
+  "damage": 42
+}

@@ -1,0 +1,11 @@
+// Suppressed and subsonic. Hard to hear, hard to use at range.
+{
+  "id": "loadout.quiet",
+  "name": "Quiet",
+  "movement": "movement.infantry",
+  "weapon": "weapon.harrow_carbine",
+  "ammo": "ammo.light_rifle_subsonic",
+  "attachments": ["attachment.suppressor_light"],
+  "armor": "armor.soft",
+  "gear_weight_kg": 5.5
+}

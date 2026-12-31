@@ -3,6 +3,7 @@
   "name": "Light suppressor",
   "fits": "thread.light",
   "modifiers": [
+    { "stat": "loudness", "op": "mul", "value": 0.35 },
     { "stat": "aim_time_s", "op": "mul", "value": 1.12 },
     { "stat": "length_m", "op": "add", "value": 0.16 },
     { "stat": "weight_kg", "op": "add", "value": 0.45 },

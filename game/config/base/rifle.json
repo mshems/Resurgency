@@ -15,6 +15,7 @@
   "sway_deg": 0.12,
   "hip_spread_deg": 0.9,
   "aim_spread_deg": 0.05,
+  "loudness": 1.0,
   "recoil": {
     "pitch_deg": 0.75,
     "yaw_deg": 0.3,

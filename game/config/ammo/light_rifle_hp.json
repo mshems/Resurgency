@@ -1,0 +1,9 @@
+// Hits hard on bare targets, stopped by almost any armor.
+{
+  "id": "ammo.light_rifle_hp",
+  "extends": ["ammo.light_rifle_ball"],
+  "name": "Hollow-point",
+  "drag_per_m": 0.0016,
+  "penetration": 14,
+  "damage": 72
+}

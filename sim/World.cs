@@ -5,7 +5,8 @@ namespace Resurgency.Sim;
 /// <summary>How far a moving box got, and the surface that stopped it.</summary>
 public readonly record struct Sweep(Vector3 Travel, bool Hit, Vector3 Normal);
 
-public readonly record struct RayHit(bool Hit, Vector3 Point, Vector3 Normal);
+/// <summary>Where a ray met a surface, what it is made of, and how much of it lies along the ray (metres).</summary>
+public readonly record struct RayHit(bool Hit, Vector3 Point, Vector3 Normal, string Material = "", float Thickness = float.PositiveInfinity);
 
 /// <summary>The only things the simulation asks of a game engine.</summary>
 public interface IWorld
@@ -20,15 +21,15 @@ public interface IWorld
 public sealed class BoxWorld : IWorld
 {
     const float Skin = 0.001f;
-    readonly List<(Vector3 Min, Vector3 Max)> _boxes = [];
+    readonly List<(Vector3 Min, Vector3 Max, string Material)> _boxes = [];
 
-    public BoxWorld Add(Vector3 min, Vector3 max) { _boxes.Add((min, max)); return this; }
+    public BoxWorld Add(Vector3 min, Vector3 max, string material = "") { _boxes.Add((min, max, material)); return this; }
 
     public static BoxWorld Flat() => new BoxWorld().Add(new(-500, -1, -500), new(500, 0, 500));
 
     public Sweep SweepBox(Vector3 feet, float halfWidth, float height, Vector3 motion)
     {
-        var (t, normal) = Cast(feet + new Vector3(0, height / 2, 0), new(halfWidth, height / 2, halfWidth), motion);
+        var (t, normal, _, _) = Cast(feet + new Vector3(0, height / 2, 0), new(halfWidth, height / 2, halfWidth), motion);
         if (t >= 1) return new(motion, false, default);
         var length = motion.Length();
         return new(motion * MathF.Max(0, t - Skin / MathF.Max(length, 1e-6f)), true, normal);
@@ -41,13 +42,14 @@ public sealed class BoxWorld : IWorld
 
     public RayHit Ray(Vector3 from, Vector3 to)
     {
-        var (t, normal) = Cast(from, Vector3.Zero, to - from);
-        return t >= 1 ? default : new(true, from + (to - from) * t, normal);
+        var (t, normal, exit, material) = Cast(from, Vector3.Zero, to - from);
+        return t >= 1 ? default : new(true, from + (to - from) * t, normal, material, (exit - t) * (to - from).Length());
     }
 
-    (float T, Vector3 Normal) Cast(Vector3 centre, Vector3 half, Vector3 motion)
+    (float T, Vector3 Normal, float Exit, string Material) Cast(Vector3 centre, Vector3 half, Vector3 motion)
     {
-        float best = 1;
+        float best = 1, bestExit = 1;
+        var material = "";
         Vector3 normal = default;
         foreach (var b in _boxes)
         {
@@ -68,9 +70,11 @@ public sealed class BoxWorld : IWorld
             }
             if (axis < 0 || enter >= exit || enter < -1e-4f || enter >= best) continue;
             best = MathF.Max(0, enter);
+            bestExit = exit;
+            material = b.Material;
             normal = default;
             normal[axis] = -MathF.Sign(motion[axis]);
         }
-        return (best, normal);
+        return (best, normal, bestExit, material);
     }
 }

@@ -1,0 +1,11 @@
+// Slow and quiet with a suppressor. Drops a lot past 50 m.
+{
+  "id": "ammo.light_rifle_subsonic",
+  "extends": ["ammo.light_rifle_ball"],
+  "name": "Subsonic",
+  "reference_speed": 320,
+  "speed_per_barrel_mm": 0.08,
+  "drag_per_m": 0.0004,
+  "penetration": 11,
+  "damage": 46
+}

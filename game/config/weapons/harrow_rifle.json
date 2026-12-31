@@ -1,0 +1,12 @@
+// The full-length Harrow: faster rounds, slower handling.
+{
+  "id": "weapon.harrow_rifle",
+  "extends": ["weapon.harrow_carbine"],
+  "name": "Harrow rifle",
+  "weight_kg": 4.0,
+  "barrel_mm": 508,
+  "length_m": 0.92,
+  "aim_time_s": 0.32,
+  "sprint_out_time_s": 0.29,
+  "recoil": { "pitch_deg": 0.68, "yaw_deg": 0.26 }
+}

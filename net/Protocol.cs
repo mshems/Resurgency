@@ -1,0 +1,120 @@
+using System.Numerics;
+using LiteNetLib.Utils;
+using Resurgency.Sim;
+
+namespace Resurgency.Net;
+
+/// <summary>Shared message layout. Raise Version whenever it changes, so mismatched copies are told to update.</summary>
+public static class Protocol
+{
+    public const int Version = 1;
+    public const string Magic = "RSG";
+    public const int DefaultPort = 7777;
+    public const float SendInterval = 1 / 30f;
+    public const int MaxName = 24;
+
+    public enum ToServer : byte { Pose, Shot, Hit, Deploy }
+    public enum ToClient : byte { Welcome, Settings, Joined, Left, Spawned, Poses, Shot, Damage }
+
+    public static NetDataWriter Hello(string name, string password, string loadout, int version = Version)
+    {
+        var w = new NetDataWriter();
+        w.Put(Magic); w.Put(version); w.Put(password); w.Put(name); w.Put(loadout);
+        return w;
+    }
+
+    public static void Put(this NetDataWriter w, Vector3 v) { w.Put(v.X); w.Put(v.Y); w.Put(v.Z); }
+
+    /// <summary>Reads a position or direction, refusing anything that is not a real number.</summary>
+    public static Vector3 GetVector(this NetDataReader r)
+    {
+        var v = new Vector3(r.GetFloat(), r.GetFloat(), r.GetFloat());
+        return float.IsFinite(v.X + v.Y + v.Z) ? v : throw new InvalidDataException("bad vector");
+    }
+
+    public static float GetNumber(this NetDataReader r)
+    {
+        var v = r.GetFloat();
+        return float.IsFinite(v) ? v : throw new InvalidDataException("bad number");
+    }
+
+    static short Pack(float v, float scale) => (short)Math.Clamp(MathF.Round(v * scale), short.MinValue, short.MaxValue);
+
+    const float AngleScale = 10000;
+
+    public static void Put(this NetDataWriter w, in Pose p)
+    {
+        w.Put(p.Position);
+        w.Put(Pack(p.Velocity.X, 500)); w.Put(Pack(p.Velocity.Y, 500)); w.Put(Pack(p.Velocity.Z, 500));
+        w.Put(Pack(MathF.IEEERemainder(p.Yaw, MathF.Tau), AngleScale)); w.Put(Pack(p.Pitch, AngleScale));
+        w.Put(Pack(p.Height, AngleScale)); w.Put(Pack(p.Lean, AngleScale));
+        w.Put((byte)((p.Aiming ? 1 : 0) | (p.Sprinting ? 2 : 0) | (p.Grounded ? 4 : 0) | (p.Reloading ? 8 : 0)));
+    }
+
+    public static Pose GetPose(this NetDataReader r)
+    {
+        var p = new Pose
+        {
+            Position = r.GetVector(),
+            Velocity = new Vector3(r.GetShort(), r.GetShort(), r.GetShort()) / 500,
+            Yaw = r.GetShort() / AngleScale, Pitch = r.GetShort() / AngleScale,
+            Height = r.GetShort() / AngleScale, Lean = r.GetShort() / AngleScale,
+        };
+        var flags = r.GetByte();
+        (p.Aiming, p.Sprinting, p.Grounded, p.Reloading) = ((flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, (flags & 8) != 0);
+        return p;
+    }
+}
+
+/// <summary>
+/// Smooths another player's movement. Updates arrive unevenly, so they are played back slightly late,
+/// on the sender's own clock, and blended.
+/// </summary>
+public sealed class Track
+{
+    /// <summary>How far behind to play. Covers a lost update and normal jitter.</summary>
+    public const double Delay = 0.1;
+    const float MaxGuess = 0.12f;
+    readonly List<(double Time, Pose Pose)> _updates = [];
+    double _offset;
+    bool _started;
+
+    public bool Ready => _updates.Count > 0;
+    public Pose Latest => _updates[^1].Pose;
+
+    public void Clear() { _updates.Clear(); _started = false; }
+
+    public void Add(double sent, in Pose pose, double now)
+    {
+        var offset = now - sent;
+        if (!_started || Math.Abs(offset - _offset) > 0.5) (_offset, _started) = (offset, true);
+        else _offset += (offset - _offset) * 0.05;
+        if (_updates.Count > 0 && sent <= _updates[^1].Time) return;
+        _updates.Add((sent, pose));
+        if (_updates.Count > 40) _updates.RemoveAt(0);
+    }
+
+    /// <summary>The moment on the sender's clock that is on screen now.</summary>
+    public double Showing(double now) => now - _offset - Delay;
+
+    public Pose At(double now)
+    {
+        var time = Showing(now);
+        if (time <= _updates[0].Time) return _updates[0].Pose;
+        for (int i = _updates.Count - 1; i >= 0; i--)
+        {
+            if (_updates[i].Time > time) continue;
+            var a = _updates[i];
+            if (i + 1 < _updates.Count)
+            {
+                var b = _updates[i + 1];
+                return Pose.Lerp(a.Pose, b.Pose, (float)((time - a.Time) / (b.Time - a.Time)));
+            }
+            // Nothing newer has arrived: carry on briefly, then wait.
+            var guess = a.Pose;
+            guess.Position += guess.Velocity with { Y = 0 } * MathF.Min(MaxGuess, (float)(time - a.Time));
+            return guess;
+        }
+        return _updates[0].Pose;
+    }
+}

@@ -1,0 +1,14 @@
+// Damage taken = ammo damage x (speed / reference speed) x the zone's multiplier.
+{
+  "id": "body.human",
+  "health": 100,
+  "rating_per_cm": 0.6,
+  "blunt_fraction": 0.12,
+  "zones": {
+    "head": 4.0,
+    "chest": 1.4,
+    "stomach": 1.15,
+    "arms": 0.7,
+    "legs": 0.75
+  }
+}

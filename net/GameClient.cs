@@ -1,0 +1,209 @@
+using System.Numerics;
+
+using LiteNetLib;
+using LiteNetLib.Utils;
+using Resurgency.Sim;
+using static Resurgency.Net.Protocol;
+
+namespace Resurgency.Net;
+
+/// <summary>What this client knows about a player, itself included.</summary>
+public sealed class Peer
+{
+    public required byte Id { get; init; }
+    public string Name { get; set; } = "";
+    public string Loadout { get; set; } = "";
+    public byte Life { get; set; }
+    public bool Alive { get; set; }
+    public float Health { get; set; }
+    public int Kills { get; set; }
+    public int Deaths { get; set; }
+    public Track Track { get; } = new();
+}
+
+public readonly record struct RemoteShot(byte From, Vector3 At, Vector3 Direction);
+
+public readonly record struct DamageNews(Peer Victim, Peer? From, Zone Zone, float Amount, bool Stopped, bool Died);
+
+/// <summary>One player's connection to a server. Has no engine code; the game and the tests use the same one.</summary>
+public sealed class GameClient : IDisposable
+{
+    readonly EventBasedNetListener _listener = new();
+    readonly NetManager _net;
+    readonly NetDataWriter _out = new();
+    readonly Dictionary<byte, Peer> _players = [];
+    readonly List<(double At, RemoteShot Shot)> _waiting = [];
+    NetPeer? _server;
+    byte _id;
+    double _now, _nextPose;
+
+    public Rules? Rules { get; private set; }
+    public Peer? Me => _players.GetValueOrDefault(_id);
+    public IReadOnlyDictionary<byte, Peer> Players => _players;
+    public bool Joined => Rules is not null && Me is not null;
+    public int PingMs { get; private set; }
+
+    public event Action<string>? Disconnected;
+    /// <summary>New settings arrived. The text is a problem with the server's files, or empty.</summary>
+    public event Action<string>? SettingsChanged;
+    public event Action<Peer, Pose>? Spawned;
+    public event Action<Peer>? PlayerLeft;
+    public event Action<RemoteShot>? ShotSeen;
+    public event Action<DamageNews>? Damaged;
+
+    public GameClient()
+    {
+        _net = new NetManager(_listener) { AutoRecycle = true, DisconnectTimeout = 8000 };
+        _listener.NetworkReceiveEvent += (_, r, _, _) => Handle(r);
+        _listener.NetworkLatencyUpdateEvent += (_, ms) => PingMs = ms * 2;
+        _listener.PeerDisconnectedEvent += (_, info) =>
+        {
+            _server = null;
+            var why = info.AdditionalData is { AvailableBytes: > 0 } r ? r.GetString(300) : "";
+            Disconnected?.Invoke(why.Length > 0 ? why : info.Reason switch
+            {
+                DisconnectReason.ConnectionFailed => "No answer from the server. Check the address, and that UDP port is open.",
+                DisconnectReason.Timeout => "The connection was lost.",
+                DisconnectReason.UnknownHost => "That address was not found.",
+                DisconnectReason.RemoteConnectionClose => "The server closed the connection.",
+                _ => $"Disconnected ({info.Reason}).",
+            });
+        };
+    }
+
+    public void Connect(string address, int port, string name, string password, string loadout, int version = Protocol.Version)
+    {
+        _net.Start();
+        _server = _net.Connect(address, port, Hello(name, password, loadout, version));
+    }
+
+    public void Dispose() => _net.Stop(true);
+
+    public void Poll(double now)
+    {
+        _now = now;
+        _net.PollEvents();
+        // Shots wait until the shooter, who is shown slightly late, reaches the moment of firing.
+        for (int i = 0; i < _waiting.Count; i++)
+        {
+            var (at, shot) = _waiting[i];
+            if (_players.TryGetValue(shot.From, out var from) && from.Track.Ready && from.Track.Showing(now) < at && at - from.Track.Showing(now) < 0.5) continue;
+            _waiting.RemoveAt(i--);
+            ShotSeen?.Invoke(shot);
+        }
+    }
+
+    // ---- Sending ----
+
+    static uint Clock(double now) => (uint)(now * 1000);
+
+    /// <summary>Call every tick; it sends at the network rate.</summary>
+    public void SendPose(in Pose pose, double now)
+    {
+        if (Me is not { Alive: true } me || now < _nextPose) return;
+        _nextPose = Math.Max(_nextPose + SendInterval, now);
+        Begin(ToServer.Pose);
+        _out.Put(me.Life); _out.Put(Clock(now)); _out.Put(pose);
+        _server?.Send(_out, DeliveryMethod.Unreliable);
+    }
+
+    public void SendShot(Vector3 at, Vector3 direction, double now)
+    {
+        Begin(ToServer.Shot);
+        _out.Put(Clock(now)); _out.Put(at); _out.Put(direction);
+        Send();
+    }
+
+    /// <param name="life">The victim's life when hit, so a late report cannot hurt them after they respawn.</param>
+    public void SendHit(byte victim, byte life, Zone zone, float speed)
+    {
+        Begin(ToServer.Hit);
+        _out.Put(victim); _out.Put(life); _out.Put((byte)zone); _out.Put(speed);
+        Send();
+    }
+
+    /// <summary>Respawn now with this loadout.</summary>
+    public void Deploy(string loadout)
+    {
+        Begin(ToServer.Deploy);
+        _out.Put(loadout);
+        Send();
+    }
+
+    void Begin(ToServer kind) { _out.Reset(); _out.Put((byte)kind); }
+    void Send() => _server?.Send(_out, DeliveryMethod.ReliableOrdered);
+
+    // ---- Receiving ----
+
+    void Handle(NetDataReader r)
+    {
+        switch ((ToClient)r.GetByte())
+        {
+            case ToClient.Welcome:
+                _id = r.GetByte();
+                break;
+            case ToClient.Settings:
+            {
+                var problem = r.GetString();
+                var pack = new byte[r.GetInt()];
+                r.GetBytes(pack, pack.Length);
+                Rules = Rules.Build(ConfigStore.Unpack(pack));
+                SettingsChanged?.Invoke(problem);
+                break;
+            }
+            case ToClient.Joined:
+            {
+                var id = r.GetByte();
+                _players[id] = new Peer { Id = id, Name = r.GetString(), Loadout = r.GetString(), Kills = r.GetUShort(), Deaths = r.GetUShort() };
+                break;
+            }
+            case ToClient.Left:
+                if (_players.Remove(r.GetByte(), out var gone)) PlayerLeft?.Invoke(gone);
+                break;
+            case ToClient.Spawned:
+            {
+                if (!_players.TryGetValue(r.GetByte(), out var p)) return;
+                p.Life = r.GetByte();
+                p.Loadout = r.GetString();
+                p.Health = r.GetFloat();
+                p.Alive = true;
+                p.Track.Clear();
+                Spawned?.Invoke(p, r.GetPose());
+                break;
+            }
+            case ToClient.Poses:
+                for (int n = r.GetByte(); n > 0; n--)
+                {
+                    byte id = r.GetByte(), life = r.GetByte();
+                    var time = r.GetUInt();
+                    var pose = r.GetPose();
+                    if (id != _id && _players.TryGetValue(id, out var p) && p.Life == life) p.Track.Add(time / 1000.0, pose, _now);
+                }
+                break;
+            case ToClient.Shot:
+            {
+                var from = r.GetByte();
+                var time = r.GetUInt() / 1000.0;
+                _waiting.Add((time, new(from, r.GetVector(), r.GetVector())));
+                break;
+            }
+            case ToClient.Damage:
+            {
+                byte victimId = r.GetByte(), fromId = r.GetByte();
+                var zone = (Zone)r.GetByte();
+                float amount = r.GetFloat();
+                bool stopped = r.GetBool();
+                float health = r.GetFloat();
+                bool died = r.GetBool();
+                int kills = r.GetUShort(), deaths = r.GetUShort();
+                if (!_players.TryGetValue(victimId, out var victim)) return;
+                var from = _players.GetValueOrDefault(fromId);
+                (victim.Health, victim.Deaths) = (health, deaths);
+                if (from is not null) from.Kills = kills;
+                if (died) victim.Alive = false;
+                Damaged?.Invoke(new(victim, from, zone, amount, stopped, died));
+                break;
+            }
+        }
+    }
+}

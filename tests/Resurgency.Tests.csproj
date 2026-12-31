@@ -10,5 +10,6 @@
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
     <ProjectReference Include="../sim/Resurgency.Sim.csproj" />
+    <ProjectReference Include="../net/Resurgency.Net.csproj" />
   </ItemGroup>
 </Project>

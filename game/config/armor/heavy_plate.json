@@ -1,0 +1,7 @@
+{
+  "id": "armor.heavy_plate",
+  "name": "Heavy plates",
+  "rating": 50,
+  "zones": ["chest", "stomach"],
+  "weight_kg": 12.0
+}

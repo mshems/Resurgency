@@ -1,0 +1,11 @@
+// Slow and protected. Shoots through cover and plates.
+{
+  "id": "loadout.breacher",
+  "name": "Breacher",
+  "movement": "movement.infantry",
+  "weapon": "weapon.harrow_rifle",
+  "ammo": "ammo.light_rifle_ap",
+  "attachments": ["attachment.foregrip"],
+  "armor": "armor.heavy_plate",
+  "gear_weight_kg": 8
+}

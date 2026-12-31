@@ -1,7 +1,9 @@
+using System.IO.Compression;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace Resurgency.Sim;
 
@@ -22,10 +24,16 @@ public sealed class ConfigStore
     /// <summary>A merged file, plus which places set each value, oldest first.</summary>
     sealed record Merged(JsonObject Root, Dictionary<string, List<string>> Origins);
 
-    static readonly JsonSerializerOptions Options = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
+    static readonly JsonSerializerOptions Options = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower, allowIntegerValues: false) },
+    };
     static readonly HashSet<string> Reserved = ["id", "extends"];
 
     readonly Dictionary<string, Source> _sources = [];
+    readonly SortedDictionary<string, string> _texts = new(StringComparer.Ordinal);
 
     public static ConfigStore Load(string folder)
     {
@@ -34,6 +42,17 @@ public sealed class ConfigStore
         foreach (var path in Directory.EnumerateFiles(folder, "*.json", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
             store.Add(Path.GetRelativePath(folder, path).Replace('\\', '/'), File.ReadAllText(path));
         return store;
+    }
+
+    /// <summary>Changes whenever any file in the folder is edited, added or removed.</summary>
+    public static long Stamp(string folder)
+    {
+        try
+        {
+            return Directory.EnumerateFiles(folder, "*.json", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
+                .Aggregate(17L, (sum, f) => unchecked((sum * 31 + File.GetLastWriteTimeUtc(f).Ticks) * 31 + f.GetHashCode()));
+        }
+        catch (IOException) { return 0; }
     }
 
     public void Add(string file, string text)
@@ -56,7 +75,37 @@ public sealed class ConfigStore
         if (_sources.TryGetValue(id, out var other))
             throw new ConfigException($"{source.At("id")}: \"{id}\" is already defined in {other.File}");
         _sources[id] = source;
+        _texts[file] = text;
     }
+
+    public IEnumerable<string> Ids(string kind) => _sources.Keys.Where(id => id.StartsWith(kind + ".")).Order(StringComparer.Ordinal);
+
+    /// <summary>All files as one compressed block, so a server can hand its settings to clients.</summary>
+    public byte[] Pack()
+    {
+        using var memory = new MemoryStream();
+        using (var zip = new BrotliStream(memory, CompressionLevel.Optimal)) JsonSerializer.Serialize(zip, _texts);
+        return memory.ToArray();
+    }
+
+    public static ConfigStore Unpack(byte[] data)
+    {
+        const int limit = 8 * 1024 * 1024;
+        using var zip = new BrotliStream(new MemoryStream(data), CompressionMode.Decompress);
+        var text = new MemoryStream();
+        var buffer = new byte[65536];
+        for (int n; (n = zip.Read(buffer)) > 0;)
+        {
+            text.Write(buffer, 0, n);
+            if (text.Length > limit) throw new ConfigException("The server's settings are too large");
+        }
+        var store = new ConfigStore();
+        foreach (var (file, body) in JsonSerializer.Deserialize<Dictionary<string, string>>(text.ToArray())!) store.Add(file, body);
+        return store;
+    }
+
+    /// <summary>Builds any single stats object by id.</summary>
+    public T Build<T>(string id) => Finish<T>(Merge(id, null, []));
 
     public Kit BuildKit(string loadoutId) => BuildKit(loadoutId, out _);
 
@@ -94,8 +143,9 @@ public sealed class ConfigStore
         if (ammo.Caliber != stats.Caliber)
             throw new ConfigException($"{loadoutFile.At("ammo")}: {loadout.Ammo} is {ammo.Caliber}, but the weapon takes {stats.Caliber}");
         var movement = Finish<MovementStats>(Merge(loadout.Movement, loadoutFile.At("movement"), []));
+        var armor = Finish<ArmorStats>(Merge(loadout.Armor, loadoutFile.At("armor"), []));
         origins = weapon.Origins;
-        return new Kit(movement, stats, ammo, names, loadout.GearWeightKg + stats.WeightKg);
+        return new Kit(loadoutId, loadout.Name, loadout.Weapon, movement, stats, ammo, armor, names, loadout.GearWeightKg + stats.WeightKg + armor.WeightKg);
     }
 
     Source Get(string id, string? askedFrom) => _sources.TryGetValue(id, out var s) ? s
@@ -165,8 +215,9 @@ public sealed class ConfigStore
         catch (JsonException e)
         {
             var path = (e.Path ?? "").TrimStart('$', '.');
-            var where = merged.Origins.TryGetValue(path, out var o) ? o[^1] : merged.Origins.Values.FirstOrDefault()?[^1] ?? "config";
-            throw new ConfigException($"{where}: \"{path}\" has the wrong type");
+            var top = path.Split('[')[0];
+            var where = merged.Origins.TryGetValue(path, out var o) || merged.Origins.TryGetValue(top, out o) ? o[^1] : merged.Origins.Values.FirstOrDefault()?[^1] ?? "config";
+            throw new ConfigException($"{where}: \"{path}\" is an unknown field or has the wrong kind of value");
         }
     }
 

@@ -1,9 +1,12 @@
+// All-round rifle load. Every light rifle round builds on this one.
 {
   "id": "ammo.light_rifle_ball",
-  "name": "Light rifle, ball",
+  "name": "Ball",
   "caliber": "cal.light_rifle",
   "reference_speed": 880,
   "reference_barrel_mm": 508,
   "speed_per_barrel_mm": 0.6,
-  "drag_per_m": 0.0012
+  "drag_per_m": 0.0012,
+  "penetration": 40,
+  "damage": 50
 }

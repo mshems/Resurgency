@@ -174,25 +174,4 @@ public class GunTests
         for (int i = 0; i < 30; i++) Gun.Step(ref g, default, p, _kit, wall, Dt);
         Assert.False(Gun.Step(ref g, new() { Fire = true }, p, _kit, wall, Dt).Fired);
     }
-
-    [Fact]
-    public void AFastRoundCannotSkipAThinWall()
-    {
-        var world = new BoxWorld().Add(new(-5, -5, -20.02f), new(5, 5, -20));
-        var shot = Projectile.Fire(default, new(0, 0, -1), _kit);
-        RayHit hit = default;
-        while (!shot.Done) hit = shot.Step(world, 9.81f, Dt);
-        Assert.True(hit.Hit);
-        Assert.InRange(hit.Point.Z, -20.01f, -19.99f);
-    }
-
-    [Fact]
-    public void DragMatchesTheExactAnswer()
-    {
-        var shot = Projectile.Fire(default, new(0, 0, -1), _kit);
-        for (int i = 0; i < 30; i++) shot.Step(new BoxWorld(), 0, Dt);
-        // For drag k v^2, speed after distance x is v0 e^(-k x).
-        var want = 796 * MathF.Exp(-_kit.Ammo.DragPerM * shot.Travelled);
-        Assert.InRange(shot.Velocity.Length(), want * 0.99f, want * 1.01f);
-    }
 }

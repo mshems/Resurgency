@@ -1,0 +1,11 @@
+// Fast and light. Deadly to bare targets, weak against vests.
+{
+  "id": "loadout.scout",
+  "name": "Scout",
+  "movement": "movement.infantry",
+  "weapon": "weapon.harrow_carbine",
+  "ammo": "ammo.light_rifle_hp",
+  "attachments": ["attachment.foregrip"],
+  "armor": "armor.none",
+  "gear_weight_kg": 5
+}

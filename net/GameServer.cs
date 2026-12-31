@@ -1,0 +1,360 @@
+using System.Numerics;
+using LiteNetLib;
+using LiteNetLib.Utils;
+using Resurgency.Sim;
+using static Resurgency.Net.Protocol;
+
+namespace Resurgency.Net;
+
+public sealed record ServerOptions
+{
+    public int Port { get; init; } = DefaultPort;
+    public string Password { get; init; } = "";
+    public int MaxPlayers { get; init; } = 16;
+    public required string ConfigFolder { get; init; }
+    public bool Dummies { get; init; } = true;
+    public Action<string> Log { get; init; } = _ => { };
+}
+
+/// <summary>
+/// The match. Clients are trusted to move themselves and report hits. The server owns the settings,
+/// health, spawning and score, and passes everything else along.
+/// It uses no engine code and takes its time from the caller, so it runs the same on a Linux box, inside the game or in a test.
+/// </summary>
+public sealed class GameServer : IDisposable
+{
+    public sealed class Player
+    {
+        public required byte Id { get; init; }
+        public required string Name { get; init; }
+        public NetPeer? Peer { get; init; }
+        public DummyStats? Dummy { get; init; }
+        public required string Loadout { get; set; }
+        public float Health { get; set; }
+        public byte Life { get; set; }
+        public bool Alive { get; set; }
+        public double RespawnAt { get; set; }
+        public int Kills { get; set; }
+        public int Deaths { get; set; }
+        public Pose Pose { get; set; }
+        public uint PoseTime { get; set; }
+        public bool PoseFresh { get; set; }
+    }
+
+    const int FirstDummy = 200;
+    readonly ServerOptions _options;
+    readonly EventBasedNetListener _listener = new();
+    readonly NetManager _net;
+    readonly Dictionary<byte, Player> _players = [];
+    readonly NetDataWriter _out = new();
+    readonly Random _random = new();
+    double _now, _nextSend, _nextCheck;
+    long _stamp;
+
+    public Rules Rules { get; private set; }
+    public string Problem { get; private set; } = "";
+    public IReadOnlyCollection<Player> Players => _players.Values;
+    public int Port => _net.LocalPort;
+
+    public GameServer(ServerOptions options)
+    {
+        _options = options;
+        _stamp = ConfigStore.Stamp(options.ConfigFolder);
+        Rules = Rules.Build(ConfigStore.Load(options.ConfigFolder));
+        _net = new NetManager(_listener) { AutoRecycle = true, DisconnectTimeout = 8000 };
+        _listener.ConnectionRequestEvent += OnRequest;
+        _listener.PeerDisconnectedEvent += (peer, info) => Leave(peer, info.Reason.ToString());
+        _listener.NetworkReceiveEvent += OnMessage;
+        if (!_net.Start(options.Port)) throw new IOException($"UDP port {options.Port} is already in use");
+        AddDummies();
+    }
+
+    public void Dispose() => _net.Stop(true);
+
+    public void Tick(double now)
+    {
+        _now = now;
+        _net.PollEvents();
+        CheckSettings();
+        foreach (var p in _players.Values.ToList())
+        {
+            if (!p.Alive && now >= p.RespawnAt) Spawn(p);
+            if (p.Dummy is not null && p.Alive) MoveDummy(p);
+        }
+        if (now < _nextSend) return;
+        _nextSend = Math.Max(_nextSend + SendInterval, now);
+        SendPoses();
+    }
+
+    // ---- Joining and leaving ----
+
+    void OnRequest(ConnectionRequest request)
+    {
+        try
+        {
+            var r = request.Data;
+            if (r.GetString(8) != Magic) { request.RejectForce(); return; }
+            var version = r.GetInt();
+            if (version != Protocol.Version) { Refuse($"This server runs version {Protocol.Version} and you have {version}. Use the same build."); return; }
+            if (r.GetString(100) != _options.Password) { Refuse("Wrong password."); return; }
+            var name = Clean(r.GetString(100));
+            var loadout = r.GetString(100);
+            var id = Enumerable.Range(1, FirstDummy - 1).First(i => !_players.ContainsKey((byte)i));
+            if (_players.Values.Count(p => p.Peer is not null) >= _options.MaxPlayers) { Refuse("The server is full."); return; }
+            var peer = request.Accept();
+            if (peer is null) return;
+            Join(new Player { Id = (byte)id, Name = name, Peer = peer, Loadout = Rules.KitOrFirst(loadout).Id });
+        }
+        catch (Exception e) when (e is not ConfigException) { request.RejectForce(); }
+
+        void Refuse(string why)
+        {
+            var w = new NetDataWriter();
+            w.Put(why);
+            request.Reject(w);
+        }
+    }
+
+    static string Clean(string name)
+    {
+        name = new string(name.Where(c => !char.IsControl(c)).ToArray()).Trim();
+        return name.Length == 0 ? "Player" : name[..Math.Min(name.Length, MaxName)];
+    }
+
+    void Join(Player player)
+    {
+        _players[player.Id] = player;
+        player.Peer!.Tag = player;
+        Begin(ToClient.Welcome);
+        _out.Put(player.Id);
+        Send(player.Peer);
+        SendSettings(player.Peer);
+        foreach (var other in _players.Values)
+        {
+            Describe(other);
+            if (other == player) SendAll(); else Send(player.Peer);
+        }
+        foreach (var other in _players.Values.Where(p => p.Alive))
+        {
+            WriteSpawn(other, other.Pose);
+            Send(player.Peer);
+        }
+        _options.Log($"{player.Name} joined ({_players.Values.Count(p => p.Peer is not null)} online)");
+        Spawn(player);
+    }
+
+    void Leave(NetPeer peer, string why)
+    {
+        if (peer.Tag is not Player player || !_players.Remove(player.Id)) return;
+        Begin(ToClient.Left);
+        _out.Put(player.Id);
+        SendAll();
+        _options.Log($"{player.Name} left ({why})");
+    }
+
+    // ---- Messages ----
+
+    void OnMessage(NetPeer peer, NetPacketReader r, byte channel, DeliveryMethod method)
+    {
+        if (peer.Tag is not Player from) return;
+        try { Handle(from, r); }
+        catch (Exception e) when (e is not ConfigException)
+        {
+            _options.Log($"Dropping {from.Name}: unreadable message ({e.Message})");
+            peer.Disconnect();
+        }
+    }
+
+    void Handle(Player from, NetDataReader r)
+    {
+        switch ((ToServer)r.GetByte())
+        {
+            case ToServer.Pose:
+            {
+                var life = r.GetByte();
+                var time = r.GetUInt();
+                var pose = r.GetPose();
+                if (!from.Alive || life != from.Life) return;
+                (from.Pose, from.PoseTime, from.PoseFresh) = (pose, time, true);
+                break;
+            }
+            case ToServer.Shot:
+            {
+                var time = r.GetUInt();
+                Vector3 at = r.GetVector(), direction = r.GetVector();
+                Begin(ToClient.Shot);
+                _out.Put(from.Id); _out.Put(time); _out.Put(at); _out.Put(direction);
+                SendAll(except: from);
+                break;
+            }
+            case ToServer.Hit:
+            {
+                byte id = r.GetByte(), life = r.GetByte();
+                var zone = (Zone)r.GetByte();
+                var speed = r.GetNumber();
+                if (!Enum.IsDefined(zone) || speed < 0 || speed > 3000) return;
+                if (_players.TryGetValue(id, out var victim) && victim.Alive && victim.Life == life) Hurt(victim, from, zone, speed);
+                break;
+            }
+            case ToServer.Deploy:
+                from.Loadout = Rules.KitOrFirst(r.GetString(100)).Id;
+                Spawn(from);
+                break;
+        }
+    }
+
+    /// <summary>The client says what was hit and how fast. The damage comes from the server's own files.</summary>
+    void Hurt(Player victim, Player from, Zone zone, float speed)
+    {
+        var wound = Ballistics.Hit(Rules.KitOrFirst(from.Loadout).Ammo, Rules.KitOrFirst(victim.Loadout).Armor, Rules.Body, zone, speed);
+        victim.Health = MathF.Max(0, victim.Health - wound.Damage);
+        bool died = victim.Health < 0.5f;
+        if (died)
+        {
+            victim.Alive = false;
+            victim.Deaths++;
+            if (victim != from) from.Kills++;
+            victim.RespawnAt = _now + Rules.Match.RespawnS;
+        }
+        Begin(ToClient.Damage);
+        _out.Put(victim.Id); _out.Put(from.Id); _out.Put((byte)zone); _out.Put(wound.Damage); _out.Put(wound.Stopped);
+        _out.Put(victim.Health); _out.Put(died); _out.Put((ushort)from.Kills); _out.Put((ushort)victim.Deaths);
+        SendAll();
+    }
+
+    // ---- Spawning ----
+
+    void Spawn(Player p)
+    {
+        var at = p.Dummy?.At ?? PickSpawn(p);
+        p.Health = Rules.Body.Health;
+        p.Life++;
+        p.Alive = true;
+        p.PoseFresh = false;
+        p.Pose = new Pose { Position = new(at[0], at[1], at[2]), Yaw = at[3] * MathF.PI / 180, Height = Rules.KitOrFirst(p.Loadout).Movement.StandHeight, Grounded = true };
+        WriteSpawn(p, p.Pose);
+        SendAll();
+    }
+
+    /// <summary>The spawn point furthest from anyone alive, with some variety among the good ones.</summary>
+    float[] PickSpawn(Player p)
+    {
+        var others = _players.Values.Where(o => o != p && o.Alive && o.Dummy is null).ToList();
+        var points = Rules.Match.SpawnPoints;
+        if (others.Count == 0) return points[0];
+        float Room(float[] at) => others.Min(o => Vector3.Distance(o.Pose.Position, new(at[0], at[1], at[2])));
+        var good = points.OrderByDescending(Room).Take(Math.Max(1, points.Length / 3)).ToArray();
+        return good[_random.Next(good.Length)];
+    }
+
+    void AddDummies()
+    {
+        foreach (var id in _players.Values.Where(p => p.Dummy is not null).Select(p => p.Id).ToList())
+        {
+            _players.Remove(id);
+            Begin(ToClient.Left);
+            _out.Put(id);
+            SendAll();
+        }
+        if (!_options.Dummies) return;
+        foreach (var (dummy, i) in Rules.Match.Dummies.Take(40).Select((d, i) => (d, i)))
+        {
+            var p = new Player { Id = (byte)(FirstDummy + i), Name = dummy.Name, Dummy = dummy, Loadout = dummy.Loadout };
+            _players[p.Id] = p;
+            Describe(p);
+            SendAll();
+            Spawn(p);
+        }
+    }
+
+    void MoveDummy(Player p)
+    {
+        var d = p.Dummy!;
+        var yaw = d.At[3] * MathF.PI / 180;
+        var pose = p.Pose;
+        // Back and forth at a walking pace.
+        var pace = d.WalkM > 0 ? 1.8f / d.WalkM : 0;
+        var side = Movement.Right(yaw);
+        pose.Position = new Vector3(d.At[0], d.At[1], d.At[2]) + side * (d.WalkM * MathF.Sin((float)(_now * pace % Math.Tau)));
+        pose.Velocity = side * (d.WalkM * pace * MathF.Cos((float)(_now * pace % Math.Tau)));
+        (p.Pose, p.PoseTime, p.PoseFresh) = (pose, (uint)(_now * 1000), true);
+    }
+
+    // ---- Settings ----
+
+    /// <summary>Picks up edited files while running. A broken file is reported and the old settings stay.</summary>
+    void CheckSettings()
+    {
+        if (_now < _nextCheck) return;
+        _nextCheck = _now + 0.5;
+        var stamp = ConfigStore.Stamp(_options.ConfigFolder);
+        if (stamp == _stamp) return;
+        _stamp = stamp;
+        try
+        {
+            var next = Rules.Build(ConfigStore.Load(_options.ConfigFolder));
+            var dummiesChanged = System.Text.Json.JsonSerializer.Serialize(next.Match.Dummies) != System.Text.Json.JsonSerializer.Serialize(Rules.Match.Dummies);
+            Rules = next;
+            Problem = "";
+            _options.Log("Settings reloaded");
+            SendSettings(null);
+            if (dummiesChanged) AddDummies();
+        }
+        catch (Exception e) when (e is ConfigException or IOException)
+        {
+            Problem = e.Message;
+            _options.Log("Settings problem, keeping the old ones: " + e.Message);
+            SendSettings(null);
+        }
+    }
+
+    void SendSettings(NetPeer? to)
+    {
+        Begin(ToClient.Settings);
+        _out.Put(Problem);
+        var pack = Rules.Store.Pack();
+        _out.Put(pack.Length);
+        _out.Put(pack);
+        if (to is null) SendAll(); else Send(to);
+    }
+
+    // ---- Writing ----
+
+    void Begin(ToClient kind) { _out.Reset(); _out.Put((byte)kind); }
+
+    void Describe(Player p)
+    {
+        Begin(ToClient.Joined);
+        _out.Put(p.Id); _out.Put(p.Name); _out.Put(p.Loadout); _out.Put((ushort)p.Kills); _out.Put((ushort)p.Deaths);
+    }
+
+    void WriteSpawn(Player p, in Pose at)
+    {
+        Begin(ToClient.Spawned);
+        _out.Put(p.Id); _out.Put(p.Life); _out.Put(p.Loadout); _out.Put(p.Health); _out.Put(at);
+    }
+
+    void SendPoses()
+    {
+        var fresh = _players.Values.Where(p => p.Alive && p.PoseFresh).ToList();
+        foreach (var group in fresh.Chunk(20))
+        {
+            Begin(ToClient.Poses);
+            _out.Put((byte)group.Length);
+            foreach (var p in group)
+            {
+                _out.Put(p.Id); _out.Put(p.Life); _out.Put(p.PoseTime); _out.Put(p.Pose);
+                p.PoseFresh = false;
+            }
+            _net.SendToAll(_out, DeliveryMethod.Unreliable);
+        }
+    }
+
+    void Send(NetPeer to) => to.Send(_out, DeliveryMethod.ReliableOrdered);
+
+    void SendAll(Player? except = null)
+    {
+        foreach (var p in _players.Values)
+            if (p.Peer is not null && p != except) Send(p.Peer);
+    }
+}

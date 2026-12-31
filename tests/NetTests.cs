@@ -1,0 +1,238 @@
+using System.Diagnostics;
+using System.Numerics;
+using Resurgency.Net;
+using Resurgency.Sim;
+using Xunit;
+
+/// <summary>A real server and real clients talking over UDP on this machine.</summary>
+public sealed class Session : IDisposable
+{
+    readonly Stopwatch _clock = Stopwatch.StartNew();
+    readonly List<IDisposable> _open = [];
+    public readonly List<GameClient> Clients = [];
+    public GameServer Server { get; }
+    public BadLine? Line { get; }
+    public double Now => _clock.Elapsed.TotalSeconds;
+
+    public Session(int oneWayMs = 0, int jitterMs = 0, double loss = 0, string password = "", string? config = null, int max = 16)
+    {
+        Server = new GameServer(new() { Port = 0, Password = password, ConfigFolder = config ?? Shipped.Folder, Dummies = false, MaxPlayers = max });
+        _open.Add(Server);
+        if (oneWayMs > 0 || loss > 0) _open.Add(Line = new BadLine(Server.Port, oneWayMs, jitterMs, loss));
+    }
+
+    public GameClient Join(string name, string password = "", string loadout = "loadout.rifleman", int version = Protocol.Version)
+    {
+        var client = new GameClient();
+        _open.Add(client);
+        Clients.Add(client);
+        client.Connect("127.0.0.1", Line?.Port ?? Server.Port, name, password, loadout, version);
+        return client;
+    }
+
+    /// <summary>Runs everything until the condition holds, or fails.</summary>
+    public void Until(Func<bool> done, double seconds = 5, Action? each = null)
+    {
+        var end = Now + seconds;
+        while (!done())
+        {
+            Assert.True(Now < end, "Timed out");
+            Tick(each);
+        }
+    }
+
+    public void For(double seconds, Action? each = null) { for (var end = Now + seconds; Now < end;) Tick(each); }
+
+    void Tick(Action? each)
+    {
+        Server.Tick(Now);
+        foreach (var c in Clients) c.Poll(Now);
+        each?.Invoke();
+        Thread.Sleep(2);
+    }
+
+    public void Dispose() { for (int i = _open.Count - 1; i >= 0; i--) _open[i].Dispose(); }
+}
+
+public class NetTests
+{
+    static Pose At(float x, float z, float speed = 0) =>
+        new() { Position = new(x, 0, z), Velocity = new(speed, 0, 0), Height = 1.75f, Grounded = true };
+
+    [Fact]
+    public void WrongPasswordVersionAndFullServerAreExplained()
+    {
+        using var s = new Session(password: "tea", max: 1);
+        string wrong = "", old = "", full = "";
+        s.Join("a", "coffee").Disconnected += w => wrong = w;
+        s.Join("b", "tea", version: 999).Disconnected += w => old = w;
+        s.Until(() => wrong != "" && old != "");
+        Assert.Contains("password", wrong);
+        Assert.Contains("version", old);
+        var ok = s.Join("c", "tea");
+        s.Until(() => ok.Joined);
+        s.Join("d", "tea").Disconnected += w => full = w;
+        s.Until(() => full != "");
+        Assert.Contains("full", full);
+    }
+
+    [Fact]
+    public void PlayersSeeEachOtherJoinMoveAndLeave()
+    {
+        using var s = new Session();
+        var a = s.Join("Ana");
+        var b = s.Join("Ben", loadout: "loadout.breacher");
+        s.Until(() => a.Players.Count == 2 && b.Players.Count == 2 && b.Joined);
+        Assert.Equal("Ben", a.Players[b.Me!.Id].Name);
+        Assert.Equal("loadout.breacher", a.Players[b.Me.Id].Loadout);
+        s.Until(() => a.Players[b.Me.Id].Track is { Ready: true } t && Vector3.Distance(t.At(s.Now).Position, new(3, 0, -7)) < 0.01f, each: () => b.SendPose(At(3, -7), s.Now));
+        byte gone = 0;
+        a.PlayerLeft += p => gone = p.Id;
+        var id = b.Me.Id;
+        b.Dispose();
+        s.Until(() => gone == id, 3);
+        Assert.Single(a.Players);
+    }
+
+    [Fact]
+    public void ServerFilesReplaceTheClients()
+    {
+        var folder = Directory.CreateTempSubdirectory("resurgency").FullName;
+        foreach (var f in Directory.EnumerateFiles(Shipped.Folder, "*.json", SearchOption.AllDirectories))
+        {
+            var to = Path.Combine(folder, Path.GetRelativePath(Shipped.Folder, f));
+            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            File.Copy(f, to);
+        }
+        var movement = Path.Combine(folder, "movement", "infantry.json");
+        var original = File.ReadAllText(movement);
+        File.WriteAllText(movement, original.Replace("\"run_speed\": 4.6", "\"run_speed\": 5.5"));
+        using var s = new Session(config: folder);
+        var a = s.Join("Ana");
+        s.Until(() => a.Joined);
+        float Run() => a.Rules!.Kits["loadout.rifleman"].Movement.RunSpeed;
+        Assert.Equal(5.5f, Run());
+
+        // An edit reaches connected players; a mistake is reported and changes nothing.
+        string problem = "";
+        a.SettingsChanged += p => problem = p;
+        File.WriteAllText(movement, original.Replace("\"run_speed\": 4.6", "\"run_speed\": 3.5"));
+        s.Until(() => Run() == 3.5f);
+        File.WriteAllText(movement, original.Replace("\"run_speed\"", "\"run_sped\""));
+        s.Until(() => problem != "");
+        Assert.Contains("movement/infantry.json:7", problem);
+        Assert.Equal(3.5f, Run());
+        Directory.Delete(folder, true);
+    }
+
+    [Fact]
+    public void ShootingHurtsKillsScoresAndRespawns()
+    {
+        using var s = new Session();
+        var a = s.Join("Ana");
+        var b = s.Join("Ben");
+        s.Until(() => a.Players.Count == 2 && a.Joined && b.Me is { Alive: true });
+        var victim = a.Players[b.Me!.Id];
+        s.Until(() => victim.Alive);
+        byte life = victim.Life;
+        int spawns = 0;
+        b.Spawned += (p, _) => { if (p == b.Me) spawns++; };
+
+        a.SendHit(victim.Id, life, Zone.Chest, 796); // a plate stops ball from a carbine
+        s.Until(() => b.Me.Health < 100);
+        Assert.InRange(b.Me.Health, 94, 95.1f);
+        a.SendHit(victim.Id, life, Zone.Head, 796);
+        s.Until(() => !b.Me.Alive);
+        Assert.Equal(1, a.Me!.Kills);
+        Assert.Equal(1, victim.Deaths);
+
+        a.SendHit(victim.Id, life, Zone.Head, 796); // late report for the old life
+        s.Until(() => spawns == 1, 5);
+        s.For(0.2);
+        Assert.Equal(100, b.Me.Health);
+        Assert.Equal(1, a.Me.Kills);
+    }
+
+    [Fact]
+    public void ChangingLoadoutRedeploys()
+    {
+        using var s = new Session();
+        var a = s.Join("Ana");
+        s.Until(() => a.Me is { Alive: true } && a.Joined);
+        a.Deploy("loadout.quiet");
+        s.Until(() => a.Me!.Loadout == "loadout.quiet");
+        a.Deploy("loadout.nonsense");
+        s.Until(() => a.Me!.Life >= 3);
+        Assert.Contains(a.Me!.Loadout, a.Rules!.Kits.Keys);
+    }
+
+    /// <summary>The gate for milestone 2: 100 ms round trip with 2% loss.</summary>
+    [Fact]
+    public void MovementStaysSmoothOnABadLine()
+    {
+        using var s = new Session(oneWayMs: 45, jitterMs: 10, loss: 0.02);
+        var a = s.Join("Ana");
+        var b = s.Join("Ben");
+        s.Until(() => a.Players.Count == 2 && b.Joined && b.Me is { Alive: true }, 8);
+        var kit = b.Rules!.Kits["loadout.rifleman"];
+        var world = BoxWorld.Flat();
+        PlayerState online = PlayerState.Spawn(default, kit.Movement), offline = online;
+        var seen = a.Players[b.Me!.Id].Track;
+        double start = s.Now, next = start;
+        var path = new List<(double Time, float X)>();
+        var shown = new List<(double Time, float X, float Real)>();
+        int ticks = 0;
+        s.For(5, () =>
+        {
+            while (next <= s.Now)
+            {
+                // Sprint one way, then the other, with a stop between.
+                var c = new Command { Yaw = (ticks / 90) % 2 == 0 ? 0 : MathF.PI, Forward = ticks % 90 < 75 ? 1 : 0 };
+                Movement.Step(ref online, c, kit.Movement, kit.CarriedKg, world, 1 / 60f);
+                b.SendPose(Pose.Of(online, default, c.Yaw, 0), next);
+                path.Add((next, online.Position.Z));
+                ticks++;
+                next += 1 / 60.0;
+            }
+            if (seen.Ready && s.Now - start > 1)
+            {
+                var at = seen.Showing(s.Now);
+                var i = path.FindIndex(p => p.Time >= at);
+                if (i > 0) shown.Add((s.Now, seen.At(s.Now).Position.Z, path[i].X));
+            }
+        });
+        // The mover: identical to playing alone, because nothing online corrects it.
+        for (int t = 0; t < ticks; t++)
+            Movement.Step(ref offline, new Command { Yaw = (t / 90) % 2 == 0 ? 0 : MathF.PI, Forward = t % 90 < 75 ? 1 : 0 }, kit.Movement, kit.CarriedKg, world, 1 / 60f);
+        Assert.Equal(offline.Position, online.Position);
+
+        // The watcher: close to the true path, with no jumps.
+        Assert.True(shown.Count > 500);
+        Assert.True(s.Line!.Lost > 0);
+        var worst = shown.Max(p => MathF.Abs(p.X - p.Real));
+        Assert.True(worst < 0.35f, $"off the true path by {worst:0.00} m");
+        // Judge speed over windows of at least 30 ms, so a busy test machine does not count as a jump.
+        for (int i = 0, j = 0; i < shown.Count; i++)
+        {
+            while (shown[i].Time - shown[j].Time > 0.05) j++;
+            var dt = shown[i].Time - shown[j].Time;
+            if (dt > 0.03) Assert.True(Math.Abs(shown[i].X - shown[j].X) / dt < 9, $"jumped at {Math.Abs(shown[i].X - shown[j].X) / dt:0.0} m/s");
+        }
+    }
+
+    [Fact]
+    public void GarbageDoesNotStopTheServer()
+    {
+        using var s = new Session();
+        using var raw = new System.Net.Sockets.UdpClient();
+        var random = new Random(3);
+        for (int i = 0; i < 300; i++)
+        {
+            var junk = new byte[random.Next(1, 200)];
+            random.NextBytes(junk);
+            raw.Send(junk, "127.0.0.1", s.Server.Port);
+        }
+        var a = s.Join("Ana");
+        s.Until(() => a.Joined);
+    }
+}

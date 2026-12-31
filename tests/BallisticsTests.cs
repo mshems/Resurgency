@@ -1,0 +1,171 @@
+using System.Numerics;
+using Resurgency.Sim;
+using Xunit;
+
+public class BallisticsTests
+{
+    const float Dt = 1 / 60f;
+    static readonly Rules Rules = Rules.Build(ConfigStore.Load(Shipped.Folder));
+    static readonly AmmoStats Ball = Rules.Store.Build<AmmoStats>("ammo.light_rifle_ball");
+    static readonly AmmoStats Ap = Rules.Store.Build<AmmoStats>("ammo.light_rifle_ap");
+    static readonly ArmorStats Plate = Rules.Store.Build<ArmorStats>("armor.plate");
+    static readonly Kit Rifleman = Rules.Kits["loadout.rifleman"];
+
+    static (List<WallHit> Walls, List<BodyHit> Bodies, Round Round) Shoot(IWorld world, Kit kit, params Body[] bodies)
+    {
+        var walls = new List<WallHit>();
+        var hits = new List<BodyHit>();
+        var round = new Round(new(0, 1.35f, 0), new(0, 0, -1), kit);
+        while (!round.Done) round.Step(world, Rules, bodies, 0, Dt, walls.Add, hits.Add);
+        return (walls, hits, round);
+    }
+
+    static Body Standing(int id, float z, string loadout = "loadout.rifleman", float x = 0) =>
+        new(id, new Pose { Position = new(x, 0, z), Height = 1.75f, Yaw = MathF.PI }, Rules.Kits[loadout]);
+
+    /// <summary>The worked example in the plan.</summary>
+    [Fact]
+    public void MatchesThePlansExample()
+    {
+        Assert.Equal(311, Ballistics.SpeedAfter(Ball, 880, Plate.Rating), 0);
+        Assert.Equal(568, Ballistics.SpeedAfter(Ap, 880, Plate.Rating), 0);
+        Assert.Equal(32.7f, Ballistics.Penetration(Ball, 796), 1);
+        Assert.Equal(0, Ballistics.SpeedAfter(Ball, 796, Plate.Rating));
+        var flat = new BodyStats { Health = 100, BluntFraction = 0.1f, RatingPerCm = 1, Zones = Enum.GetValues<Zone>().ToDictionary(z => z, _ => 1f) };
+        Assert.Equal(17.7f, Ballistics.Hit(Ball, Plate, flat, Zone.Chest, 880).Damage, 1);
+        Assert.Equal(27.1f, Ballistics.Hit(Ap, Plate, flat, Zone.Chest, 880).Damage, 1);
+    }
+
+    [Theory]
+    [InlineData(10)]
+    [InlineData(25)]
+    [InlineData(50)]
+    [InlineData(100)]
+    public void SpeedAtRangeMatchesTheExactDragFormula(float metres)
+    {
+        var world = new BoxWorld().Add(new(-5, -5, -metres - 1), new(5, 5, -metres), "material.unknown");
+        var hit = Assert.Single(Shoot(world, Rifleman).Walls);
+        var want = 796 * MathF.Exp(-Ball.DragPerM * metres);
+        Assert.InRange(hit.Point.Z, -metres - 0.01f, -metres + 0.01f);
+        // Impact speed is read once a tick, so it may be up to one tick of drag off.
+        Assert.InRange(hit.SpeedIn, want * 0.983f, want * 1.001f);
+    }
+
+    [Fact]
+    public void DropAtRangeMatchesFreeFall()
+    {
+        var round = new Round(default, new(0, 0, -1), Rifleman);
+        for (int i = 0; i < 20; i++) round.Step(new BoxWorld(), Rules, [], 9.81f, Dt);
+        Assert.InRange(round.Position.Y, -0.5f * 9.81f * MathF.Pow(20 * Dt, 2) * 1.02f, -0.5f * 9.81f * MathF.Pow(20 * Dt, 2) * 0.85f);
+    }
+
+    [Fact]
+    public void AFastRoundCannotSkipAThinWall()
+    {
+        var world = new BoxWorld().Add(new(-5, -5, -20.004f), new(5, 5, -20), "material.unknown");
+        Assert.InRange(Assert.Single(Shoot(world, Rifleman).Walls).Point.Z, -20.01f, -19.99f);
+    }
+
+    [Theory]
+    [InlineData("material.wood", 0.10f, true)]
+    [InlineData("material.wood", 0.30f, false)]
+    [InlineData("material.plaster", 0.12f, true)]
+    [InlineData("material.concrete", 0.10f, false)]
+    [InlineData("material.steel", 0.003f, true)]
+    [InlineData("material.steel", 0.010f, false)]
+    public void WallsStopRoundsByMaterialAndThickness(string material, float thick, bool through)
+    {
+        var world = new BoxWorld().Add(new(-5, -5, -10 - thick), new(5, 5, -10), material);
+        var hit = Assert.Single(Shoot(world, Rifleman).Walls);
+        Assert.Equal(through, hit.SpeedOut > 0);
+        if (through) Assert.Equal(Ballistics.SpeedAfter(Ball, hit.SpeedIn, Rules.Rating(material, thick)), hit.SpeedOut, 0);
+    }
+
+    [Fact]
+    public void TwoThinWallsCostTheSameAsOneThickOne()
+    {
+        // Energy accounting: splitting a barrier must not change the result.
+        var once = Ballistics.SpeedAfter(Ball, 796, 20);
+        var twice = Ballistics.SpeedAfter(Ball, Ballistics.SpeedAfter(Ball, 796, 10), 10);
+        Assert.Equal(once, twice, 1);
+    }
+
+    [Fact]
+    public void ARoundLosesPowerThroughCoverThenHitsWeaker()
+    {
+        var open = Shoot(new BoxWorld(), Rifleman, Standing(1, -10, "loadout.scout")).Bodies;
+        var cover = new BoxWorld().Add(new(-5, -5, -5.1f), new(5, 5, -5), "material.wood");
+        var hidden = Shoot(cover, Rifleman, Standing(1, -10, "loadout.scout")).Bodies;
+        Assert.Equal(Zone.Chest, open[0].Zone);
+        Assert.InRange(hidden[0].Wound.Damage, open[0].Wound.Damage * 0.6f, open[0].Wound.Damage * 0.85f);
+    }
+
+    [Fact]
+    public void ArmorAndAmmoTradeOff()
+    {
+        float Chest(string shooter, string victim) => Shoot(new BoxWorld(), Rules.Kits[shooter], Standing(1, -10, victim)).Bodies[0].Wound.Damage;
+        // Hollow-point is best on bare targets, armor-piercing on plates.
+        Assert.True(Chest("loadout.scout", "loadout.scout") > Chest("loadout.rifleman", "loadout.scout"));
+        Assert.True(Chest("loadout.rifleman", "loadout.scout") > Chest("loadout.breacher", "loadout.scout"));
+        Assert.True(Chest("loadout.breacher", "loadout.rifleman") > 3 * Chest("loadout.scout", "loadout.rifleman"));
+        Assert.True(Chest("loadout.breacher", "loadout.breacher") < Chest("loadout.breacher", "loadout.rifleman"));
+    }
+
+    [Fact]
+    public void ARoundCanPassThroughOnePersonIntoAnother()
+    {
+        var hits = Shoot(new BoxWorld(), Rules.Kits["loadout.breacher"], Standing(1, -10, "loadout.scout"), Standing(2, -12, "loadout.scout")).Bodies;
+        Assert.Equal([1, 2], hits.Select(h => h.Id));
+        Assert.True(hits[1].Speed < hits[0].Speed);
+    }
+
+    [Fact]
+    public void AWallInFrontProtectsAndAWallBehindDoesNot()
+    {
+        var front = new BoxWorld().Add(new(-5, -5, -9), new(5, 5, -8), "material.concrete");
+        Assert.Empty(Shoot(front, Rifleman, Standing(1, -10)).Bodies);
+        var behind = new BoxWorld().Add(new(-5, -5, -12), new(5, 5, -11), "material.concrete");
+        Assert.Single(Shoot(behind, Rifleman, Standing(1, -10)).Bodies);
+    }
+
+    [Theory]
+    [InlineData(1.62f, 0, Zone.Head)]
+    [InlineData(1.31f, 0, Zone.Chest)]
+    [InlineData(0.98f, 0, Zone.Stomach)]
+    [InlineData(1.2f, 0.26f, Zone.Arms)]
+    [InlineData(0.4f, 0.1f, Zone.Legs)]
+    public void ZonesAreWhereTheyLook(float height, float x, Zone zone)
+    {
+        var pose = Standing(1, -5).Pose;
+        var hit = Hitbox.Ray(pose, Rifleman.Movement, new(x, height, 0), new(x, height, -10), Rules.Body);
+        Assert.Equal(zone, hit!.Value.Zone);
+    }
+
+    [Fact]
+    public void TheHeadIsWhereTheCameraIs()
+    {
+        var m = Rifleman.Movement;
+        foreach (var (height, lean) in new[] { (m.StandHeight, 0f), (m.StandHeight, 1f), (m.StandHeight, -1f), (m.CrouchHeight, 1f), (m.ProneHeight, 0f) })
+        {
+            var s = PlayerState.Spawn(new(3, 0, 2), m) with { Height = height, Lean = lean };
+            var head = Hitbox.Parts(Pose.Of(s, default, 0.7f, 0), m).First(p => p.Zone == Zone.Head);
+            Assert.True(Vector3.Distance(head.Centre, Movement.Eye(s, m, 0.7f)) < 0.13f, $"height {height}, lean {lean}");
+        }
+    }
+
+    [Fact]
+    public void ProneBodiesStayAboveTheGround()
+    {
+        var m = Rifleman.Movement;
+        for (var h = m.ProneHeight; h <= m.StandHeight; h += 0.05f)
+            foreach (var part in Hitbox.Parts(new Pose { Height = h }, m)) Assert.True(part.Centre.Y > 0.03f, $"{part.Zone} at height {h}");
+    }
+
+    [Fact]
+    public void SettingsSurviveATripOverTheNetwork()
+    {
+        var copy = Rules.Build(ConfigStore.Unpack(Rules.Store.Pack()));
+        Assert.Equal(Rules.Kits.Keys, copy.Kits.Keys);
+        Assert.Equal(Rifleman.CarriedKg, copy.Kits["loadout.rifleman"].CarriedKg);
+    }
+}

@@ -1,0 +1,22 @@
+// Rules for the test yard. Positions are x, y, z and facing in degrees (0 looks down the lanes).
+{
+  "id": "match.yard",
+  "name": "Test yard",
+  "respawn_s": 3,
+  "spawn_points": [
+    [0, 0, 4, 0],
+    [-20, 0, -2, 0],
+    [22, 0, -4, 0],
+    [-24, 0, -60, 180],
+    [2, 0, -70, 180],
+    [22, 0, -60, 180]
+  ],
+  // Practice targets, one per armor level. The last one walks.
+  "dummies": [
+    { "name": "Dummy (none)", "loadout": "loadout.scout", "at": [40, 0, -15, 180] },
+    { "name": "Dummy (soft)", "loadout": "loadout.quiet", "at": [42, 0, -15, 180] },
+    { "name": "Dummy (plate)", "loadout": "loadout.rifleman", "at": [44, 0, -15, 180] },
+    { "name": "Dummy (heavy)", "loadout": "loadout.breacher", "at": [46, 0, -15, 180] },
+    { "name": "Dummy (walking)", "loadout": "loadout.scout", "at": [43, 0, -35, 180], "walk_m": 3 }
+  ]
+}
