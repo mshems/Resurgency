@@ -17,6 +17,8 @@ public class BotTests
     [InlineData("depot")]
     [InlineData("market")]
     [InlineData("harbor")]
+    [InlineData("market_holdout")]
+    [InlineData("harbor_holdout")]
     public void EverySpawnAndPointCanBeWalkedTo(string match)
     {
         var rules = Rules.Build(ConfigStore.Load(Shipped.Folder), match);
@@ -60,6 +62,8 @@ public class BotTests
     [InlineData("depot")]
     [InlineData("market")]
     [InlineData("harbor")]
+    [InlineData("market_holdout")]
+    [InlineData("harbor_holdout")]
     public void ABotReachesEveryPoint(string match)
     {
         var rules = Rules.Build(ConfigStore.Load(Shipped.Folder), match);
@@ -276,5 +280,36 @@ public class BotTests
         Assert.Equal((0, false), (lost.Point, lost.Holding));
         while (!lost.Step(Dt, 1, at, [])) { }
         Assert.Equal((1, false, before), (lost.Point, lost.Holding, lost.Respawns));
+    }
+
+    [Fact]
+    public void AHoldoutIsWonByBeatingEveryWaveAndLostWithThePlace()
+    {
+        var stats = Rules.Build(ConfigStore.Load(Shipped.Folder), "market_holdout").Match.Assault!;
+        var at = new[] { V(stats.Points[0].At) };
+        var round = new Assault(stats);
+        void Begin()
+        {
+            round.Start(1);
+            Assert.Equal(0, round.Wanted(1));
+            while (round.Phase == Phase.Ready) round.Step(Dt, 1, at, []);
+        }
+        Begin();
+        int smallest = 0, largest = 0;
+        for (int wave = 1; wave <= stats.Waves; wave++)
+        {
+            Assert.Equal((wave, true, 0), (round.Wave, round.Holding, round.Wanted(1)));
+            while (!round.Coming) Assert.False(round.Step(Dt, 1, at, []));
+            (smallest, largest) = (wave == 1 ? round.Wanted(1) : smallest, round.Wanted(1));
+            // However long it takes, a wave is over only when nobody is left of it.
+            for (var t = 0f; t < stats.CounterS + 5; t += Dt) Assert.False(round.Step(Dt, 1, at, at));
+            Assert.True(round.Step(Dt, 1, at, []));
+        }
+        Assert.Equal(Phase.Won, round.Phase);
+        Assert.True(smallest > 0 && largest > smallest);
+
+        Begin();
+        while (!round.Step(Dt, 1, [], at)) { }
+        Assert.Equal(Phase.Lost, round.Phase);
     }
 }

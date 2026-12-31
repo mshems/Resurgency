@@ -312,6 +312,10 @@ public sealed class AssaultStats
     [Limits(0, 1)] public float CounterChance { get; init; } = 1;
     /// <summary>How many come, as a share of those who defend a point.</summary>
     [Limits(0, 3)] public float CounterShare { get; init; } = 1;
+    /// <summary>Above 0 this is a holdout: players start in the first point and keep it against this many waves. The counter settings shape each wave.</summary>
+    [Limits(0, 50)] public float Waves { get; init; }
+    /// <summary>How much larger each wave is than the one before, as a share of the bots of the match.</summary>
+    [Limits(0, 2)] public float WaveGrowth { get; init; }
     /// <summary>Respawns earned by keeping a point they came back for.</summary>
     [Limits(0, 50)] public float RespawnsPerHold { get; init; }
     /// <summary>People on the players' side. Bots fill the places that players do not take. 0 leaves them out.</summary>
