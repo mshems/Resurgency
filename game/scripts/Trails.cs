@@ -8,7 +8,9 @@ namespace Resurgency.Game;
 /// </summary>
 public partial class Trails : Node3D
 {
-    const float Life = 8, Thick = 0.01f, Clear = 1.2f;
+    /// <summary>Wider lines, to be seen from far above.</summary>
+    public static float Thick = 0.01f;
+    const float Life = 8, Clear = 1.2f;
     const int Most = 600;
     static readonly BoxMesh Unit = new() { Size = Vector3.One };
     readonly Queue<(MeshInstance3D Mesh, StandardMaterial3D Paint, float Born, float Length)> _lines = new();

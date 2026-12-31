@@ -32,6 +32,18 @@ public partial class Main : Node3D
     GodotWorld _world = null!;
     GameServer? _server;
     GameClient? _client;
+    Overhead? _overhead;
+
+    /// <summary>Switches the bird's-eye test view on or off.</summary>
+    public void LookDown(bool on)
+    {
+        if (on == _overhead is not null) return;
+        Trails.Thick = on ? 0.05f : 0.01f;
+        DrawTrails = on;
+        if (on) AddChild(_overhead = new Overhead(this));
+        else { _overhead!.QueueFree(); _overhead = null; _camera.Current = true; }
+    }
+
     double _now, _tickTime, _respawnAt;
     bool _out;
     string _feelText = "", _originText = "", _hitText = "none yet", _wanted = "", _killedBy = "";
@@ -362,6 +374,7 @@ public partial class Main : Node3D
                     case Key.R: _reloadPressed = true; break;
                     case Key.T when playing: Choose(_wanted); break;
                     case Key.F1: _hud.DetailsVisible = !_hud.DetailsVisible; DrawTrails = _hud.DetailsVisible; break;
+                    case Key.F3 when _server is not null: LookDown(_overhead is null); break;
                     case Key.F2: DrawTrails = !DrawTrails; break;
                     case Key.Key1: _weaponPressed = 1; break;
                     case Key.Key2: _weaponPressed = 2; break;

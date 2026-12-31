@@ -12,14 +12,20 @@ public class BotTests
     static AssaultStats Assault => Rules.Match.Assault!;
     static Vector3 V(float[] a) => new(a[0], a[1], a[2]);
 
-    [Fact]
-    public void EverySpawnAndPointCanBeWalkedTo()
+    /// <summary>Every co-op match that ships: all spawns have room and can be walked to.</summary>
+    [Theory]
+    [InlineData("depot")]
+    [InlineData("market")]
+    public void EverySpawnAndPointCanBeWalkedTo(string match)
     {
-        var start = V(Rules.Match.SpawnPoints[0]);
-        foreach (var to in Rules.Match.SpawnPoints.Concat(Assault.Points.SelectMany(p => p.From.Concat(p.Spawn).Append([.. p.At, 0]))))
+        var rules = Rules.Build(ConfigStore.Load(Shipped.Folder), match);
+        var world = rules.Map!.World();
+        var nav = new NavGrid(world, rules.Map!, Kit.Movement);
+        var start = V(rules.Match.SpawnPoints[0]);
+        foreach (var to in rules.Match.SpawnPoints.Concat(rules.Match.Assault!.Points.SelectMany(p => p.From.Concat(p.Spawn).Append([.. p.At, 0]))))
         {
-            Assert.True(World.Fits(V(to) + new Vector3(0, 0.02f, 0), Kit.Movement.HullHalfWidth, Kit.Movement.StandHeight), $"no room at {V(to)}");
-            var path = Nav.Path(start, V(to));
+            Assert.True(world.Fits(V(to) + new Vector3(0, 0.02f, 0), Kit.Movement.HullHalfWidth, Kit.Movement.StandHeight), $"no room at {V(to)}");
+            var path = nav.Path(start, V(to));
             Assert.True(path is not null && Vector3.Distance(path[^1], V(to)) < 1, $"no way to {V(to)}");
         }
     }
@@ -49,16 +55,29 @@ public class BotTests
     }
 
     /// <summary>Walks the whole map using nothing but movement keys.</summary>
-    [Fact]
-    public void ABotReachesEveryPoint()
+    [Theory]
+    [InlineData("depot")]
+    [InlineData("market")]
+    public void ABotReachesEveryPoint(string match)
     {
-        var f = new Fighter().At(V(Rules.Match.SpawnPoints[0]), 0);
+        var rules = Rules.Build(ConfigStore.Load(Shipped.Folder), match);
+        var world = rules.Map!.World();
+        var brain = new Bot(rules.Bot!, new NavGrid(world, rules.Map!, Kit.Movement), world, new Random(1));
+        var at = rules.Match.SpawnPoints[0];
+        var state = PlayerState.Spawn(V(at), Kit.Movement);
+        var arms = Arms.Fresh(Kit);
+        brain.Spawn(V(at), 0, 0);
         double now = 0;
-        foreach (var point in Assault.Points)
+        foreach (var point in rules.Match.Assault!.Points)
         {
-            (f.Brain.Post, f.Brain.PostRadius) = (V(point.At), point.RadiusM);
+            (brain.Post, brain.PostRadius) = (V(point.At), point.RadiusM);
             var end = now + 40;
-            while (Vector3.Distance(f.State.Position, V(point.At)) > point.RadiusM + 1) { now += Dt; f.Tick(now); Assert.True(now < end, $"stuck at {f.State.Position} on the way to {point.Name}"); }
+            while (Vector3.Distance(state.Position, V(point.At)) > point.RadiusM + 1)
+            {
+                now += Dt;
+                Movement.Step(ref state, brain.Tick(state, arms, Kit, 100, [], now, Dt), Kit.Movement, Kit.CarriedKg, world, Dt);
+                Assert.True(now < end, $"stuck at {state.Position} on the way to {point.Name}");
+            }
         }
     }
 

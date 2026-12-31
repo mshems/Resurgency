@@ -5,7 +5,7 @@ namespace Resurgency.Game;
 
 /// <summary>
 /// Plays a co-op round by itself, for recording and for checking that a round can be finished:
-/// godot --path game -- --assault --match depot [--seconds 90]
+/// godot --path game -- --assault --match depot [--seconds 90] [--overhead]
 /// The local player is steered by the same bot code, so it gets shot, takes cover and reloads like anyone else.
 /// </summary>
 public partial class CoOp(Main game) : Node
@@ -30,6 +30,7 @@ public partial class CoOp(Main game) : Node
         if (game.Kit is null || game.Client is not { Joined: true, Me: { } me } client || client.Rules!.Match.Assault is not { } assault) return;
         if (_ticks == 0) game.Client.RoundChanged += (a, b) => { _taken = Math.Max(_taken, b.Point); if (b.Phase is Phase.Won or Phase.Lost && _end == Phase.None) { _end = b.Phase; _most = Math.Min(_most, _ticks + 240); } };
         if (_ticks++ > _most) { Finish(client); return; }
+        if (_ticks == 2 && OS.GetCmdlineUserArgs().Contains("--overhead")) game.LookDown(true);
         _world ??= client.Rules.Map!.World();
         _nav ??= new NavGrid(_world, client.Rules.Map!, game.Kit.Movement);
         if (!me.Alive) return;

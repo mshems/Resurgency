@@ -1,0 +1,27 @@
+// Co-op in close quarters: three points through a market quarter. See depot.json for what each setting means.
+{
+  "id": "match.market",
+  "name": "Market assault, against bots",
+  "map": "map.market",
+  "respawn_s": 6,
+  "custom_from": "loadout.rifleman",
+  "spawn_points": [ [0, 0, 38, 0], [-5, 0, 38, 0], [5, 0, 38, 0], [-10, 0, 38, 0], [10, 0, 38, 0] ],
+  "assault": {
+    "time_limit_s": 900,
+    "respawns": 4,
+    "respawns_per_player": 2,
+    "respawns_per_point": 3,
+    "restart_s": 12,
+    "bots": 5,
+    "bots_per_extra_player": 2,
+    "reinforcements": 4,
+    "reinforcements_per_extra_player": 3,
+    "bot_respawn_s": 7,
+    "bot": "bot.regular",
+    "points": [
+      { "name": "A", "title": "Tea house", "at": [-14, 0, 19.5], "radius_m": 3.6, "take_s": 8, "from": [ [-10, 0, 10, 180], [-17, 0, 11, 180], [3, 0, 9.5, 180], [12, 0, 11, 180], [-22, 0, 8, 180] ], "spawn": [ [-14, 0, 20, 0], [-11, 0, 21, 0] ] },
+      { "name": "B", "title": "Market square", "at": [6, 0, 1.8], "radius_m": 5, "take_s": 10, "from": [ [8, 0, -10, 180], [-1, 0, -10.5, 180], [15, 0, -9, 180], [21, 0, -8, 180], [-6, 0, -10, 180] ], "spawn": [ [5, 0, 1.5, 0], [10, 0, 1.5, 0] ] },
+      { "name": "C", "title": "Post office", "at": [-3, 0, -25], "radius_m": 4.5, "take_s": 14, "from": [ [0, 0, -36, 180], [-8, 0, -36, 180], [10, 0, -36, 180], [20, 0, -34, 180], [-20, 0, -36, 180] ], "spawn": [ [-3, 0, -22, 0] ] }
+    ]
+  }
+}
