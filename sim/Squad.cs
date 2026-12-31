@@ -19,7 +19,7 @@ public sealed class Squad(BotStats stats, NavGrid nav, IWorld world, Random rand
     readonly Dictionary<int, Vector3> _posts = [];
     double _next;
     int _size;
-    Vector3 _centre;
+    Vector3 _centre, _back = new(float.NaN);
 
     /// <summary>Someone standing in the ring brings everyone back to it.</summary>
     /// <param name="inside">How many stand in the ring; the rest cover it from around. More of them take a point sooner.</param>
@@ -27,6 +27,9 @@ public sealed class Squad(BotStats stats, NavGrid nav, IWorld world, Random rand
     {
         if (now < _next || members.Count == 0) return;
         _next = now + Every;
+        // Called back before getting there.
+        if (Vector3.Distance(centre, _back) > 0.5f) foreach (var m in members) m.Brain.Withdrawing = false;
+        _back = new(float.NaN);
         _size = members.Count;
         Share(members, centre, radius, threatFrom, pressed, inside);
         foreach (var id in _seen.Where(s => now - s.Value.Last > 15).Select(s => s.Key).ToList()) _seen.Remove(id);
@@ -60,6 +63,19 @@ public sealed class Squad(BotStats stats, NavGrid nav, IWorld world, Random rand
             }
             // One move per contact at a time.
             if (now - s.Last < 5 && now - s.Moved > 9 && !pressed && Vector3.Distance(s.At, centre) < stats.SightM) Move(now, id, s, members);
+        }
+    }
+
+    /// <summary>Everyone leaves for another place, behind smoke if someone has it and the enemy was just seen.</summary>
+    public void Withdraw(double now, IReadOnlyList<Member> members, Vector3 to, float radius)
+    {
+        if (members.Count == 0) return;
+        if (!(Vector3.Distance(to, _back) <= 0.5f))
+        {
+            _back = to;
+            foreach (var m in members) (m.Brain.Post, m.Brain.PostRadius, m.Brain.Withdrawing) = (to, radius, true);
+            var last = _seen.Values.Where(s => now - s.Last < 8).MaxBy(s => s.Last);
+            if (last is not null && random.NextSingle() < stats.SmokeChance) Hide(now, last, members.MinBy(m => Vector3.Distance(m.At, last.At)).At, members);
         }
     }
 

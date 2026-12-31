@@ -213,6 +213,39 @@ public class BotTests
     }
 
     [Fact]
+    public void DefendersFallBackToTheNextPointFiringAsTheyGo()
+    {
+        int moving = 0, still = 0;
+        for (int seed = 0; seed < 4; seed++)
+        {
+            var bots = new[] { new Vector3(-6, 0, 11), new Vector3(0, 0, 8), new Vector3(8, 0, 12) }.Select((at, i) => (Id: 100 + i, Who: new Fighter(seed: seed * 10 + i).At(at, MathF.PI))).ToList();
+            var squad = new Squad(Rules.Store.Build<BotStats>("bot.regular"), Nav, World, new Random(seed));
+            List<Squad.Member> Members() => bots.Select(b => new Squad.Member(b.Id, b.Who.Brain, b.Who.State.Position)).ToList();
+            var enemy = Someone(new Vector3(0, 0, 29));
+            var (here, next) = (V(Assault.Points[0].At), V(Assault.Points[1].At));
+            for (double now = Dt; now < 30; now += Dt)
+            {
+                if (now < 3) squad.Step(now, Members(), here, 3.4f, new Vector3(0, 0, 29), false);
+                else squad.Withdraw(now, Members(), next, 5);
+                foreach (var (_, who) in bots)
+                {
+                    var shot = who.Tick(now, enemy);
+                    if (now > 4 && shot.Fired && who.Brain.State == Bot.Doing.Withdraw) { if (who.State.Speed > 0.5f) moving++; else still++; }
+                }
+            }
+            Assert.All(bots, b => Assert.True(Vector3.Distance(b.Who.State.Position, next) < 9, $"still {Vector3.Distance(b.Who.State.Position, next):0.0} m away"));
+            // Called back to the first point, they return.
+            for (double now = 30; now < 50; now += Dt)
+            {
+                squad.Step(now, Members(), here, 3.4f, new Vector3(0, 0, 29), true);
+                foreach (var (_, who) in bots) who.Tick(now);
+            }
+            Assert.All(bots, b => Assert.True(Vector3.Distance(b.Who.State.Position, here) < 6, $"still {Vector3.Distance(b.Who.State.Position, here):0.0} m from the first point"));
+        }
+        Assert.True(moving > still && moving > 0, $"{moving} shots moving, {still} standing");
+    }
+
+    [Fact]
     public void ARoundIsWonByTakingEveryPointAndLostWithNobodyLeft()
     {
         var round = new Assault(Assault);

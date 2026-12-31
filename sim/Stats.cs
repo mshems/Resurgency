@@ -261,6 +261,8 @@ public sealed class BotStats
     [Limits(0, 300)] public required float CalloutM { get; init; }
     /// <summary>How far outside the ring the defenders spread.</summary>
     [Limits(0, 60)] public required float SpreadM { get; init; }
+    /// <summary>In co-op, defenders pull back to the next point once no more are coming and this share of them is left. 0 means they stay to the last.</summary>
+    [Limits(0, 1)] public float FallBackShare { get; init; }
     /// <summary>The share of the group sent around a contact, and how long the others keep firing at where it was.</summary>
     [Limits(0, 1)] public required float FlankShare { get; init; }
     [Limits(0, 30)] public required float PinS { get; init; }

@@ -120,6 +120,7 @@ public sealed partial class GameServer
         _flying.Clear();
         foreach (var bot in Bots.ToList()) Remove(bot);
         _assault?.Start(Humans.Count());
+        _leaving = -1;
         FillTeam();
         FillBots();
         Balance();
@@ -414,6 +415,7 @@ public sealed partial class GameServer
             bool lost = holding && _assault.Point == point && !_assault.Holding && _round.Phase != Phase.Won;
             _options.Log(wave > 0 ? lost ? $"Overrun by wave {wave}" : $"Wave {wave} beaten" : $"Point {point + 1} {(lost ? "lost again" : holding ? "held" : "taken")}");
             if (!holding) foreach (var p in ours.Where(h => Contest.Inside(held, h.Pose.Position))) { p.Taken++; Describe(p); SendAll(); }
+            if (lost) _leaving = -1;
             if (_round.Phase == Phase.Live)
             {
                 foreach (var b in Bots.Where(b => b.Alive)) b.Bot!.Arms.Resupply(Rules.KitOrFirst(b.Loadout));
@@ -435,8 +437,17 @@ public sealed partial class GameServer
             var point = _assault.Current;
             var entry = _assault.Point == 0 ? Rules.Match.SpawnPoints[0] : Rules.Match.Assault!.Points[_assault.Point - 1].Spawn[0];
             var foes = bots.Where(b => b.Team == 2).ToList();
+            // A fight that is lost is not worth the last of them, and those who got away wait until it is time to come back.
+            var next = _assault.Wave == 0 && _assault.Point + 1 < Rules.Match.Assault!.Points.Length ? Rules.Match.Assault.Points[_assault.Point + 1] : null;
+            var enough = MathF.Floor(_assault.Bots(Strength) * BotStats!.FallBackShare);
+            if (_round!.Phase == Phase.Live && next is not null && !_assault.Holding && _leaving != _assault.Point && _assault.Reinforcements == 0 && foes.Count > 0 && foes.Count <= enough)
+            {
+                _leaving = _assault.Point;
+                _options.Log($"{foes.Count} bots fall back from point {_assault.Point + 1}");
+            }
+            if (next is not null && _leaving == _assault.Point && !_assault.Coming) SquadOf(2, 0).Withdraw(_now, Members(foes), Entry(next.At), next.RadiusM);
             // Coming back for a point, most go inside and the rest cover them.
-            if (_assault.Holding) SquadOf(2, 0).Step(_now, Members(foes), Entry(point.At), point.RadiusM, Entry(entry), false, Math.Max(1, foes.Count * 2 / 3));
+            else if (_assault.Holding) SquadOf(2, 0).Step(_now, Members(foes), Entry(point.At), point.RadiusM, Entry(entry), false, Math.Max(1, foes.Count * 2 / 3));
             else SquadOf(2, 0).Step(_now, Members(foes), Entry(point.At), point.RadiusM, Entry(entry), _assault.Contested || _assault.Progress > 0);
             var mates = bots.Where(b => b.Team == 1).ToList();
             if (mates.Count == 0) return;
@@ -470,6 +481,8 @@ public sealed partial class GameServer
     }
 
     double _nextOrders;
+    /// <summary>The point that the bots have given up, or -1.</summary>
+    int _leaving = -1;
     /// <summary>Where the bots on the players' side stay close to.</summary>
     Vector3 _gather;
 
