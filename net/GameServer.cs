@@ -62,7 +62,7 @@ public sealed partial class GameServer : IDisposable
         public bool PoseFresh { get; set; }
     }
 
-    const int FirstBot = 100, FirstDummy = 200;
+    const int FirstBot = Protocol.FirstBot, FirstDummy = 200;
     readonly ServerOptions _options;
     readonly EventBasedNetListener _listener = new();
     readonly NetManager _net;
