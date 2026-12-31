@@ -2,13 +2,13 @@
 
 An original tactical FPS prototype with its own maps, weapons, art and audio. Its movement aims for the weighty, Source-like feel of Insurgency (2014).
 
-Milestones 1 to 4 are built: movement, online play, gunplay and loadouts, in a grey-box test yard. Bots and real art come later.
+Built so far: movement, online play, gunplay, loadouts, and a first co-op round against bots, all with placeholder shapes. Real art comes later.
 
 ## Play
 
 **Windows:** unzip the build and run `Resurgency.exe`. Windows may warn that the program is unsigned; choose More info, then Run anyway.
 
-**Alone:** choose Practice alone. The COVER lane shows what each material stops, and the ARMOR lane has a dummy for each armor level.
+**Alone:** pick a match and choose Play alone. *Depot assault* is a round against bots: stand inside the ring at each of the three points until it is taken. In the test yard, the COVER lane shows what each material stops, and the ARMOR lane has a dummy for each armor level.
 
 **With friends:** one person runs the server or chooses Host from this PC. Everyone else types that address, and the password if there is one, and chooses Join server. All copies must be the same version.
 
@@ -33,7 +33,7 @@ Unpack `Resurgency-server-linux.tar.gz` on any 64-bit Linux machine. Nothing els
 RESURGENCY_PASSWORD=pick-one ./resurgency-server --port 7777
 ```
 
-Open UDP port 7777 in the machine's firewall, and forward it on the router if the server is at home. `resurgency.service` is a ready-made systemd unit with setup steps inside. `--help` lists the options.
+Open UDP port 7777 in the machine's firewall, and forward it on the router if the server is at home. `resurgency.service` is a ready-made systemd unit with setup steps inside. Add `--match depot` for the co-op round against bots; without it the server runs the test yard. `--help` lists the options.
 
 The server's `config` folder decides everything for everyone who joins: movement, weapons, ammo, armor and spawn points. Edits apply to a running match.
 
@@ -49,6 +49,9 @@ Edit and save any file in `config` (`game/config` in the source). The running ga
 - `armor/`: a named set of pieces. A new variant is one new file; it appears on the loadout screen and shows on the body.
 - `materials/`, `body/human.json`: what cover stops, and how much each part of the body hurts (head, chest, stomach, pelvis, shoulders, arms, legs)
 - `loadouts/`: ready-made kits. A new file here appears on the loadout screen.
+- `maps/`: a map as a list of boxes, each with a material. Server and players build the same one from it.
+- `bots/`: how well bots see, hear, turn and aim, and how bold they are
+- `match/depot.json`: the co-op round: points, time limit, respawns, and how many bots per player
 - `match/yard.json`: respawn time, spawn points, practice dummies, and whether players may build their own kits (`custom_from`)
 
 A new weapon, part or round needs only a file, and the loadout screen offers it by itself. On that screen, point at a number to see which files set it.
@@ -71,7 +74,7 @@ All movement numbers are starting guesses until they are measured against record
 - `tests/`: tests for `sim/`.
 
 ```sh
-./check.sh             # every test, the scripted course, and a two-player match at 100 ms delay with 2% loss
+./check.sh             # every test, the scripted course, a two-player match at 100 ms delay with 2% loss, and a whole co-op round
 ./build.sh windows     # makes build/Resurgency-windows.zip
 ./build.sh server      # makes build/Resurgency-server-linux.tar.gz
 ```
