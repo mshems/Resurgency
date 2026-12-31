@@ -11,7 +11,7 @@ namespace Resurgency.Game;
 public partial class NetCheck(Main game, string role) : Node
 {
     const int Wins = 3;
-    int _ticks, _lives, _life = -1, _shots;
+    int _ticks, _lives, _life = -1, _shots, _rounds;
     double _started = -1;
 
     public override void _PhysicsProcess(double delta)
@@ -55,7 +55,8 @@ public partial class NetCheck(Main game, string role) : Node
         c.Pitch = Mathf.Atan2(to.Y, new Vector2(to.X, to.Z).Length()) - game.Gun.Sway.Y;
         c.Fire = game.Gun.Aim >= 1 && _ticks % 20 < 2;
         c.Reload = game.Gun.Rounds == 0;
-        if (_ticks % 20 == 0 && c.Fire) _shots++;
+        if (game.Gun.Rounds < _rounds) _shots += _rounds - game.Gun.Rounds;
+        _rounds = game.Gun.Rounds;
         return c;
     }
 

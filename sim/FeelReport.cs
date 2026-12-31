@@ -39,6 +39,14 @@ public static class FeelReport
             for (; n < 600 && g.Aim < 1; n++) Gun.Step(ref g, aim, still, kit, world, Dt);
             return n * Dt;
         }
+        float AimFromSprint()
+        {
+            var g = GunState.Fresh(kit.Weapon);
+            g.Lowered = 1;
+            int n = 0;
+            for (; n < 600 && g.Aim < 1; n++) Gun.Step(ref g, aim, still, kit, world, Dt);
+            return n * Dt;
+        }
         return
         [
             new("Run speed", top, "m/s"),
@@ -53,6 +61,7 @@ public static class FeelReport
             new("Stand to crouch", Until(still, new() { Stance = Stance.Crouch }, s => s.Height <= m.CrouchHeight), "s"),
             new("Stand to prone", Until(still, new() { Stance = Stance.Prone }, s => s.Height <= m.ProneHeight), "s"),
             new("Aim down sights", AimTime(), "s"),
+            new("Aim out of a sprint", AimFromSprint(), "s"),
         ];
     }
 }

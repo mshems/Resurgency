@@ -7,8 +7,10 @@
   "automatic": true,
   "magazine_rounds": 30,
   "reload_time_s": 2.8,
+  // These three are timed from footage of the reference game, to within a frame or two (0.03 to 0.07 s).
   "aim_time_s": 0.28,
-  "sprint_out_time_s": 0.25,
+  "aim_out_time_s": 0.15,
+  "sprint_out_time_s": 0.15,
   "zoom": 1.25,
   "free_aim_deg": 4.0,
   "free_aim_return_s": 0.35,

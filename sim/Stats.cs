@@ -78,6 +78,7 @@ public sealed class WeaponStats
     [Limits(1, 200)] public required float MagazineRounds { get; init; }
     [Limits(0.2, 12)] public required float ReloadTimeS { get; init; }
     [Limits(0.03, 2)] public required float AimTimeS { get; init; }
+    [Limits(0.03, 2)] public required float AimOutTimeS { get; init; }
     [Limits(0.03, 2)] public required float SprintOutTimeS { get; init; }
     [Limits(1, 10)] public required float Zoom { get; init; }
     [Limits(0, 15)] public required float FreeAimDeg { get; init; }

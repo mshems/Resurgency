@@ -50,7 +50,9 @@ public static class Gun
 
         g.Lowered = Movement.Approach(g.Lowered, p.Sprinting ? 1 : 0, dt / w.SprintOutTimeS);
         bool ready = g.Lowered < 0.05f && g.Blocked < 0.5f && g.ReloadLeft <= 0;
-        g.Aim = Movement.Approach(g.Aim, c.Aim && ready ? 1 : 0, dt / w.AimTimeS);
+        // The sights start coming up while the weapon is still rising from a sprint, but it cannot fire yet.
+        bool raising = c.Aim && g.Lowered < 0.65f && g.Blocked < 0.5f && g.ReloadLeft <= 0;
+        g.Aim = Movement.Approach(g.Aim, raising ? 1 : 0, dt / (raising ? w.AimTimeS : w.AimOutTimeS));
 
         MoveFreeAim(ref g, c, w, dt);
         MoveSway(ref g, p, kit);

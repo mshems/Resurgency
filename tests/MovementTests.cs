@@ -149,6 +149,22 @@ public class GunTests
         Assert.InRange(shots, 116, 118); // 700 a minute for 10 seconds
     }
 
+    /// <summary>The reference game takes about a third of a second from a sprint to the sights, and half that to drop them.</summary>
+    [Fact]
+    public void AimingFromASprintOverlapsRaisingTheWeapon()
+    {
+        var p = PlayerState.Spawn(default, _kit.Movement);
+        var world = new BoxWorld();
+        var g = GunState.Fresh(_kit.Weapon) with { Lowered = 1 };
+        int up = 0, down = 0, firstShot = -1;
+        for (; g.Aim < 1 && up < 600; up++)
+            if (Gun.Step(ref g, new() { Aim = true, Fire = true }, p, _kit, world, Dt).Fired && firstShot < 0) firstShot = up;
+        for (; g.Aim > 0 && down < 600; down++) Gun.Step(ref g, default, p, _kit, world, Dt);
+        Assert.InRange(up * Dt, 0.27f, 0.36f);
+        Assert.InRange(firstShot * Dt, 0.12f, 0.2f);
+        Assert.InRange(down * Dt, 0.13f, 0.18f);
+    }
+
     [Fact]
     public void MagazineEmptiesAndReloads()
     {

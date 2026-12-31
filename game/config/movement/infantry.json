@@ -1,5 +1,5 @@
 // How a soldier moves. Save this file while the game runs and the change applies at once.
-// Every number is a starting guess until it is measured against the reference recordings.
+// These are still starting guesses. Only the aiming and sprint-out times in base/rifle.json have been measured.
 {
   "id": "movement.infantry",
 
