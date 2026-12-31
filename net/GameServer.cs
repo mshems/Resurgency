@@ -53,6 +53,7 @@ public sealed partial class GameServer : IDisposable
         /// <summary>Points this player stood in when they were taken.</summary>
         public int Taken { get; set; }
         public string Vote { get; set; } = "";
+        public string LevelVote { get; set; } = "";
         public Pose Pose { get; set; }
         public uint PoseTime { get; set; }
         public bool PoseFresh { get; set; }
@@ -65,7 +66,7 @@ public sealed partial class GameServer : IDisposable
     readonly Dictionary<byte, Player> _players = [];
     readonly NetDataWriter _out = new();
     readonly Random _random = new();
-    string _match;
+    string _match, _level;
     double _now, _nextSend, _nextCheck;
     long _stamp;
 
@@ -77,7 +78,7 @@ public sealed partial class GameServer : IDisposable
     public GameServer(ServerOptions options)
     {
         _options = options;
-        _match = options.Match;
+        (_match, _level) = (options.Match, options.Level);
         _stamp = ConfigStore.Stamp(options.ConfigFolder);
         Rules = Rules.Build(ConfigStore.Load(options.ConfigFolder), _match);
         _net = new NetManager(_listener) { AutoRecycle = true, DisconnectTimeout = 8000, EnableStatistics = options.Report };

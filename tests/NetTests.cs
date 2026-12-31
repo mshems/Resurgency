@@ -289,13 +289,15 @@ public class NetTests
             a.Vote("match.yard");
             a.Vote("match.market");
             s.Until(() => b.Votes.Count == 1);
-            Assert.Equal("match.market", b.Votes[a.Me!.Id]);
+            Assert.Equal(("match.market", ""), b.Votes[a.Me!.Id]);
+            a.Vote("bot.veteran");
+            s.Until(() => b.Votes[a.Me.Id].Level == "bot.veteran");
             Assert.True(b.Round.NextIn > 10);
             // Once everyone has chosen, it does not wait.
             b.Vote("match.market");
             s.Until(() => b.Rules!.MatchId == "match.market" && b.Round.Phase == Phase.Ready && b.Me!.Alive);
             Assert.Equal((0, 0, 0), (b.Players[a.Me!.Id].Taken, b.Votes.Count, b.Round.Point));
-            Assert.Equal(1, b.Me!.Team);
+            Assert.Equal((1, "Veteran"), (b.Me!.Team, b.Level));
             s.Until(() => a.Round.Phase == Phase.Live);
         }
         finally { Directory.Delete(folder, true); }

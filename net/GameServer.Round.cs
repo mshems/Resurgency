@@ -68,8 +68,8 @@ public sealed partial class GameServer
     }
 
     /// <summary>The difficulty asked for, or the one the match file names.</summary>
-    BotStats? Chosen(Rules rules) => rules.Bot is null || _options.Level == "" ? rules.Bot
-        : rules.Store.Build<BotStats>(_options.Level.StartsWith("bot.") ? _options.Level : "bot." + _options.Level);
+    BotStats? Chosen(Rules rules) => rules.Bot is null || _level == "" ? rules.Bot
+        : rules.Store.Build<BotStats>(_level.StartsWith("bot.") ? _level : "bot." + _level);
 
     void Remove(Player p)
     {
@@ -84,7 +84,7 @@ public sealed partial class GameServer
         var players = Humans.Count();
         foreach (var p in Humans.ToList())
         {
-            (p.Kills, p.Deaths, p.Taken, p.Vote) = (0, 0, 0, "");
+            (p.Kills, p.Deaths, p.Taken, p.Vote, p.LevelVote) = (0, 0, 0, "", "");
             Describe(p);
             SendAll();
         }
@@ -206,36 +206,53 @@ public sealed partial class GameServer
 
     void Voted(Player from, string match)
     {
-        if (_round is not { Over: true } || Rules.Rounds.All(m => m.Id != match)) return;
-        from.Vote = match;
+        if (_round is not { Over: true }) return;
+        if (Rules.Rounds.Any(m => m.Id == match)) from.Vote = match;
+        else if (Rules.Levels(Rules.Store).Any(l => l.Id == match)) from.LevelVote = match;
+        else return;
         SendVotes();
         if (Humans.All(p => p.Vote != "")) _round.Hurry(3);
     }
 
     void SendVotes()
     {
-        var votes = Humans.Where(p => p.Vote != "").ToList();
+        var votes = Humans.Where(p => p.Vote != "" || p.LevelVote != "").ToList();
         Begin(ToClient.Votes);
         _out.Put((byte)votes.Count);
-        foreach (var p in votes) { _out.Put(p.Id); _out.Put(p.Vote); }
+        foreach (var p in votes) { _out.Put(p.Id); _out.Put(p.Vote); _out.Put(p.LevelVote); }
         SendAll();
     }
 
     /// <summary>Moves to the match with the most votes. A tie is drawn by lot, and with no votes the same one is played again.</summary>
     void NextMatch()
     {
-        var votes = Humans.Where(p => p.Vote != "").GroupBy(p => p.Vote).ToList();
-        if (votes.Count == 0) return;
-        var most = votes.Max(g => g.Count());
-        var tied = votes.Where(g => g.Count() == most).ToList();
-        var next = tied[_random.Next(tied.Count)].Key;
-        if (next == Rules.MatchId) return;
+        var next = Winner(p => p.Vote) ?? Rules.MatchId;
+        var level = Winner(p => p.LevelVote);
+        bool changed = level is not null && Rules.Store.Build<BotStats>(level).Name != BotStats?.Name;
+        if (level is not null) _level = level;
+        if (next == Rules.MatchId)
+        {
+            if (!changed) return;
+            PrepareRound();
+            SendSettings(null);
+            return;
+        }
         try { Rules = Rules.Build(Rules.Store, next); }
         catch (ConfigException e) { _options.Log($"Cannot play {next}: {e.Message}"); return; }
         _match = next;
+        BotStats = Chosen(Rules);
         SendSettings(null);
         AddDummies();
         PrepareRound();
+    }
+
+    string? Winner(Func<Player, string> vote)
+    {
+        var votes = Humans.Where(p => vote(p) != "").GroupBy(vote).ToList();
+        if (votes.Count == 0) return null;
+        var most = votes.Max(g => g.Count());
+        var tied = votes.Where(g => g.Count() == most).ToList();
+        return tied[_random.Next(tied.Count)].Key;
     }
 
     void StepRound()

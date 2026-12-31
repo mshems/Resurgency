@@ -287,8 +287,9 @@ public partial class Main : Node3D
         foreach (var id in _figures.Keys.ToList()) RemoveFigure(id);
         if (_client.Me is { } me && Kit is not null) UseKit(me.Loadout);
         if (problem != "") _hud.Say("Config problem, keeping the last good values:\n" + problem, problem: true);
-        else if (_hud.Visible && rules.MatchId == _playing) _hud.Say("Config reloaded");
+        else if (_hud.Visible && rules.MatchId == _playing && !Over) _hud.Say("Config reloaded");
         _playing = rules.MatchId;
+        _levels = Rules.Levels(rules.Store);
     }
 
     void UseKit(string loadout)
@@ -438,11 +439,13 @@ public partial class Main : Node3D
 
     bool Over => _client is { Round.Phase: Phase.Won or Phase.Lost };
 
-    /// <summary>Asks for the next match, by its place in the list on the results screen.</summary>
+    IReadOnlyList<(string Id, string Name)> _levels = [];
+
+    /// <summary>Asks for the next match or difficulty, by its place in the list on the results screen.</summary>
     void Vote(long choice)
     {
-        var rounds = _client!.Rules!.Rounds;
-        if (choice < rounds.Count) _client.Vote(rounds[(int)choice].Id);
+        var choices = _client!.Rules!.Rounds.Concat(_levels).ToList();
+        if (choice < choices.Count) _client.Vote(choices[(int)choice].Id);
     }
 
     Command ReadInput()
@@ -755,13 +758,20 @@ public partial class Main : Node3D
             .AppendLine(Table())
             .AppendLine("\nNEXT MATCH   press a number to vote");
         var rounds = _client.Rules.Rounds;
-        for (int i = 0; i < Math.Min(9, rounds.Count); i++)
+        void Choices(IEnumerable<(string Id, string Name)> list, int from, string now)
         {
-            var votes = _client.Votes.Count(v => v.Value == rounds[i].Id);
-            bool mine = _client.Votes.GetValueOrDefault(_client.Me!.Id) == rounds[i].Id;
-            text.AppendLine($"{(mine ? ">" : " ")} {i + 1}  {rounds[i].Name,-36}{(votes == 0 ? "" : votes == 1 ? "1 vote" : $"{votes} votes")}");
+            foreach (var (id, name) in list)
+            {
+                if (++from > 9) return;
+                var votes = _client.Votes.Values.Count(v => v.Match == id || v.Level == id);
+                var (match, level) = _client.Votes.GetValueOrDefault(_client.Me!.Id);
+                text.AppendLine($"{(match == id || level == id ? ">" : " ")} {from}  {name + (now == name ? "  (now)" : ""),-36}{(votes == 0 ? "" : votes == 1 ? "1 vote" : $"{votes} votes")}");
+            }
         }
-        return text.Append($"\nStarts in {Math.Max(0, Math.Ceiling(round.NextIn)):0}. With no votes, the same match is played again.").ToString();
+        Choices(rounds, 0, _client.Rules.Match.Name);
+        text.AppendLine("\nBOTS");
+        Choices(_levels, rounds.Count, _client.Level);
+        return text.Append($"\nStarts in {Math.Max(0, Math.Ceiling(round.NextIn)):0}. Without votes nothing changes.").ToString();
     }
 
     string ScoreText() => Table() + $"\n\nPing {_client!.PingMs} ms";
