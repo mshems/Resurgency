@@ -193,7 +193,8 @@ public partial class Gallery(Main game) : Node
     /// <summary>A plain floor in plain light, which is quick to draw and hides nothing.</summary>
     static void Bare(Node3D place)
     {
-        var squares = new StandardMaterial3D { AlbedoColor = new("8d8779"), Roughness = 1, Uv1Scale = new(60, 60, 1), AlbedoTexture = new GradientTexture2D { Width = 64, Height = 64, Gradient = new Gradient { Colors = [new("ffffff"), new("ffffff"), new("b0b0b0")], Offsets = [0, 0.93f, 0.95f] }, Fill = GradientTexture2D.FillEnum.Square, FillFrom = new(0.5f, 0.5f), FillTo = new(1, 0.5f) } };
+        var squares = new StandardMaterial3D { AlbedoColor = new("5f5747"), Roughness = 1, Uv1Scale = new(120, 120, 1), AlbedoTexture = new GradientTexture2D { Width = 64, Height = 64, Gradient = new Gradient { Colors = [new("ffffff"), new("ffffff"), new("b0b0b0")], Offsets = [0, 0.93f, 0.95f] }, Fill = GradientTexture2D.FillEnum.Square, FillFrom = new(0.5f, 0.5f), FillTo = new(1, 0.5f) } };
+        place.AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new(120, 120) }, MaterialOverride = squares, Position = new(200, 0, 200) });
         place.AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new(60, 60) }, MaterialOverride = squares, Position = new(0, 0, 20) });
         place.AddChild(new DirectionalLight3D { RotationDegrees = new(-50, 60, 0), ShadowEnabled = true, LightEnergy = 1.3f });
         place.AddChild(new WorldEnvironment { Environment = new() { BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = new("aab4bd"), AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = new("c9d4e0"), AmbientLightEnergy = 0.7f } });
@@ -215,7 +216,7 @@ public partial class Gallery(Main game) : Node
         };
         var figure = new Figure(0, kit, shot == "followside" ? 2 : 0);
         place.AddChild(figure);
-        var (state, arms, walker, pose) = (PlayerState.Spawn(new(1.8f, 0, 26), m), Arms.Fresh(kit), new Walker(), default(Pose));
+        var (state, arms, walker, pose) = (PlayerState.Spawn(OS.GetCmdlineUserArgs().Contains("--bare") ? new(200, 0, 210) : new(1.8f, 0, 26), m), Arms.Fresh(kit), new Walker(), default(Pose));
         var at = state.Position.G();
         float yaw = 0;
         for (float t = 0; t < acts[^1].Until; t += dt)
