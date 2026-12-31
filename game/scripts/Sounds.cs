@@ -303,7 +303,7 @@ public partial class Sounds : Node
     /// <summary>A round flew from one place to another in this tick: it may have gone past the ear.</summary>
     public void Flew(Round round, Num.Vector3 from)
     {
-        if (!_listening || _passed.Contains(round)) return;
+        if (!_listening || !round.Lead || _passed.Contains(round)) return;
         if (Hearing.Passes(from, round.Position, round.Velocity.Length(), _ear.N(), _mix.Crack.HearM) is { } pass && round.Travelled >= _mix.Crack.FromM)
         {
             _passed.Add(round);
@@ -316,15 +316,27 @@ public partial class Sounds : Node
     }
 
     /// <summary>A round struck a wall.</summary>
-    public void Struck(WallHit hit, Num.Vector3 direction)
+    public void Struck(WallHit hit, Round round)
     {
+        // A few of the pellets of one shot are enough to hear them all.
+        if (!round.Lead && _random.Next(4) > 0) return;
         var kind = hit.Material.Split('.')[^1];
         var name = _files.ContainsKey("impact_" + kind) ? "impact_" + kind : "impact_steel";
         var force = Hearing.Db(Mathf.Clamp(hit.SpeedIn / 700, 0.2f, 1.2f));
         At(name, hit.Point.G(), force);
         if (hit.SpeedOut > 0 || kind is not ("concrete" or "steel")) return;
-        var steep = Mathf.RadToDeg(Mathf.Asin(Mathf.Clamp(Mathf.Abs(Num.Vector3.Dot(Num.Vector3.Normalize(direction), hit.Normal)), 0, 1)));
+        var steep = Mathf.RadToDeg(Mathf.Asin(Mathf.Clamp(Mathf.Abs(Num.Vector3.Dot(Num.Vector3.Normalize(round.Velocity), hit.Normal)), 0, 1)));
         if (steep < _mix.Crack.RicochetBelowDeg && _random.NextDouble() < _mix.Crack.RicochetChance) At("ricochet", hit.Point.G(), force);
+    }
+
+    double _entered;
+
+    /// <summary>A round went into someone. Pellets that arrive together make one sound.</summary>
+    public void Entered(Vector3 at)
+    {
+        if (_now < _entered + 0.04) return;
+        _entered = _now;
+        At("impact_flesh", at);
     }
 
     void Blast(Vector3 at)

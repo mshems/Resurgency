@@ -248,4 +248,29 @@ public class BallisticsTests
         Assert.Equal(Rules.Kits.Keys, copy.Kits.Keys);
         Assert.Equal(Rifleman.CarriedKg, copy.Kits["loadout.rifleman"].CarriedKg);
     }
+
+    [Fact]
+    public void PelletsSpreadTheSameWayEverywhereAndOnlyWorkUpClose()
+    {
+        var rules = Rules.Build(ConfigStore.Load(Shipped.Folder));
+        var kit = rules.Kits["loadout.pointman"];
+        var eye = new Vector3(0, 1.3f, 0);
+        var one = Round.Shot(eye, new(0.1f, 0, -1), kit).ToList();
+        Assert.Equal((9, 1), (one.Count, one.Count(r => r.Lead)));
+        Assert.Equal(one.Select(r => r.Velocity), Round.Shot(eye, new(0.1f, 0, -1), kit).Select(r => r.Velocity));
+        Assert.All(one, r => Assert.InRange(MathF.Acos(Math.Min(1, Vector3.Dot(Vector3.Normalize(r.Velocity), Vector3.Normalize(new(0.1f, 0, -1))))) * 180 / MathF.PI, 0, 2.3f));
+
+        float Damage(float metres, string armor)
+        {
+            var target = rules.Kits["loadout.rifleman"] with { Armor = rules.Catalog.Armor[armor] };
+            var body = new Body(7, new Pose { Position = new(0, 0, -metres), Height = 1.75f, Yaw = MathF.PI }, target);
+            float sum = 0;
+            foreach (var r in Round.Shot(eye, new(0, 0, -1), kit))
+                for (int i = 0; i < 60 && !r.Done; i++) r.Step(BoxWorld.Flat(), rules, [body], 9.81f, 1 / 60f, null, h => sum += h.Wound.Damage);
+            return sum;
+        }
+        Assert.True(Damage(6, "armor.none") >= 100, $"{Damage(6, "armor.none")}");
+        Assert.InRange(Damage(35, "armor.none"), 0, 90);
+        Assert.True(Damage(6, "armor.plate") < 60, $"{Damage(6, "armor.plate")}");
+    }
 }

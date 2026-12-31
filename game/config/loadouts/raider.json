@@ -1,0 +1,19 @@
+// Fast and close. Smoke gets it there.
+{
+  "id": "loadout.raider",
+  "name": "Raider",
+  "movement": "movement.infantry",
+  "primary": {
+    "weapon": "weapon.pellar_smg",
+    "ammo": "ammo.pistol_ball",
+    "attachments": ["attachment.dot_sight"]
+  },
+  "sidearm": {
+    "weapon": "weapon.wren_pistol",
+    "ammo": "ammo.pistol_ball",
+    "attachments": []
+  },
+  "armor": "armor.soft",
+  "grenades": ["grenade.smoke", "grenade.smoke"],
+  "gear_weight_kg": 1.0
+}

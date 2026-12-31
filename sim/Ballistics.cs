@@ -156,6 +156,30 @@ public readonly record struct BodyHit(int Id, Zone Zone, Vector3 Point, float Sp
 /// </summary>
 public sealed class Round(Vector3 from, Vector3 direction, Kit kit)
 {
+    /// <summary>False for all but the first of several pellets, so that a shot disturbs people and sounds only once.</summary>
+    public bool Lead { get; private init; } = true;
+
+    /// <summary>
+    /// Everything that one shot sends out. Pellets are spread in a pattern that follows from the direction alone,
+    /// so every copy of the game shows the same ones without being told.
+    /// </summary>
+    public static IEnumerable<Round> Shot(Vector3 from, Vector3 direction, Kit kit)
+    {
+        int count = (int)kit.Ammo.Pellets;
+        if (count <= 1) { yield return new(from, direction, kit); yield break; }
+        var ahead = Vector3.Normalize(direction);
+        var right = Vector3.Normalize(Vector3.Cross(ahead, MathF.Abs(ahead.Y) > 0.9f ? Vector3.UnitX : Vector3.UnitY));
+        var up = Vector3.Cross(right, ahead);
+        var turn = (ahead.X * 7919 + ahead.Y * 104729 + ahead.Z * 1299709) % MathF.Tau;
+        var most = MathF.Tan(kit.Ammo.PelletSpreadDeg * MathF.PI / 180);
+        for (int i = 0; i < count; i++)
+        {
+            var angle = turn + i * 2.39996f;
+            var away = most * MathF.Sqrt(i / (count - 1f));
+            yield return new(from, ahead + (right * MathF.Cos(angle) + up * MathF.Sin(angle)) * away, kit) { Lead = i == 0 };
+        }
+    }
+
     const int MaxBarriers = 12;
     const float SlowestUseful = 30;
     readonly HashSet<int> _struck = [];

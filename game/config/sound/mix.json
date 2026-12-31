@@ -28,7 +28,8 @@
   "guns": {
     "cal.light_rifle": { "sample": "light_rifle" },
     "cal.heavy_rifle": { "sample": "heavy_rifle", "db": 2 },
-    "cal.pistol": { "sample": "pistol", "db": -1 }
+    "cal.pistol": { "sample": "pistol", "db": -1 },
+    "cal.shell": { "sample": "shotgun", "db": 2 }
   },
 
   // Rounds going past. They crack when faster than sound and whiz when slower.

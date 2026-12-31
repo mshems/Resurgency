@@ -460,7 +460,7 @@ public sealed partial class GameServer
             if (shot.Fired)
             {
                 var eye = Movement.Eye(soldier.State, kit.Movement, c.Yaw);
-                _botRounds.Add((new Round(eye, shot.Direction, kit.Held(soldier.Arms.Held)), p));
+                foreach (var r in Round.Shot(eye, shot.Direction, kit.Held(soldier.Arms.Held))) _botRounds.Add((r, p));
                 Begin(ToClient.Shot);
                 _out.Put(p.Id); _out.Put(time); _out.Put((byte)soldier.Arms.Held); _out.Put(eye); _out.Put(shot.Direction);
                 SendAll();
@@ -473,7 +473,7 @@ public sealed partial class GameServer
         void Unsettle(Round round, Player from)
         {
             foreach (var b in bots)
-                if (b.Team != from.Team && round.Passed(b.Id, Movement.Eye(b.Bot!.State, Rules.KitOrFirst(b.Loadout).Movement, b.Bot.Brain.View.X), Rules.Body.Suppression.NearM) is { } distance)
+                if (round.Lead && b.Team != from.Team && round.Passed(b.Id, Movement.Eye(b.Bot!.State, Rules.KitOrFirst(b.Loadout).Movement, b.Bot.Brain.View.X), Rules.Body.Suppression.NearM) is { } distance)
                     b.Bot.Brain.Kick(b.Bot.Nerves.Miss(Rules.Body.Suppression, distance));
         }
         foreach (var (round, from) in _passing)

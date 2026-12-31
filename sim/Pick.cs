@@ -77,10 +77,12 @@ public sealed record KitLine(string Name, float Value, string Unit, string Forma
 /// <summary>The numbers shown on the loadout screen.</summary>
 public static class KitReport
 {
-    const float At = 50;
+    /// <summary>Compared at 50 m, or at 10 m for pellets, which are of no use further out.</summary>
+    public static float Range(Kit kit) => kit.Ammo.Pellets > 1 ? 10 : 50;
 
-    public static List<KitLine> Measure(Kit kit)
+    public static List<KitLine> Measure(Kit kit, float? range = null)
     {
+        var at = range ?? Range(kit);
         var w = kit.Weapon;
         var slowed = 1 - kit.Movement.HeavySpeedLoss * Movement.Load(kit.Movement, kit.CarriedKg);
         return
@@ -94,15 +96,15 @@ public static class KitReport
             new("Climb per shot", w.Recoil.PitchDeg, "deg", "0.00", false, "recoil.pitch_deg"),
             new("Sight zoom", w.Zoom, "x", "0.00", true, "zoom"),
             new("Muzzle speed", kit.MuzzleSpeed, "m/s", "0", true, "barrel_mm"),
-            new("Penetration at 50 m", Ballistics.Penetration(kit.Ammo, SpeedAt(kit, At)), "", "0", true),
+            new($"Penetration at {at:0} m", Ballistics.Penetration(kit.Ammo, SpeedAt(kit, at)), "", "0", true),
             new("Loudness", w.Loudness * 100, "%", "0", false, "loudness"),
         ];
     }
 
     static float SpeedAt(Kit kit, float metres) => kit.MuzzleSpeed * MathF.Exp(-kit.Ammo.DragPerM * metres);
 
-    /// <summary>Hits needed to put someone down at 50 m, for each armor.</summary>
+    /// <summary>Hits needed to put someone down, for each armor.</summary>
     public static List<(string Armor, int Hits)> HitsNeeded(Kit kit, Rules rules, Zone zone) =>
         [.. rules.Catalog.Armor.Values.OrderBy(a => a.WeightKg).Select(a =>
-            (a.Name, (int)MathF.Ceiling((rules.Body.Health - 0.5f) / MathF.Max(0.01f, Ballistics.Hit(kit.Ammo, a, rules.Body, zone, SpeedAt(kit, At)).Damage))))];
+            (a.Name, (int)MathF.Ceiling((rules.Body.Health - 0.5f) / MathF.Max(0.01f, Ballistics.Hit(kit.Ammo, a, rules.Body, zone, SpeedAt(kit, Range(kit))).Damage))))];
 }

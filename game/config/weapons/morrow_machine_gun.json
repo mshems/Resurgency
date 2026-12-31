@@ -1,0 +1,28 @@
+// A hundred rounds before it needs reloading, which then takes a long time. Slow to raise and heavy to carry.
+{
+  "id": "weapon.morrow_machine_gun",
+  "extends": ["base.rifle"],
+  "name": "Morrow machine gun",
+  "caliber": "cal.light_rifle",
+  "weight_kg": 6.8,
+  "barrel_mm": 465,
+  "length_m": 1.02,
+  "rounds_per_minute": 750,
+  "magazine_rounds": 100,
+  "spare_magazines": 2,
+  "magazine_kg": 2.6,
+  "reload_time_s": 6.0,
+  "aim_time_s": 0.48,
+  "aim_out_time_s": 0.25,
+  "sprint_out_time_s": 0.32,
+  "draw_time_s": 1.0,
+  "hip_spread_deg": 1.5,
+  "aim_spread_deg": 0.07,
+  "loudness": 1.1,
+  "recoil": { "pitch_deg": 0.58, "yaw_deg": 0.38, "kick_back_m": 0.03 },
+  "look": { "guard_mm": 270, "stock_mm": 210, "magazine_mm": 130, "tint": "474b45" },
+  "slots": {
+    "sight": ["mount.sight"],
+    "underbarrel": ["mount.rail"]
+  }
+}

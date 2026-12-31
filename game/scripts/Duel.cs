@@ -64,7 +64,7 @@ public sealed class Sparring : IDisposable
         if (result.Fired)
         {
             var from = Movement.Eye(_player, Kit.Movement, Keys.Yaw);
-            _rounds.Add((new Round(from, result.Direction, Kit.Held(_arms.Held)), _client.Me!.Id));
+            foreach (var r in Round.Shot(from, result.Direction, Kit.Held(_arms.Held))) _rounds.Add((r, _client.Me!.Id));
             _client.SendShot(_arms.Held, from, result.Direction, now);
         }
         _client.SendPose(Pose.Of(_player, _arms, Keys.Yaw, Keys.Pitch), now);
@@ -157,6 +157,7 @@ public partial class Duel(Main game) : Node
         if (part is "fight" or "all") await Fight();
         if (part is "loadouts") await Loadouts();
         if (part is "grenades") await Grenades();
+        if (part is "weapons") await Weapons();
         if (part is "misses") await Misses();
     }
 
@@ -438,6 +439,36 @@ public partial class Duel(Main game) : Node
         await Do(1.6f, new() { Forward = 1, Sprint = true });
         await Do(1.5f, default);
         GD.Print($"Grenades: {game.Thrown.Bursts} went off, smoke clouds {game.Thrown.Smoke.Clouds.Count}");
+    }
+
+    /// <summary>Each of the newer weapons: raised, fired and reloaded, at the armor lane.</summary>
+    async Task Weapons()
+    {
+        var done = new Dictionary<string, float>();
+        game.Client!.Damaged += d => done[d.Victim.Name] = done.GetValueOrDefault(d.Victim.Name) + d.Amount;
+        async Task Try(string kit, string caption, float from, int shots, float hold, float pause)
+        {
+            await Loadout(kit);
+            var lane = game.Client!.Players.Values.Where(p => p.Id is >= 200 and < 204).OrderBy(p => p.Id).ToList();
+            for (int i = 0; i < 400 && lane.Any(p => !p.Alive); i++) await Tick();
+            Cut(caption, new(46, 0, from));
+            done.Clear();
+            await Do(1.0f, default);
+            var aim = new Command { Aim = true };
+            foreach (var p in lane.Take(3))
+            {
+                Aim(p.Track.At(game.Now).Position.G() + new Vector3(0, 1.25f, 0));
+                await Do(0.8f, aim);
+                for (int n = 0; n < shots && p.Alive; n++) { await Do(hold, aim with { Fire = true }); await Do(pause, aim); }
+            }
+            GD.Print($"Weapons: {game.Kit.Weapon.Name} at {from + 14:0} m: " + string.Join(", ", done.Select(d => $"{d.Key} {d.Value:0}")));
+            await Do(0.2f, new() { Reload = true });
+            await Do(Mathf.Min(3, game.Kit.Weapon.ReloadTimeS) - 0.2f, default);
+        }
+        await Try("loadout.pointman", "Shotgun: nine pellets a shot", -8, 3, 0.05f, 0.4f);
+        await Try("loadout.raider", "Submachine gun: fast, light, beaten by plates", 0, 3, 0.45f, 0.25f);
+        await Try("loadout.gunner", "Machine gun: a hundred rounds, slow to raise", 6, 2, 0.9f, 0.3f);
+        await Try("my:weapon.brack_rifle,ammo.heavy_rifle_ball,attachment.scope_3x;weapon.wren_pistol,ammo.pistol_ball;armor.plate;", "Battle rifle: heavy rounds that go through plates", 10, 3, 0.15f, 0.35f);
     }
 
     /// <summary>Being shot at: rounds that pass close by, and what they do to aim.</summary>

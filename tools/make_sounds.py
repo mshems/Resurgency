@@ -95,6 +95,7 @@ GUNS = {
     "light_rifle": dict(ms=0.45, thump=(190, 62), hold=0.040, low=0.62, mid=1.15, high=1.70, centre=2000, body=0.046, drive=2.6),
     "heavy_rifle": dict(ms=0.75, thump=(150, 46), hold=0.065, low=0.85, mid=1.15, high=1.45, centre=1500, body=0.062, drive=2.9),
     "pistol":      dict(ms=0.38, thump=(230, 95), hold=0.026, low=0.50, mid=1.05, high=1.20, centre=1600, body=0.032, drive=2.3),
+    "shotgun":     dict(ms=1.10, thump=(135, 48), hold=0.070, low=1.05, mid=1.25, high=1.10, centre=950, body=0.074, drive=3.2),
 }
 
 def blast(g, seconds=0.5):
@@ -125,7 +126,7 @@ def action(heavy=1.0):
 def gun(name, own):
     g = GUNS[name]
     x = unit(blast(g))
-    if own: x = place(0.55, (0, 1, x), (0, 0.20, unit(action(1.25 if name == "heavy_rifle" else 1.0))), (0, 0.35, drop(0.3, g["thump"][0] * 0.7, g["thump"][1] * 0.8, 0.02, g["hold"] * 1.3)))
+    if own: x = place(0.55, (0, 1, x), (0, 0.20, unit(action(1.25 if name in ("heavy_rifle", "shotgun") else 1.0))), (0, 0.35, drop(0.3, g["thump"][0] * 0.7, g["thump"][1] * 0.8, 0.02, g["hold"] * 1.3)))
     return fade(squash(unit(x), 1.5), 0.1)
 
 def far_gun(name):
@@ -347,7 +348,7 @@ for g in GUNS:
     SOUNDS[g + "_near"] = (4, lambda g=g: gun(g, False))
     SOUNDS[g + "_own"] = (4, lambda g=g: gun(g, True))
     SOUNDS[g + "_far"] = (3, lambda g=g: far_gun(g))
-    if g != "heavy_rifle": SOUNDS[g + "_quiet"] = (4, lambda g=g: quiet_gun(g))
+    if g in ("light_rifle", "pistol"): SOUNDS[g + "_quiet"] = (4, lambda g=g: quiet_gun(g))
 for k in ("open", "street", "room"): SOUNDS["tail_" + k] = (2, lambda k=k: tail(k))
 SOUNDS |= {"crack": (6, crack), "whiz": (4, whiz), "ricochet": (5, ricochet)}
 for k in ("concrete", "plaster", "wood", "sand", "steel", "flesh"): SOUNDS["impact_" + k] = (4, lambda k=k: impact(k))

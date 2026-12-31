@@ -1,0 +1,25 @@
+// An automatic rifle for the heavy round: beats plates that stop the Harrow, and climbs hard for it.
+{
+  "id": "weapon.brack_rifle",
+  "extends": ["base.rifle"],
+  "name": "Brack battle rifle",
+  "caliber": "cal.heavy_rifle",
+  "weight_kg": 4.5,
+  "barrel_mm": 450,
+  "length_m": 0.98,
+  "rounds_per_minute": 550,
+  "magazine_rounds": 20,
+  "spare_magazines": 5,
+  "magazine_kg": 0.7,
+  "reload_time_s": 3.0,
+  "aim_time_s": 0.32,
+  "draw_time_s": 0.7,
+  "hip_spread_deg": 1.2,
+  "loudness": 1.15,
+  "recoil": { "pitch_deg": 1.35, "yaw_deg": 0.5, "kick_back_m": 0.048 },
+  "look": { "guard_mm": 260, "stock_mm": 200, "magazine_mm": 120, "tint": "5f4d3a" },
+  "slots": {
+    "sight": ["mount.sight"],
+    "underbarrel": ["mount.rail"]
+  }
+}

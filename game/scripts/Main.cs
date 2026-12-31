@@ -338,7 +338,7 @@ public partial class Main : Node3D
         var kit = _client.Rules!.KitOrFirst(from.Loadout).Held(shot.Slot);
         _sounds.FiredBy(shot.From, kit, shot.At.G());
         if (_figures.TryGetValue(shot.From, out var figure)) figure.Figure.Fired(kit);
-        Launch(new Round(shot.At, shot.Direction, kit), mine: false, shot.From);
+        foreach (var round in Round.Shot(shot.At, shot.Direction, kit)) Launch(round, mine: false, shot.From);
     }
 
     /// <summary>What a side wears in a skirmish. Otherwise null.</summary>
@@ -388,6 +388,8 @@ public partial class Main : Node3D
         _nerves.Blast(_client!.Rules!.Body.Suppression, _camera.GlobalPosition.DistanceTo(at), blast.RadiusM);
     }
 
+    double _lastHit;
+
     void OnDamaged(DamageNews news)
     {
         var me = _client!.Me;
@@ -409,7 +411,9 @@ public partial class Main : Node3D
         if (news.From == me && news.Victim != me)
         {
             _hud.Connected(news.Stopped, news.Died);
-            _sounds.Play(news.Stopped ? "blocked" : "hit");
+            // Pellets that arrive together make one sound.
+            if (_now > _lastHit + 0.04) _sounds.Play(news.Stopped ? "blocked" : "hit");
+            _lastHit = _now;
             _hitText = $"{news.Victim.Name}, {(news.Blast ? "blast" : news.Zone.ToString().ToLowerInvariant())}: {news.Amount:0} damage{(news.Stopped ? ", stopped by armor" : "")}";
         }
         if (news.Died) _hud.Feed($"{by}  >  {news.Victim.Name}{(news.Blast ? "  (grenade)" : news.Zone == Zone.Head ? "  (head)" : "")}");
@@ -563,7 +567,7 @@ public partial class Main : Node3D
             var from = Movement.Eye(_player, Kit.Movement, c.Yaw);
             _sounds.FiredByMe(Kit, from.G(), c.Yaw);
             if (_drawTrails) _trails.Pointing(from.G(), result.Direction.G());
-            Launch(new Round(from, result.Direction, Kit), mine: true, _client!.Me!.Id);
+            foreach (var round in Round.Shot(from, result.Direction, Kit)) Launch(round, mine: true, _client!.Me!.Id);
             _client.SendShot(_arms.Held, from, result.Direction, _tickTime);
         }
         _client!.SendPose(Pose.Of(_player, _arms, c.Yaw, c.Pitch), _tickTime);
@@ -639,7 +643,7 @@ public partial class Main : Node3D
                 if (w.SpeedOut > 0) Trail(w.Exit.G(), w.SpeedOut, new("ffffff"));
             }, b =>
             {
-                if (b.Id != _client.Me!.Id) _sounds.PlayAt("impact_flesh", b.Point.G());
+                if (b.Id != _client.Me!.Id) _sounds.Entered(b.Point.G());
                 Trail(b.Point.G(), b.Wound.SpeedAfter, b.Wound.Stopped ? new("4aa3ff") : new("ff3ad0"));
                 if (mine && _client.Players.TryGetValue((byte)b.Id, out var victim)) _client.SendHit(victim.Id, victim.Life, b.Zone, b.Speed, round.Kit.Weapon.Sidearm ? 1 : 0);
             });
@@ -657,7 +661,7 @@ public partial class Main : Node3D
     /// <summary>An enemy round that goes past close by knocks the view and spoils the aim for a moment.</summary>
     void NearMiss(Round round, int from)
     {
-        if (!Playing || from == _client!.Me!.Id) return;
+        if (!Playing || !round.Lead || from == _client!.Me!.Id) return;
         if (_client.Players.TryGetValue((byte)from, out var who) && who.Team != 0 && who.Team == _client.Me.Team) return;
         var stats = _client.Rules!.Body.Suppression;
         if (round.Passed(_client.Me.Id, Movement.Eye(_player, Kit.Movement, _yaw), stats.NearM) is not { } distance) return;
@@ -671,7 +675,7 @@ public partial class Main : Node3D
         Mark(wall.Point.G());
         if (wall.SpeedOut > 0) Mark(wall.Exit.G());
         if (node is Target target) target.Strike();
-        _sounds.Struck(wall, round.Velocity);
+        _sounds.Struck(wall, round);
         if (!mine) return;
         LastWall = wall;
         if (node is Target) { TargetsStruck++; _hitText = $"plate at {Num.Vector3.Distance(Movement.Eye(_player, Kit.Movement, _yaw), wall.Point):0} m, {wall.SpeedIn:0} m/s"; return; }

@@ -70,7 +70,7 @@ public partial class SoundTour(Main game, bool check) : Node
     void Expect(string scene, params string[] names)
     {
         if (!check) return;
-        var missing = names.Where(n => Sounds.Heard.GetValueOrDefault(n) == 0).ToList();
+        var missing = names.Where(n => n.Split('|').All(one => Sounds.Heard.GetValueOrDefault(one) == 0)).ToList();
         Note(missing.Count == 0, $"{scene}{(missing.Count == 0 ? "" : ", but never heard: " + string.Join(", ", missing))}");
         Sounds.Heard.Clear();
     }
@@ -117,6 +117,25 @@ public partial class SoundTour(Main game, bool check) : Node
         await Single(4, 0.28f, default);
         await Do(0.8f, default);
         Expect("own pistol", "pistol_own", "draw");
+
+        await Loadout("pointman");
+        Cut("Shotgun", new(0, 0, 4));
+        await Do(0.8f, aim);
+        await Single(3, 0.6f, aim);
+        await Do(0.7f, aim);
+        Expect("own shotgun", "shotgun_own");
+        await Loadout("raider");
+        Cut("Submachine gun", new(0, 0, 4));
+        await Do(0.8f, aim);
+        await Do(0.6f, aim with { Fire = true });
+        await Do(0.8f, aim);
+        Expect("own submachine gun", "pistol_own");
+        await Loadout("gunner");
+        Cut("Machine gun", new(0, 0, 4));
+        await Do(1f, aim);
+        await Do(1.2f, aim with { Fire = true });
+        await Do(1f, aim);
+        Expect("own machine gun", "light_rifle_own|heavy_rifle_own");
 
         await Loadout("quiet");
         Cut("Suppressed carbine", new(0, 0, 4));
