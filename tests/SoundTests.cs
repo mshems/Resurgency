@@ -16,6 +16,9 @@ public class SoundTests
         foreach (var name in Mix.Sounds.Keys.Where(n => n != "own_step")) Assert.Contains(name, files);
         foreach (var gun in Mix.Guns.Values)
             foreach (var kind in new[] { "own", "near", "far" }) Assert.Contains($"{gun.Sample}_{kind}", files);
+        // A recorded gun needs all three, or it would change character with distance.
+        foreach (var real in files.Where(f => f.StartsWith("real_")).Select(f => Regex.Replace(f, "_(own|near|far)$", "")).Distinct())
+            foreach (var kind in new[] { "own", "near", "far" }) Assert.Contains($"{real}_{kind}", files);
         foreach (var step in Mix.Steps.Values) Assert.Contains("step_" + step, files);
     }
 

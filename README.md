@@ -89,7 +89,7 @@ Places, weapons and gear are made by code in this repository: `game/scripts/look
 - `server/`: the Linux server program.
 - `game/`: the Godot project that reads input, answers collision questions and draws.
 - `tests/`: tests for `sim/`.
-- `game/sounds/`: every sound, made from scratch by `tools/make_sounds.py` (needs Python with numpy and scipy, and ffmpeg). To use a recording instead, save it over a file under the same name. The game picks one of `name_1`, `name_2` and so on each time, so files can be added or removed.
+- `game/sounds/`: every sound, made from scratch by `tools/make_sounds.py` (needs Python with numpy and scipy, and ffmpeg). The gun sounds that start with `real_` are made by `tools/make_recorded_guns.py` from [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library) by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney (CC0, public domain). `recorded` in `sound/mix.json` switches between the two sets. To use a recording instead, save it over a file under the same name. The game picks one of `name_1`, `name_2` and so on each time, so files can be added or removed.
 
 ```sh
 ./check.sh             # every test, the scripted course, a two-player match at 100 ms delay with 2% loss, a whole co-op round, and a skirmish with 32 people
