@@ -11,6 +11,7 @@ public sealed class Rules
     public required BodyStats Body { get; init; }
     public required MatchStats Match { get; init; }
     public required Catalog Catalog { get; init; }
+    public required SoundStats Sound { get; init; }
     readonly Dictionary<string, Kit?> _made = [];
 
     public required string MatchId { get; init; }
@@ -36,6 +37,7 @@ public sealed class Rules
         {
             Store = store,
             Catalog = new Catalog(store),
+            Sound = SoundStats.Of(store),
             Kits = store.Ids("loadout").ToDictionary(id => id, store.BuildKit),
             Materials = store.Ids("material").ToDictionary(id => id, store.Build<MaterialStats>),
             Body = store.Build<BodyStats>("body.human"),
