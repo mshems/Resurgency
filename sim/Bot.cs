@@ -11,7 +11,7 @@ public readonly record struct Contact(int Id, Pose Pose, Vector3 Head, Vector3 C
 /// </summary>
 public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random)
 {
-    public enum Doing { Guard, Fight, Hide, Search }
+    public enum Doing { Guard, Fight, Hide, Search, Pin, Flank }
 
     const float Think = 0.1f;
     sealed class Memory { public float Noticed; public double SeenAt = -100; public Vector3 At, Going; public bool Visible; }
@@ -23,13 +23,40 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
     float _yaw, _pitch, _onTarget, _strafe;
     Vector2 _error, _wantedError;
     int _target = -1, _burst;
-    bool _crouch;
+    bool _crouch, _pinClear;
+    Vector3 _pinAt;
+    double _pinUntil, _flankUntil;
 
     public Doing State { get; private set; }
     /// <summary>The place to hold, and how far it may wander from there.</summary>
     public Vector3 Post { get; set; }
     public float PostRadius { get; set; } = 6;
     public int Target => _target;
+    /// <summary>Who it is looking at right now.</summary>
+    public (int Id, Vector3 At)? Sees => _target >= 0 && _known.TryGetValue(_target, out var m) && m is { Visible: true, Noticed: >= 1 } ? (_target, m.At) : null;
+    /// <summary>Has a recent idea of where this person is.</summary>
+    public bool Knows(int id) => _known.TryGetValue(id, out var m) && _now - m.SeenAt < 6;
+    public bool GoingAround => State == Doing.Flank;
+    public bool CanTakeOrders => State is Doing.Guard or Doing.Search or Doing.Fight && _now > _hideUntil && _now > _flankUntil && _now > _pinUntil;
+
+    /// <summary>A friend called out where someone is.</summary>
+    public void Told(int who, Vector3 at) => Suspect(who, at);
+
+    /// <summary>Keep firing at where someone was last seen, so that they stay down.</summary>
+    public void Pin(int who, Vector3 at, float seconds)
+    {
+        Suspect(who, at);
+        (_pinAt, _pinUntil) = (at, _now + seconds);
+    }
+
+    /// <summary>Go around by this way and look for them from the side.</summary>
+    public void GoAround(int who, Vector3 at, List<Vector3> way)
+    {
+        Suspect(who, at);
+        (_path, _going, _flankUntil, _pinUntil, State) = (way, way[^1], _now + 16, 0, Doing.Flank);
+        (_stuckAt, _stuckSince) = (_eye, _now);
+    }
+
     public Vector2 View => new(_yaw, _pitch);
 
     public void Spawn(Vector3 at, float yaw, double now)
@@ -38,6 +65,7 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
         _path.Clear();
         (_yaw, _pitch, _target, _burst, _onTarget, _crouch, State) = (yaw, 0, -1, 0, 0, false, Doing.Guard);
         (_going, _stuckAt, _stuckSince, _hideUntil, _searchUntil, _nextWander, _nextThink) = (at, at, now, 0, 0, 0, now + random.NextSingle() * Think);
+        (_pinUntil, _flankUntil) = (0, 0);
         _lookAt = at + Movement.Forward(yaw) * 10;
         _now = now;
     }
@@ -103,6 +131,12 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
         bool low = gun.Rounds < held.Weapon.MagazineRounds * 0.4f;
         if (gun.Rounds == 0 || (low && !visible && now - (seen?.SeenAt ?? -100) > 2)) c.Reload = true;
         if (visible) Shoot(ref c, gun, held, now);
+        else if (State == Doing.Pin && _pinClear)
+        {
+            // Keep enough in the magazine to answer someone who does show up.
+            c.Reload = gun.Rounds == 0;
+            if (gun.Rounds > held.Weapon.MagazineRounds / 4) Shoot(ref c, gun, held, now);
+        }
         else _burst = 0;
         return c;
     }
@@ -157,8 +191,28 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
             _crouch = Arrived(p) && !visible;
             return;
         }
+        if (!visible && _now < _flankUntil)
+        {
+            (State, _crouch) = (Doing.Flank, false);
+            if (!Arrived(p)) return;
+            // In place: search from here rather than walking back at once.
+            (_flankUntil, State, _searchUntil) = (0, Doing.Search, _now + 6);
+            if (seen is not null) Go(p, seen.At);
+            return;
+        }
+        if (!visible && _now < _pinUntil)
+        {
+            State = Doing.Pin;
+            _path.Clear();
+            _crouch = false;
+            // Only when the shots would land near the place, not in the wall right in front.
+            var hit = world.Ray(eye, _pinAt);
+            _pinClear = !hit.Hit || Vector3.Distance(hit.Point, _pinAt) < 3;
+            return;
+        }
         if (visible)
         {
+            (_flankUntil, _pinUntil) = (0, 0);
             if (State != Doing.Fight) { _path.Clear(); _strafeAt = 0; }
             State = Doing.Fight;
             var far = Vector3.Distance(eye, seen!.At);
@@ -174,7 +228,7 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
         if (seen is not null)
         {
             var quiet = _now - seen.SeenAt;
-            if (State is Doing.Fight or Doing.Guard or Doing.Hide)
+            if (State is Doing.Fight or Doing.Guard or Doing.Hide or Doing.Pin or Doing.Flank)
             {
                 // Lost sight: hold the angle for a moment, then maybe go and look.
                 if (quiet < 1.6) { _path.Clear(); _crouch = false; State = Doing.Fight; return; }
@@ -244,6 +298,7 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
 
     void Walk(ref Command c, in PlayerState p, bool visible, double now)
     {
+        if (State == Doing.Pin) return;
         if (State == Doing.Fight) { c.Right = _strafe; return; }
         while (_path.Count > 0 && Flat(_path[0] - p.Position) < (_path.Count > 1 ? 0.45f : 0.3f)) _path.RemoveAt(0);
         if (_path.Count == 0) return;
@@ -256,7 +311,7 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
         var turn = MathF.IEEERemainder(heading - _yaw, MathF.Tau);
         (c.Forward, c.Right) = (MathF.Cos(turn), -MathF.Sin(turn));
         var left = Flat(way) + (_path.Count > 1 ? 5 : 0);
-        c.Sprint = !visible && MathF.Abs(turn) < 0.5f && left > 4 && (State == Doing.Hide || Vector3.Distance(p.Position, Post) > PostRadius + 6) && p.Stamina > 0.3f;
+        c.Sprint = !visible && MathF.Abs(turn) < 0.5f && left > 4 && (State is Doing.Hide or Doing.Flank || Vector3.Distance(p.Position, Post) > PostRadius + 6) && p.Stamina > 0.3f;
     }
 
     static float Flat(Vector3 v) => new Vector2(v.X, v.Z).Length();
@@ -278,7 +333,9 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
         else
         {
             _onTarget = MathF.Max(0, _onTarget - dt * 0.7f);
-            if (seen is not null && now - seen.SeenAt < 6) at = seen.At;
+            if (State == Doing.Pin) at = _pinAt;
+            else if (State == Doing.Flank && _path.Count > 0 && NavGrid.Length(p.Position, _path) > 5) at = Ahead(p, eye);
+            else if (seen is not null && now - seen.SeenAt < 6) at = seen.At;
             else if (_path.Count > 0) at = Ahead(p, eye);
             else
             {
@@ -305,7 +362,7 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
         _pitch += Math.Clamp((pitch - _pitch) * share, -most, most);
         _yaw = MathF.IEEERemainder(_yaw, MathF.Tau);
         (c.Yaw, c.Pitch) = (_yaw, _pitch);
-        c.Aim = (visible && Vector3.Distance(eye, at) > 5) || (State == Doing.Fight && seen is not null);
+        c.Aim = (visible && Vector3.Distance(eye, at) > 5) || State == Doing.Pin || (State == Doing.Fight && seen is not null);
         _aimedAt = at;
     }
 

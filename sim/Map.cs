@@ -99,7 +99,8 @@ public sealed class NavGrid
     }
 
     /// <summary>Corner points from one place to another, or null when there is no way.</summary>
-    public List<Vector3>? Path(Vector3 from, Vector3 to)
+    /// <param name="watched">Places to stay out of where possible; they count as much further to walk.</param>
+    public List<Vector3>? Path(Vector3 from, Vector3 to, Func<Vector3, bool>? watched = null)
     {
         int start = Closest(from), goal = Closest(to);
         if (start < 0 || goal < 0) return null;
@@ -116,6 +117,7 @@ public sealed class NavGrid
             {
                 if (!Joined(at, dx, dz, out var next)) continue;
                 var total = cost[at] + far * (_near[next] ? 1.5f : 1);
+                if (watched is not null && watched(Place(next))) total += far * 4;
                 if (cost.TryGetValue(next, out var old) && old <= total) continue;
                 (cost[next], back[next]) = (total, at);
                 open.Enqueue(next, total + Vector2.Distance(Flat(next), Flat(goal)) / Cell);
@@ -130,12 +132,19 @@ public sealed class NavGrid
         for (int i = 0; i < cells.Count - 1;)
         {
             int j = Math.Min(cells.Count - 1, i + 40);
-            while (j > i + 1 && !Straight(cells[i], cells[j])) j--;
+            while (j > i + 1 && !(Straight(cells[i], cells[j]) && (watched is null || j - i <= 6 || !watched(Place(cells[(i + j) / 2]))))) j--;
             path.Add(Place(cells[j]));
             i = j;
         }
         if (path.Count == 0) path.Add(Place(goal));
         return path;
+    }
+
+    public static float Length(Vector3 from, List<Vector3> path)
+    {
+        float far = 0;
+        foreach (var p in path) (far, from) = (far + Vector3.Distance(from, p), p);
+        return far;
     }
 
     bool Straight(int a, int b)

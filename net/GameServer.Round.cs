@@ -27,6 +27,7 @@ public sealed partial class GameServer
     static readonly string[] BotNames = ["Aster", "Brant", "Corin", "Dorrin", "Ellis", "Farrow", "Garrick", "Hale", "Ivers", "Joss", "Kestrel", "Lorne", "Marrow", "Nyle", "Orrin", "Pike"];
 
     Assault? _round;
+    Squad? _squad;
     BoxWorld? _world;
     NavGrid? _nav;
     readonly List<(Round Round, Player From)> _botRounds = [];
@@ -48,6 +49,7 @@ public sealed partial class GameServer
         _world = Rules.Map!.World();
         _nav = new NavGrid(_world, Rules.Map, Rules.Kits.Values.First().Movement);
         _round = new Assault(assault);
+        _squad = new Squad(Rules.Bot!, _nav, _world, _random);
         foreach (var p in Humans) p.Team = 1;
         _options.Log($"{Rules.Match.Name}: {assault.Points.Length} points, {_nav.Count} places to stand");
     }
@@ -186,10 +188,12 @@ public sealed partial class GameServer
             return new Contact(h.Id, h.Pose, parts[0].Centre, parts[1].Centre);
         }).ToList();
         var point = _round.Current;
+        var entry = _round.Point == 0 ? Rules.Match.SpawnPoints[0] : Rules.Match.Assault!.Points[_round.Point - 1].Spawn[0];
+        _squad!.Step(_now, bots.Select(b => new Squad.Member(b.Id, b.Bot!.Brain, b.Pose.Position)).ToList(), new(point.At[0], point.At[1], point.At[2]), point.RadiusM,
+            new(entry[0], entry[1], entry[2]), _round.Contested || _round.Progress > 0);
         foreach (var p in bots)
         {
             var (soldier, kit) = (p.Bot!, Rules.KitOrFirst(p.Loadout));
-            (soldier.Brain.Post, soldier.Brain.PostRadius) = (new(point.At[0], point.At[1], point.At[2]), point.RadiusM + 4);
             // Running feet can be heard close by.
             foreach (var h in humans)
                 if (h.Pose.Velocity.Length() > 5 && Vector3.Distance(h.Pose.Position, p.Pose.Position) < 12) soldier.Brain.Hear(h.Id, h.Pose.Position + new Vector3(0, 1.3f, 0), 10, p.Pose.Position);
@@ -200,10 +204,10 @@ public sealed partial class GameServer
             var time = (uint)(_now * 1000);
             if (shot.Fired)
             {
-                var from = Movement.Eye(soldier.State, kit.Movement, c.Yaw);
-                _botRounds.Add((new Round(from, shot.Direction, kit.Held(soldier.Arms.Held)), p));
+                var eye = Movement.Eye(soldier.State, kit.Movement, c.Yaw);
+                _botRounds.Add((new Round(eye, shot.Direction, kit.Held(soldier.Arms.Held)), p));
                 Begin(ToClient.Shot);
-                _out.Put(p.Id); _out.Put(time); _out.Put((byte)soldier.Arms.Held); _out.Put(from); _out.Put(shot.Direction);
+                _out.Put(p.Id); _out.Put(time); _out.Put((byte)soldier.Arms.Held); _out.Put(eye); _out.Put(shot.Direction);
                 SendAll();
             }
             (p.Pose, p.PoseTime, p.PoseFresh) = (Pose.Of(soldier.State, soldier.Arms, c.Yaw, c.Pitch), time, true);

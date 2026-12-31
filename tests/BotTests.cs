@@ -127,6 +127,66 @@ public class BotTests
         Assert.Equal(-1, f.Brain.Target);
     }
 
+    /// <summary>Three bots, one contact behind a low wall: one holds it there with fire while another arrives from the side.</summary>
+    [Fact]
+    public void AGroupPinsSomeoneDownAndGoesAround()
+    {
+        var stats = Rules.Store.Build<BotStats>("bot.regular");
+        int around = 0, pinned = 0, came = 0;
+        for (int seed = 0; seed < 8; seed++)
+        {
+            var random = new Random(seed);
+            var squad = new Squad(stats, Nav, World, random);
+            var bots = new[] { new Vector3(0, 0, 8), new Vector3(8, 0, 12), new Vector3(-6, 0, 11) }.Select((at, i) => (Id: 100 + i, Who: new Fighter(seed: seed * 10 + i).At(at, MathF.PI))).ToList();
+            var stood = new Vector3(0, 0, 29);
+            // Shows themselves for two seconds, then lies down behind the sandbags.
+            var up = Someone(stood);
+            var pose = new Pose { Position = stood, Height = 0.45f, Grounded = true };
+            var parts = Hitbox.Parts(pose, Kit.Movement);
+            var down = new Contact(1, pose, parts[0].Centre, parts[1].Centre);
+            bool wentAround = false, didPin = false, arrived = false;
+            for (double now = Dt; now < 16; now += Dt)
+            {
+                squad.Step(now, bots.Select(b => new Squad.Member(b.Id, b.Who.Brain, b.Who.State.Position)).ToList(), V(Assault.Points[0].At), 3.4f, stood, false);
+                foreach (var (_, who) in bots)
+                {
+                    var shot = who.Tick(now, now < 2 ? up : down);
+                    wentAround |= who.Brain.State == Bot.Doing.Flank;
+                    didPin |= shot.Fired && who.Brain.State == Bot.Doing.Pin;
+                    arrived |= now > 3 && who.State.Position.Z > 18 && who.Brain.Sees is not null;
+                }
+            }
+            if (wentAround) around++;
+            if (didPin) pinned++;
+            if (arrived) came++;
+        }
+        Assert.True(around >= 6, $"went around {around} of 8");
+        Assert.True(pinned >= 5, $"pinned {pinned} of 8");
+        Assert.True(came >= 4, $"found them from the side {came} of 8");
+    }
+
+    [Fact]
+    public void DefendersSpreadOutAndComeBackWhenThePointIsPressed()
+    {
+        var bots = Enumerable.Range(0, 5).Select(i => (Id: 100 + i, Who: new Fighter(seed: i).At(V(Assault.Points[1].From[i % 5]), 0))).ToList();
+        var squad = new Squad(Rules.Store.Build<BotStats>("bot.regular"), Nav, World, new Random(3));
+        var at = V(Assault.Points[1].At);
+        void Play(double from, double to, bool pressed)
+        {
+            for (var now = from; now < to; now += Dt)
+            {
+                squad.Step(now, bots.Select(b => new Squad.Member(b.Id, b.Who.Brain, b.Who.State.Position)).ToList(), at, 5, V(Assault.Points[0].Spawn[0]), pressed);
+                foreach (var (_, who) in bots) who.Tick(now);
+            }
+        }
+        Play(Dt, 14, false);
+        var places = bots.Select(b => b.Who.State.Position).ToList();
+        var closest = places.Select(a => places.Where(b => b != a).Min(b => Vector3.Distance(a, b))).Average();
+        Assert.True(closest > 4, $"only {closest:0.0} m apart");
+        Play(14, 26, true);
+        Assert.All(bots, b => Assert.True(Vector3.Distance(b.Who.State.Position, at) < 6.5f, $"still {Vector3.Distance(b.Who.State.Position, at):0.0} m away"));
+    }
+
     [Fact]
     public void ARoundIsWonByTakingEveryPointAndLostWithNobodyLeft()
     {

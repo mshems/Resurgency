@@ -1,0 +1,123 @@
+using System.Numerics;
+
+namespace Resurgency.Sim;
+
+/// <summary>
+/// Lets bots act together. They call out who they see after a moment, share the ground around the point between them,
+/// and answer a contact as a group: some keep firing at where it was last seen while others go around.
+/// It only passes on what one of its members saw or heard.
+/// </summary>
+public sealed class Squad(BotStats stats, NavGrid nav, IWorld world, Random random)
+{
+    public readonly record struct Member(int Id, Bot Brain, Vector3 At);
+    sealed class Sighting { public double First, Last = -100, Told = -100, Moved = -100; public Vector3 At; }
+
+    const float Every = 0.4f;
+    readonly Dictionary<int, Sighting> _seen = [];
+    readonly Dictionary<int, Vector3> _posts = [];
+    double _next;
+    Vector3 _centre;
+
+    /// <summary>Someone standing in the ring brings everyone back to it.</summary>
+    public void Step(double now, IReadOnlyList<Member> members, Vector3 centre, float radius, Vector3 threatFrom, bool pressed)
+    {
+        if (now < _next || members.Count == 0) return;
+        _next = now + Every;
+        Share(members, centre, radius, threatFrom, pressed);
+        foreach (var id in _seen.Where(s => now - s.Value.Last > 15).Select(s => s.Key).ToList()) _seen.Remove(id);
+        foreach (var m in members)
+            if (m.Brain.Sees is { } it)
+            {
+                if (!_seen.TryGetValue(it.Id, out var s)) _seen[it.Id] = s = new();
+                if (now - s.Last > 4) s.First = now;
+                (s.At, s.Last) = (it.At, now);
+            }
+        foreach (var (id, s) in _seen)
+        {
+            if (now - s.First < stats.CalloutS) continue;
+            if (now - s.Last < 0.1 && now - s.Told > 1.2)
+            {
+                s.Told = now;
+                var finder = members.FirstOrDefault(m => m.Brain.Sees?.Id == id);
+                foreach (var m in members)
+                    if (m.Id != finder.Id && Vector3.Distance(m.At, finder.At) < stats.CalloutM) m.Brain.Told(id, s.At + Fuzz(1.2f));
+            }
+            // One move per contact at a time.
+            if (now - s.Last < 5 && now - s.Moved > 9 && !pressed && Vector3.Distance(s.At, centre) < stats.SightM) Move(now, id, s, members);
+        }
+    }
+
+    Vector3 Fuzz(float size) => new((random.NextSingle() - 0.5f) * 2 * size, 0, (random.NextSingle() - 0.5f) * 2 * size);
+
+    /// <summary>Gives everyone their own piece of ground: the first inside the ring, the rest apart from each other and able to see something.</summary>
+    void Share(IReadOnlyList<Member> members, Vector3 centre, float radius, Vector3 threatFrom, bool pressed)
+    {
+        if (Vector3.Distance(centre, _centre) > 0.5f) { _posts.Clear(); _centre = centre; }
+        foreach (var id in _posts.Keys.Where(id => members.All(m => m.Id != id)).ToList()) _posts.Remove(id);
+        foreach (var m in members)
+        {
+            if (!_posts.TryGetValue(m.Id, out var post)) _posts[m.Id] = post = _posts.Values.Any(p => p == centre) ? Pick(centre, radius, threatFrom) : centre;
+            (m.Brain.Post, m.Brain.PostRadius) = pressed ? (centre, MathF.Max(0.5f, radius - 3)) : post == centre ? (centre, radius) : (post, 3);
+        }
+    }
+
+    Vector3 Pick(Vector3 centre, float radius, Vector3 threatFrom)
+    {
+        var (best, most) = (centre, float.MinValue);
+        foreach (var spot in nav.Around(centre, radius + stats.SpreadM, 24, random, besideCover: true))
+        {
+            var apart = _posts.Values.Select(p => Vector3.Distance(p, spot)).DefaultIfEmpty(10).Min();
+            var eye = spot + new Vector3(0, 1.6f, 0);
+            var way = Vector3.Normalize((threatFrom - spot) with { Y = 0 });
+            float view = 0;
+            for (int i = -2; i <= 2; i++)
+            {
+                var a = i * 0.35f;
+                var dir = new Vector3(way.X * MathF.Cos(a) - way.Z * MathF.Sin(a), 0, way.X * MathF.Sin(a) + way.Z * MathF.Cos(a));
+                var hit = world.Ray(eye, eye + dir * 30);
+                view += (hit.Hit ? Vector3.Distance(eye, hit.Point) : 30) / 30;
+            }
+            var worth = MathF.Min(apart, 9) / 9 * 2 + view / 5 * 1.5f + random.NextSingle() * 0.5f;
+            if (worth > most) (most, best) = (worth, spot);
+        }
+        return best;
+    }
+
+    void Move(double now, int id, Sighting s, IReadOnlyList<Member> members)
+    {
+        var free = members.Where(m => m.Brain.CanTakeOrders && m.Brain.Sees is null && Vector3.Distance(m.At, s.At) < 45).OrderBy(m => Vector3.Distance(m.At, s.At)).ToList();
+        var watching = members.Where(m => m.Brain.Knows(id)).OrderBy(m => Vector3.Distance(m.At, s.At)).ToList();
+        if (watching.Count == 0) return;
+        // Whoever has it in view, or is closest, holds it there; the angle is measured from them.
+        var holder = watching.FirstOrDefault(m => m.Brain.Sees?.Id == id) is { Brain: not null } looking ? looking : watching[0];
+        var most = (int)MathF.Round(members.Count * stats.FlankShare);
+        int sent = 0;
+        foreach (var m in free)
+        {
+            if (sent >= most) break;
+            if (m.Id == holder.Id || Way(m.At, holder.At, s.At) is not { } way) continue;
+            m.Brain.GoAround(id, s.At, way);
+            sent++;
+        }
+        if (sent == 0) return;
+        s.Moved = now;
+        foreach (var m in watching.Where(m => !m.Brain.GoingAround).Take(2)) m.Brain.Pin(id, s.At, stats.PinS);
+    }
+
+    /// <summary>A way to a spot that sees the contact from the side, staying out of its view where possible.</summary>
+    List<Vector3>? Way(Vector3 from, Vector3 holder, Vector3 contact)
+    {
+        var line = Vector3.Normalize((holder - contact) with { Y = 0 });
+        var ground = contact with { Y = 0 };
+        var watched = new Dictionary<Vector3, bool>();
+        bool Watched(Vector3 at) => watched.TryGetValue(at, out var w) ? w : watched[at] = !world.Ray(contact, at + new Vector3(0, 1.2f, 0)).Hit;
+        foreach (var spot in nav.Around(ground, 17, 24, random, besideCover: true).Where(p => Vector3.Distance(p, ground) > 7).OrderBy(p => Vector3.Distance(p, from)))
+        {
+            // More than about 50 degrees to the side of the one who holds it.
+            if (Vector3.Dot(Vector3.Normalize((spot - contact) with { Y = 0 }), line) > 0.64f) continue;
+            if (world.Ray(spot + new Vector3(0, 1.6f, 0), contact).Hit) continue;
+            if (nav.Path(from, spot, Watched) is { Count: > 0 } path) return NavGrid.Length(from, path) < 55 ? path : null;
+        }
+        return null;
+    }
+}
