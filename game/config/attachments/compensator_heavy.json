@@ -1,0 +1,14 @@
+// Tames the climb, and tells everyone where you are.
+{
+  "id": "attachment.compensator_heavy",
+  "name": "Heavy compensator",
+  "fits": "thread.heavy",
+  "look": "brake",
+  "modifiers": [
+    { "stat": "recoil.pitch_deg", "op": "mul", "value": 0.75 },
+    { "stat": "recoil.yaw_deg", "op": "mul", "value": 0.85 },
+    { "stat": "loudness", "op": "mul", "value": 1.25 },
+    { "stat": "length_m", "op": "add", "value": 0.06 },
+    { "stat": "weight_kg", "op": "add", "value": 0.18 }
+  ]
+}

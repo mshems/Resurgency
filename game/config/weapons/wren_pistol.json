@@ -5,6 +5,7 @@
   "caliber": "cal.pistol",
   "barrel_mm": 115,
   "slots": {
-    "muzzle": ["thread.pistol"]
+    "muzzle": ["thread.pistol"],
+    "magazine": ["magazine.pistol"]
   }
 }

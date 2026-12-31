@@ -462,6 +462,27 @@ public partial class Main : Node3D
         foreach (var box in point.Supplies) _thrown.Burst(frag, ((box.Min + box.Max) / 2) with { Y = box.Max.Y + 0.04f }, _now);
     }
 
+    static readonly StandardMaterial3D Char = new()
+    {
+        AlbedoColor = new("14100e"), Roughness = 1, Transparency = BaseMaterial3D.TransparencyEnum.Alpha, Uv1Triplanar = true, Uv1Scale = Vector3.One * 0.7f,
+        AlbedoTexture = new NoiseTexture2D { Seamless = true, Noise = new FastNoiseLite { Frequency = 0.03f }, ColorRamp = new Gradient { Offsets = [0, 0.55f, 1], Colors = [new("ffffff66"), new("ffffffb8"), new("fffffff0")] } },
+    };
+    readonly List<MeshInstance3D> _burnt = [];
+
+    /// <summary>Puts a charred shell around the crates that have been destroyed. Worked out from the round, so latecomers see it too.</summary>
+    void ShowBurnt(MapBox[] boxes)
+    {
+        if (_burnt.Count == boxes.Length) return;
+        foreach (var old in _burnt) old.QueueFree();
+        _burnt.Clear();
+        foreach (var b in boxes)
+        {
+            var shell = new MeshInstance3D { Mesh = new BoxMesh { Size = (b.Max - b.Min).G() + Vector3.One * 0.09f }, Position = ((b.Min + b.Max) / 2).G(), MaterialOverride = Char };
+            AddChild(shell);
+            _burnt.Add(shell);
+        }
+    }
+
     void OnSkirmish(SkirmishStats stats, RoundState before, RoundState now)
     {
         if (now.Phase == Phase.Ready && before.Phase != Phase.Ready) { ClearRounds(); _hud.Announce("", 0); }
@@ -830,6 +851,7 @@ public partial class Main : Node3D
             else if (i < skirmish.Points.Length) _objectives[i].Show(match.Skirmish!.Points[i], skirmish.Points[i], _client.Me!.Team, skirmish.Points[i].Owner != _client.Me.Team && !Skirmish.Open(match.Skirmish, skirmish.Points, i, _client.Me.Team), _camera.GlobalPosition);
             else _objectives[i].Visible = false;
         }
+        ShowBurnt(match.Assault?.Points.Take(_client.Round.Phase is Phase.Ready or Phase.None ? 0 : _client.Round.Point).Where(p => p.IsSupplies).SelectMany(p => p.Supplies).ToArray() ?? []);
         _hud.Round = match.Assault is { } assault ? RoundText(_client.Round, assault) : skirmish is not null && _client.Round.Phase == Phase.Live ? SkirmishText(_client.Round, skirmish, match.Skirmish!) : "";
         _hud.Results = match.HasRounds && Over ? ResultText(_client.Round, match) : null;
         bool scores = !Over && Script is null && Input.IsPhysicalKeyPressed(Key.Tab);

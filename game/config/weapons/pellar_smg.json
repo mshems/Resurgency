@@ -22,6 +22,7 @@
   "slots": {
     "muzzle": ["thread.pistol"],
     "underbarrel": ["mount.rail"],
-    "sight": ["mount.sight"]
+    "sight": ["mount.sight"],
+    "magazine": ["magazine.smg"]
   }
 }

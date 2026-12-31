@@ -139,8 +139,32 @@ public class ConfigTests
                 var pick = c.Weapons[id].Sidearm ? new Pick(usual.Primary, gun, "armor.none") : new Pick(gun, null, "armor.none");
                 Assert.Equal(pick.ToString(), rules.KitOrFirst(pick.ToString()).Id);
                 tried++;
+                // Each part by itself: it changes something the player pays for, and something they gain.
+                foreach (var one in c.Weapons[id].Slots.Keys.SelectMany(s => c.Fitting(id, s)).Distinct())
+                {
+                    var with = new GunChoice { Weapon = id, Ammo = ammo, Attachments = [one] };
+                    var single = c.Weapons[id].Sidearm ? new Pick(usual.Primary, with, "armor.none") : new Pick(with, null, "armor.none");
+                    var kit = rules.KitOrFirst(single.ToString());
+                    Assert.Equal(single.ToString(), kit.Id);
+                    var (w, plain) = (kit.Held(c.Weapons[id].Sidearm ? 1 : 0).Weapon, c.Weapons[id]);
+                    Assert.True(w.WeightKg != plain.WeightKg, $"{one} weighs nothing on {id}");
+                    Assert.InRange(w.AimTimeS, plain.AimTimeS * 0.7f, plain.AimTimeS * 1.6f);
+                }
             }
         Assert.True(tried >= 12);
+    }
+
+    /// <summary>A longer barrel is a faster round, and that decides what it goes through.</summary>
+    [Fact]
+    public void ABarrelChangesWhatARoundGoesThrough()
+    {
+        var rules = Rules.Build(ConfigStore.Load(Shipped.Folder));
+        Kit With(params string[] parts) => rules.KitOrFirst(new Pick(new() { Weapon = "weapon.harrow_carbine", Ammo = "ammo.light_rifle_ball", Attachments = parts }, null, "armor.none").ToString());
+        var (stub, plain, longer) = (With("attachment.stub_barrel_light"), With(), With("attachment.long_barrel_light"));
+        Assert.True(stub.MuzzleSpeed < plain.MuzzleSpeed - 40 && plain.MuzzleSpeed < longer.MuzzleSpeed - 60, $"{stub.MuzzleSpeed} {plain.MuzzleSpeed} {longer.MuzzleSpeed}");
+        Assert.True(stub.Weapon.AimTimeS < plain.Weapon.AimTimeS && plain.Weapon.AimTimeS < longer.Weapon.AimTimeS);
+        float Through(Kit k) => Ballistics.Penetration(k.Ammo, k.MuzzleSpeed);
+        Assert.True(Through(longer) > Through(plain) * 1.15f, $"{Through(stub)} {Through(plain)} {Through(longer)}");
     }
 
     [Fact]

@@ -1,0 +1,14 @@
+// For when the sidearm has to last.
+{
+  "id": "attachment.extended_magazine_pistol",
+  "name": "25-round magazine",
+  "fits": "magazine.pistol",
+  "modifiers": [
+    { "stat": "magazine_rounds", "op": "set", "value": 25 },
+    { "stat": "look.magazine_mm", "op": "add", "value": 60 },
+    { "stat": "reload_time_s", "op": "mul", "value": 1.15 },
+    { "stat": "draw_time_s", "op": "mul", "value": 1.1 },
+    { "stat": "magazine_kg", "op": "add", "value": 0.12 },
+    { "stat": "weight_kg", "op": "add", "value": 0.15 }
+  ]
+}

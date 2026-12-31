@@ -1,0 +1,14 @@
+// Faster rounds: they hit harder and beat armor that stops the short one. Slower to swing around.
+{
+  "id": "attachment.long_barrel_light",
+  "name": "Long barrel",
+  "fits": "barrel.light",
+  "modifiers": [
+    { "stat": "barrel_mm", "op": "add", "value": 140 },
+    { "stat": "length_m", "op": "add", "value": 0.14 },
+    { "stat": "aim_time_s", "op": "mul", "value": 1.12 },
+    { "stat": "draw_time_s", "op": "mul", "value": 1.08 },
+    { "stat": "recoil.pitch_deg", "op": "mul", "value": 0.93 },
+    { "stat": "weight_kg", "op": "add", "value": 0.45 }
+  ]
+}

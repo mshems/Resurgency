@@ -1,0 +1,13 @@
+// For the far end of the harbor. Slow to bring up and heavy.
+{
+  "id": "attachment.scope_4x",
+  "name": "4x scope",
+  "fits": "mount.sight",
+  "look": "scope",
+  "modifiers": [
+    { "stat": "zoom", "op": "set", "value": 4 },
+    { "stat": "aim_time_s", "op": "mul", "value": 1.4 },
+    { "stat": "sway_deg", "op": "mul", "value": 1.15 },
+    { "stat": "weight_kg", "op": "add", "value": 0.7 }
+  ]
+}

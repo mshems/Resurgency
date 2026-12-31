@@ -1,0 +1,15 @@
+// Quick through doors. Loses speed, and with it damage and penetration, and barks.
+{
+  "id": "attachment.stub_barrel_light",
+  "name": "Stub barrel",
+  "fits": "barrel.light",
+  "modifiers": [
+    { "stat": "barrel_mm", "op": "add", "value": -98 },
+    { "stat": "length_m", "op": "add", "value": -0.1 },
+    { "stat": "aim_time_s", "op": "mul", "value": 0.9 },
+    { "stat": "draw_time_s", "op": "mul", "value": 0.9 },
+    { "stat": "recoil.pitch_deg", "op": "mul", "value": 1.12 },
+    { "stat": "loudness", "op": "mul", "value": 1.15 },
+    { "stat": "weight_kg", "op": "add", "value": -0.3 }
+  ]
+}

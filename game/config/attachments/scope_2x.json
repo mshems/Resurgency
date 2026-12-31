@@ -1,0 +1,12 @@
+// A little closer without giving up the room.
+{
+  "id": "attachment.scope_2x",
+  "name": "2x scope",
+  "fits": "mount.sight",
+  "look": "scope",
+  "modifiers": [
+    { "stat": "zoom", "op": "set", "value": 2 },
+    { "stat": "aim_time_s", "op": "mul", "value": 1.12 },
+    { "stat": "weight_kg", "op": "add", "value": 0.35 }
+  ]
+}

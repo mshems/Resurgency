@@ -1,0 +1,14 @@
+// Empties in under four seconds instead of just over two.
+{
+  "id": "attachment.extended_magazine_smg",
+  "name": "50-round magazine",
+  "fits": "magazine.smg",
+  "modifiers": [
+    { "stat": "magazine_rounds", "op": "set", "value": 50 },
+    { "stat": "look.magazine_mm", "op": "add", "value": 70 },
+    { "stat": "reload_time_s", "op": "mul", "value": 1.2 },
+    { "stat": "aim_time_s", "op": "mul", "value": 1.08 },
+    { "stat": "magazine_kg", "op": "add", "value": 0.2 },
+    { "stat": "weight_kg", "op": "add", "value": 0.3 }
+  ]
+}
