@@ -65,6 +65,9 @@ public partial class Menu : CanvasLayer
         _matches.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         row.AddChild(_matches);
         _start.AddChild(row);
+        Choice("Bots", _levels);
+        Choice("How many at once", _counts);
+        foreach (var n in Counts) _counts.AddItem(n == 0 ? "As the match says" : $"{n}");
         var buttons = new HBoxContainer();
         buttons.AddThemeConstantOverride("separation", 10);
         _start.AddChild(buttons);
@@ -102,6 +105,22 @@ public partial class Menu : CanvasLayer
         Open(false);
     }
 
+    void Choice(string text, OptionButton from)
+    {
+        var row = new HBoxContainer();
+        row.AddChild(new Label { Text = text, CustomMinimumSize = new(150, 0) });
+        from.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        row.AddChild(from);
+        _start.AddChild(row);
+    }
+
+    static readonly int[] Counts = [0, 8, 16, 24, 32, 48];
+    readonly OptionButton _levels = new(), _counts = new();
+    readonly List<string> _levelIds = [];
+    /// <summary>The chosen bot difficulty, and how many bots at once, 0 for what the match file says.</summary>
+    public string Level => _levels.Selected >= 0 && _levels.Selected < _levelIds.Count ? _levelIds[_levels.Selected] : "";
+    public int Bots => Counts[Math.Max(0, _counts.Selected)];
+
     void Row(string text, LineEdit edit)
     {
         var row = new HBoxContainer();
@@ -124,6 +143,8 @@ public partial class Menu : CanvasLayer
         file.SetValue("player", "name", _name.Text);
         file.SetValue("server", "address", _address.Text);
         file.SetValue("player", "kit", _kit);
+        file.SetValue("bots", "level", Level);
+        file.SetValue("bots", "count", Bots);
         file.Save(Saved);
     }
 
@@ -140,6 +161,16 @@ public partial class Menu : CanvasLayer
         try
         {
             var store = Sim.ConfigStore.Load(folder);
+            var file = new ConfigFile();
+            file.Load(Saved);
+            var level = file.GetValue("bots", "level", "bot.regular").AsString();
+            foreach (var (id, name) in Sim.Rules.Levels(store))
+            {
+                _levelIds.Add(id);
+                _levels.AddItem(name);
+                if (id == level) _levels.Selected = _levelIds.Count - 1;
+            }
+            _counts.Selected = Math.Max(0, Array.IndexOf(Counts, file.GetValue("bots", "count", 0).AsInt32()));
             foreach (var id in store.Ids("match"))
             {
                 _matchIds.Add(id);

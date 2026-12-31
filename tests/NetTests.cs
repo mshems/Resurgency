@@ -222,6 +222,28 @@ public class NetTests
         Assert.Equal(8, b.Round.Respawns);
     }
 
+    [Fact]
+    public void ARoundCanBeFilledWithManyBotsOfAChosenLevel()
+    {
+        Assert.Equal(["Easy", "Regular", "Hard", "Veteran"], Rules.Levels(ConfigStore.Load(Shipped.Folder)).Select(l => l.Name));
+        using var server = new GameServer(new() { Port = 0, ConfigFolder = Shipped.Folder, Match = "market", Level = "hard", Bots = 32 });
+        using var a = new GameClient();
+        a.Connect("127.0.0.1", server.Port, "Ana", "", "loadout.rifleman");
+        var clock = Stopwatch.StartNew();
+        while (a.Players.Values.Count(p => p.IsBot && p.Alive) < 32)
+        {
+            Assert.True(clock.Elapsed.TotalSeconds < 10, "Timed out");
+            server.Tick(clock.Elapsed.TotalSeconds);
+            a.Poll(clock.Elapsed.TotalSeconds);
+            Thread.Sleep(2);
+        }
+        Assert.Equal("Hard", a.Level);
+        Assert.True(server.CurrentRound!.Reinforcements >= 24);
+        // Each has room of its own.
+        var at = server.Players.Where(p => p.Bot is not null).Select(p => p.SpawnedFrom).ToList();
+        Assert.All(at, x => Assert.Equal(1, at.Count(y => Vector3.Distance(x, y) < 0.5f)));
+    }
+
     /// <summary>A copy of the shipped files with quick rounds and no bots.</summary>
     static string QuickRounds()
     {

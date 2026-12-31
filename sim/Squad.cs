@@ -13,9 +13,12 @@ public sealed class Squad(BotStats stats, NavGrid nav, IWorld world, Random rand
     sealed class Sighting { public double First, Last = -100, Told = -100, Moved = -100, Tossed = -100, Screened = -100, Wondered = -100, Considered = -100; public Vector3 At; }
 
     const float Every = 0.4f;
+    /// <summary>Working out a throw or a way around takes time, so only this many are asked at once. More get a turn at the next chance.</summary>
+    const int Tries = 2;
     readonly Dictionary<int, Sighting> _seen = [];
     readonly Dictionary<int, Vector3> _posts = [];
     double _next;
+    int _size;
     Vector3 _centre;
 
     /// <summary>Someone standing in the ring brings everyone back to it.</summary>
@@ -23,6 +26,7 @@ public sealed class Squad(BotStats stats, NavGrid nav, IWorld world, Random rand
     {
         if (now < _next || members.Count == 0) return;
         _next = now + Every;
+        _size = members.Count;
         Share(members, centre, radius, threatFrom, pressed);
         foreach (var id in _seen.Where(s => now - s.Value.Last > 15).Select(s => s.Key).ToList()) _seen.Remove(id);
         foreach (var m in members)
@@ -75,7 +79,7 @@ public sealed class Squad(BotStats stats, NavGrid nav, IWorld world, Random rand
     Vector3 Pick(Vector3 centre, float radius, Vector3 threatFrom)
     {
         var (best, most) = (centre, float.MinValue);
-        foreach (var spot in nav.Around(centre, radius + stats.SpreadM, 24, random, besideCover: true))
+        foreach (var spot in nav.Around(centre, radius + stats.SpreadM * MathF.Max(1, MathF.Sqrt(_size / 6f)), 24, random, besideCover: true))
         {
             var apart = _posts.Values.Select(p => Vector3.Distance(p, spot)).DefaultIfEmpty(10).Min();
             var eye = spot + new Vector3(0, 1.6f, 0);
@@ -98,7 +102,7 @@ public sealed class Squad(BotStats stats, NavGrid nav, IWorld world, Random rand
     void Throw(double now, Sighting s, IReadOnlyList<Member> members)
     {
         var ground = s.At with { Y = 0.1f };
-        foreach (var m in members.Where(m => m.Brain.Frag is not null && m.Brain.CanThrow && m.Brain.Sees is null).OrderBy(m => Vector3.Distance(m.At, s.At)))
+        foreach (var m in members.Where(m => m.Brain.Frag is not null && m.Brain.CanThrow && m.Brain.Sees is null).OrderBy(m => Vector3.Distance(m.At, s.At)).Where(m => Vector3.Distance(m.At, s.At) is > 8 and < 34).Take(Tries))
         {
             var (slot, grenade, eye) = m.Brain.Frag!.Value;
             var safe = grenade.Blast!.RadiusM;
@@ -118,10 +122,10 @@ public sealed class Squad(BotStats stats, NavGrid nav, IWorld world, Random rand
         if (watching.Count == 0) return;
         // Whoever has it in view, or is closest, holds it there; the angle is measured from them.
         var holder = watching.FirstOrDefault(m => m.Brain.Sees?.Id == id) is { Brain: not null } looking ? looking : watching[0];
-        var most = (int)MathF.Round(members.Count * stats.FlankShare);
+        var most = Math.Min(4, (int)MathF.Round(members.Count * stats.FlankShare));
         int sent = 0;
         Vector3? crossing = null;
-        foreach (var m in free)
+        foreach (var m in free.Take(most + Tries))
         {
             if (sent >= most) break;
             if (m.Id == holder.Id || Way(m.At, holder.At, s.At) is not { } way) continue;
@@ -131,7 +135,7 @@ public sealed class Squad(BotStats stats, NavGrid nav, IWorld world, Random rand
         }
         if (sent == 0) return;
         s.Moved = now;
-        foreach (var m in watching.Where(m => !m.Brain.GoingAround).Take(2)) m.Brain.Pin(id, s.At, stats.PinS);
+        foreach (var m in watching.Where(m => !m.Brain.GoingAround).Take(Math.Max(2, members.Count / 6))) m.Brain.Pin(id, s.At, stats.PinS);
         if (crossing is { } open && now - s.Screened > 14 && random.NextSingle() < stats.SmokeChance) Hide(now, s, open, members);
     }
 
@@ -150,7 +154,7 @@ public sealed class Squad(BotStats stats, NavGrid nav, IWorld world, Random rand
         var length = line.Length();
         if (length < 9) return;
         var ground = (place + line / length * MathF.Min(6, length / 2)) with { Y = 0.1f };
-        foreach (var m in members.Where(m => m.Brain.Screen is not null && m.Brain.CanThrow && m.Brain.Sees is null).OrderBy(m => Vector3.Distance(m.At, ground)))
+        foreach (var m in members.Where(m => m.Brain.Screen is not null && m.Brain.CanThrow && m.Brain.Sees is null).OrderBy(m => Vector3.Distance(m.At, ground)).Take(Tries))
         {
             var (slot, grenade, eye) = m.Brain.Screen!.Value;
             if (Vector3.Distance(m.At, ground) > 30 || Toss.Find(world, grenade, eye, ground, 3) is not { } plan) continue;
@@ -165,8 +169,9 @@ public sealed class Squad(BotStats stats, NavGrid nav, IWorld world, Random rand
     {
         var line = Vector3.Normalize((holder - contact) with { Y = 0 });
         var ground = contact with { Y = 0 };
-        var watched = new Dictionary<Vector3, bool>();
-        bool Watched(Vector3 at) => watched.TryGetValue(at, out var w) ? w : watched[at] = !world.Ray(contact, at + new Vector3(0, 1.2f, 0)).Hit;
+        // Judged for each square metre, which is close enough and saves most of the work.
+        var watched = new Dictionary<(int, int), bool>();
+        bool Watched(Vector3 at) => watched.TryGetValue(((int)MathF.Floor(at.X), (int)MathF.Floor(at.Z)), out var w) ? w : watched[((int)MathF.Floor(at.X), (int)MathF.Floor(at.Z))] = !world.Ray(contact, at + new Vector3(0, 1.2f, 0)).Hit;
         foreach (var spot in nav.Around(ground, 17, 24, random, besideCover: true).Where(p => Vector3.Distance(p, ground) > 7).OrderBy(p => Vector3.Distance(p, from)))
         {
             // More than about 50 degrees to the side of the one who holds it.

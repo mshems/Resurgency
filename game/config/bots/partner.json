@@ -3,6 +3,7 @@
   "id": "bot.partner",
   "extends": ["bot.regular"],
   "name": "Partner",
+  "level": 0,
   "sight_m": 90,
   "reaction_s": 0.25,
   "aim_error_deg": 0.6,

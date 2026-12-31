@@ -230,6 +230,8 @@ public sealed class DummyStats
 public sealed class BotStats
 {
     public required string Name { get; init; }
+    /// <summary>Its place in the list of difficulties to choose from, easiest first. 0 leaves it out.</summary>
+    [Limits(0, 100)] public float Level { get; init; }
     public required string[] Loadouts { get; init; }
     [Limits(5, 300)] public required float SightM { get; init; }
     [Limits(20, 360)] public required float ViewDeg { get; init; }
@@ -285,7 +287,7 @@ public sealed class AssaultStats
     [Limits(0, 60)] public float StartS { get; init; }
     /// <summary>How long the results stay up. Shorter once everyone has voted for the next match.</summary>
     [Limits(1, 120)] public required float RestartS { get; init; }
-    [Limits(0, 24)] public required float Bots { get; init; }
+    [Limits(0, 64)] public required float Bots { get; init; }
     [Limits(0, 10)] public float BotsPerExtraPlayer { get; init; }
     [Limits(0, 100)] public required float Reinforcements { get; init; }
     [Limits(0, 50)] public float ReinforcementsPerExtraPlayer { get; init; }

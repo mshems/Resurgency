@@ -1,0 +1,23 @@
+// Punishes every mistake.
+{
+  "id": "bot.veteran",
+  "extends": ["bot.regular"],
+  "name": "Veteran",
+  "level": 4,
+  "sight_m": 95,
+  "view_deg": 130,
+  "reaction_s": 0.24,
+  "aim_error_deg": 0.55,
+  "first_shot_error": 2.3,
+  "settle_s": 0.45,
+  "turn_deg_s": 340,
+  "burst_pause_s": 0.35,
+  "bravery": 0.65,
+  "callout_s": 0.5,
+  "callout_m": 50,
+  "flank_share": 0.5,
+  "grenade_chance": 0.8,
+  "smoke_chance": 0.85,
+  "shaken_error": 0.7,
+  "duck_when_shaken": 0.9
+}

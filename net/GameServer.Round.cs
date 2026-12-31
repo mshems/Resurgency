@@ -59,12 +59,17 @@ public sealed partial class GameServer
         if (Rules.Match.Assault is not { } assault) { foreach (var p in Humans.ToList()) { p.Team = 0; Describe(p); SendAll(); } return; }
         _world = Rules.Map!.World();
         _nav = new NavGrid(_world, Rules.Map, Rules.Kits.Values.First().Movement);
-        _round = new Assault(assault);
-        _squad = new Squad(Rules.Bot!, _nav, _world, _random);
+        BotStats = Chosen(Rules);
+        _round = new Assault(assault, _options.Bots);
+        _squad = new Squad(BotStats!, _nav, _world, _random);
         foreach (var p in Humans) p.Team = 1;
         foreach (var p in Humans.ToList()) { Describe(p); SendAll(); }
         _options.Log($"{Rules.Match.Name}: {assault.Points.Length} points, {_nav.Count} places to stand");
     }
+
+    /// <summary>The difficulty asked for, or the one the match file names.</summary>
+    BotStats? Chosen(Rules rules) => rules.Bot is null || _options.Level == "" ? rules.Bot
+        : rules.Store.Build<BotStats>(_options.Level.StartsWith("bot.") ? _options.Level : "bot." + _options.Level);
 
     void Remove(Player p)
     {
@@ -97,15 +102,15 @@ public sealed partial class GameServer
 
     void FillBots()
     {
-        var want = Assault.Bots(Rules.Match.Assault!, Humans.Count());
+        var want = _round!.Bots(Humans.Count());
         for (int i = Bots.Count(); i < want; i++)
         {
             var id = (byte)Enumerable.Range(FirstBot, 100).First(n => !_players.ContainsKey((byte)n));
-            var kits = Rules.Bot!.Loadouts;
+            var kits = BotStats!.Loadouts;
             var bot = new Player
             {
                 Id = id, Name = BotNames[(id - FirstBot) % BotNames.Length], Team = 2, Loadout = kits[_random.Next(kits.Length)],
-                Bot = new Soldier(new Bot(Rules.Bot, _nav!, _world!, _random, _smoke)),
+                Bot = new Soldier(new Bot(BotStats, _nav!, _world!, _random, _smoke)),
             };
             _players[id] = bot;
             Describe(bot);
@@ -132,13 +137,16 @@ public sealed partial class GameServer
             // Avoid standing inside a friend.
             return list.MaxBy(at => Humans.Where(o => o != p && o.Alive).Select(o => Vector3.Distance(o.Pose.Position, new(at[0], at[1], at[2]))).DefaultIfEmpty(_random.NextSingle() * 0.01f).Min());
         }
-        // Defenders arrive where nobody is looking, if there is such a place.
+        // Defenders arrive where nobody is looking, if there is such a place, and never on top of each other.
         var from = _round.Current.From;
         bool Seen(float[] at) => Humans.Any(h => h.Alive && !_world!.Ray(h.Pose.Position + new Vector3(0, 1.6f, 0), new Vector3(at[0], at[1] + 1.3f, at[2])).Hit);
-        var ways = from.Where(at => !Seen(at) && Bots.All(b => b == p || !b.Alive || Vector3.Distance(b.Pose.Position, new(at[0], at[1], at[2])) > 1)).ToArray();
-        if (ways.Length == 0) ways = from;
-        var pick = ways[_random.Next(ways.Length)];
-        return pick;
+        bool Free(Vector3 at) => Bots.All(b => b == p || !b.Alive || Vector3.Distance(b.Pose.Position, at) > 1);
+        var ways = from.OrderBy(_ => _random.Next()).OrderBy(at => Seen(at) ? 1 : 0).ToArray();
+        foreach (var way in ways) if (Free(new(way[0], way[1], way[2]))) return way;
+        foreach (var way in ways)
+            foreach (var spot in _nav!.Around(new(way[0], way[1], way[2]), 6, 16, _random, besideCover: false))
+                if (Free(spot) && _nav.Path(spot, new(way[0], way[1], way[2])) is not null) return [spot.X, spot.Y, spot.Z, way[3]];
+        return ways[0];
     }
 
     void Redeploy(Player p, string loadout)
@@ -329,7 +337,7 @@ public sealed partial class GameServer
                 continue;
             }
             // Bots that can see it land near them notice after a moment, and move.
-            if (g.Stats.Blast is not { } danger || g.Age < 0.5f + Rules.Bot!.ReactionS) continue;
+            if (g.Stats.Blast is not { } danger || g.Age < 0.5f + BotStats!.ReactionS) continue;
             foreach (var b in bots)
             {
                 if (!b.Alive || f.Noticed.Contains(b.Id) || Vector3.Distance(b.Pose.Position, g.Position) > danger.RadiusM) continue;

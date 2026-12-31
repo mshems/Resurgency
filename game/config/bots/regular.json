@@ -2,6 +2,8 @@
 {
   "id": "bot.regular",
   "name": "Regular",
+  // Its place in the list of difficulties. The other levels are files that change only what differs from this one.
+  "level": 2,
   "loadouts": ["loadout.rifleman", "loadout.scout", "loadout.quiet"],
   // Seeing: how far, how wide, and how long before it acts. Far or slow targets take longer to notice.
   "sight_m": 70,

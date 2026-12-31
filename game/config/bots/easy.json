@@ -1,0 +1,20 @@
+// Slow to notice, poor aim, and little teamwork.
+{
+  "id": "bot.easy",
+  "extends": ["bot.regular"],
+  "name": "Easy",
+  "level": 1,
+  "reaction_s": 0.8,
+  "aim_error_deg": 1.9,
+  "first_shot_error": 5,
+  "settle_s": 1.4,
+  "burst_pause_s": 0.9,
+  "turn_deg_s": 180,
+  "bravery": 0.3,
+  "callout_s": 3,
+  "flank_share": 0.2,
+  "grenade_chance": 0.2,
+  "smoke_chance": 0.3,
+  "shaken_error": 2.5,
+  "duck_when_shaken": 0.5
+}
