@@ -358,7 +358,14 @@ public partial class Main : Node3D
         // One beep for each of the last three seconds.
         if (now.Phase == Phase.Ready && now.NextIn <= 3 && Math.Ceiling(now.NextIn) < Math.Ceiling(before.NextIn)) _sounds.Play("click");
         if (now.Phase == Phase.Live && before.Phase == Phase.Ready) _sounds.Play("steel");
-        if (now.Phase == Phase.Live && before.Phase != Phase.Live) _hud.Announce($"Take point {points[0].Name}: {points[0].Title}");
+        if (now.Phase == Phase.Live && now.Wave > 0)
+        {
+            if (now.Wave == before.Wave) return;
+            _hud.Announce(now.Wave == 1 ? $"Hold {points[0].Title}. The first wave is on its way" : $"Wave {now.Wave - 1} beaten. {(now.Wave == (int)_client.Rules.Match.Assault!.Waves ? "The last one is" : "The next one is")} on its way");
+            if (now.Wave > 1) _sounds.Play("steel");
+            if (now.Wave > 1 && Playing) { _arms.Resupply(_kit); _hud.Say("Magazines and grenades restocked"); }
+        }
+        else if (now.Phase == Phase.Live && before.Phase != Phase.Live) _hud.Announce($"Take point {points[0].Name}: {points[0].Title}");
         else if (now.Phase == Phase.Live && now.Holding && !before.Holding)
         {
             _hud.Announce($"{points[now.Point].Title} taken. Hold it, they are coming back!");
@@ -801,7 +808,7 @@ public partial class Main : Node3D
         string Kind(bool blast, string key) => Left(blast) is > 0 and var n ? $"{key}  {n} {(blast ? "frag" : "smoke")}     " : "";
         _hud.Grenades = _inHand is null ? (Kind(true, "G") + Kind(false, "F")).TrimEnd() : $"{_inHand.Stats.Name}: let go to throw";
         _hud.Show(_player, Gun, Kit, _stance, _client.Me.Health, dt);
-        if (_client.Round is { Phase: Phase.Ready } r) _hud.Big = $"{_client.Rules!.Match.Name}\n" + (_client.Rules.Match.Skirmish is { } sides ? $"You are with the {sides.Sides[_client.Me.Team == 2 ? 1 : 0].Name}. {_client.Level} bots fill both sides" : $"{_client.Level} bots, {_client.Round.BotsLeft} to beat at the first point")
+        if (_client.Round is { Phase: Phase.Ready } r) _hud.Big = $"{_client.Rules!.Match.Name}\n" + (_client.Rules.Match.Skirmish is { } sides ? $"You are with the {sides.Sides[_client.Me.Team == 2 ? 1 : 0].Name}. {_client.Level} bots fill both sides" : _client.Rules.Match.Assault is { Waves: > 0 } ? $"{_client.Level} bots will come in waves. Keep them out of the ring" : $"{_client.Level} bots, {_client.Round.BotsLeft} to beat at the first point")
             + $"\nStarts in {Math.Ceiling(r.NextIn):0}\n\nL  change your loadout" + (r.Skirmish is null ? "" : "     J  change sides");
         else if (_client.Round.Phase == Phase.Live && alive) _hud.Big = "";
         if (_client.Round.Phase is not (Phase.Live or Phase.None)) return;
@@ -860,7 +867,9 @@ public partial class Main : Node3D
         if (round.Holding)
         {
             var threat = round.Contested ? "they are inside, clear them out" : round.Progress > 0 ? $"they are taking it back, {round.Progress * 100:0}%" : round.BotsLeft == 0 ? "hold it, they are on their way" : "hold it";
-            return $"{point.Name}  {point.Title}: {threat}\nHold for {Math.Ceiling(round.NextIn):0} s     Respawns {round.Respawns}{(round.BotsLeft > 0 ? $"     Bots {round.BotsLeft}" : "")}";
+            var left = $"Respawns {round.Respawns}{(round.BotsLeft > 0 ? $"     Bots {round.BotsLeft}" : "")}";
+            if (round.Wave > 0) return $"{point.Title}: {threat}\nWave {round.Wave} of {assault.Waves:0}     {left}";
+            return $"{point.Name}  {point.Title}: {threat}\nHold for {Math.Ceiling(round.NextIn):0} s     {left}";
         }
         var state = round.Contested ? "contested, clear the bots out" : round.Progress > 0 ? $"taking, {round.Progress * 100:0}%" : "get inside the ring";
         return $"{point.Name}  {point.Title}: {state}\n{(int)round.TimeLeft / 60}:{(int)round.TimeLeft % 60:00}     Respawns {round.Respawns}     Bots {round.BotsLeft}";
@@ -880,9 +889,9 @@ public partial class Main : Node3D
         bool won = round.WonBy(us);
         var why = round.Skirmish is { } s
             ? s.Points.All(p => p.Owner == s.Points[0].Owner) ? $"The {played.Skirmish!.Sides[won ? us - 1 : 2 - us].Name} held every point" : round.TimeLeft <= 0 ? "Decided when time ran out" : $"The {played.Skirmish!.Sides[won ? 2 - us : us - 1].Name} had nobody left"
-            : won ? "Every point taken" : round.TimeLeft <= 0 ? "Out of time" : "Everyone was down with no respawns left";
+            : won ? round.Wave > 0 ? "Every wave beaten" : "Every point taken" : round.TimeLeft <= 0 ? "Out of time" : round.Wave > 0 && round.Progress == 0 && round.Holding == false ? $"They took {played.Points[0].Title}" : "Everyone was down with no respawns left";
         var took = (int)((played.Assault?.TimeLimitS ?? played.Skirmish!.TimeLimitS) - round.TimeLeft);
-        var count = round.Skirmish is { } k ? $"Points {k.Points.Count(p => p.Owner == us)} of {k.Points.Length}     Waves left {k.Waves(us)}, theirs {k.Waves(3 - us)}" : $"Points {round.Point} of {played.Points.Length}     Respawns left {round.Respawns}";
+        var count = round.Skirmish is { } k ? $"Points {k.Points.Count(p => p.Owner == us)} of {k.Points.Length}     Waves left {k.Waves(us)}, theirs {k.Waves(3 - us)}" : $"{(round.Wave > 0 ? $"Wave {round.Wave} of {played.Assault!.Waves:0}" : $"Points {round.Point} of {played.Points.Length}")}     Respawns left {round.Respawns}";
         var text = new StringBuilder()
             .AppendLine($"{(won ? "ROUND WON" : "ROUND LOST")}   {_client!.Rules!.Match.Name}")
             .AppendLine($"{why}\n")

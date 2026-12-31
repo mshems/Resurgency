@@ -277,10 +277,10 @@ public sealed partial class GameServer
             _botClock += Dt;
             StepRound();
         }
-        var state = _assault is { } a ? new RoundState(a.Phase, a.Point, a.Progress, a.Contested, a.TimeLeft, a.Respawns, Foes.Count(b => b.Alive) + a.Reinforcements, a.Holding ? a.HoldLeft : a.NextIn, Holding: a.Holding)
+        var state = _assault is { } a ? new RoundState(a.Phase, a.Point, a.Progress, a.Contested, a.TimeLeft, a.Respawns, Foes.Count(b => b.Alive) + a.Reinforcements, a.Holding ? a.HoldLeft : a.NextIn, Holding: a.Holding, Wave: a.Wave)
             : new RoundState(_round.Phase, 0, 0, false, _round.TimeLeft, 0, 0, _round.NextIn,
                 new([.. _skirmish!.Points], _skirmish.Waves(1), _skirmish.Waves(2), _skirmish.WaveIn(1), _skirmish.WaveIn(2)));
-        bool changed = state.Phase != _sent.Phase || state.Holding != _sent.Holding || state.Point != _sent.Point || state.Respawns != _sent.Respawns || state.BotsLeft != _sent.BotsLeft
+        bool changed = state.Phase != _sent.Phase || state.Holding != _sent.Holding || state.Wave != _sent.Wave || state.Point != _sent.Point || state.Respawns != _sent.Respawns || state.BotsLeft != _sent.BotsLeft
             || state.Skirmish is { } now2 && (_sent.Skirmish is not { } then || now2.Waves1 != then.Waves1 || now2.Waves2 != then.Waves2 || !now2.Points.Select(x => x.Owner).SequenceEqual(then.Points.Select(x => x.Owner)));
         if (!changed && now < _nextRound) return;
         (_sent, _nextRound) = (state, now + 0.2);
@@ -292,7 +292,7 @@ public sealed partial class GameServer
         if (_round is null) return;
         Begin(ToClient.Round);
         _out.Put((byte)_sent.Phase); _out.Put((byte)_sent.Point); _out.Put(_sent.Progress); _out.Put(_sent.Contested);
-        _out.Put(_sent.TimeLeft); _out.Put((ushort)_sent.Respawns); _out.Put((byte)Math.Min(255, _sent.BotsLeft)); _out.Put(_sent.NextIn); _out.Put(_sent.Holding);
+        _out.Put(_sent.TimeLeft); _out.Put((ushort)_sent.Respawns); _out.Put((byte)Math.Min(255, _sent.BotsLeft)); _out.Put(_sent.NextIn); _out.Put(_sent.Holding); _out.Put((byte)_sent.Wave);
         _out.Put((byte)(_sent.Skirmish?.Points.Length ?? 0));
         if (_sent.Skirmish is { } s)
         {
@@ -392,7 +392,7 @@ public sealed partial class GameServer
         var ours = _players.Values.Where(h => h.Alive && h.Dummy is null && h.Team != 2).ToList();
         var bots = Foes.Where(b => b.Alive).ToList();
         bool waiting = _round!.Phase == Phase.Ready;
-        var (point, holding, coming) = (_assault!.Point, _assault.Holding, _assault.Coming);
+        var (point, holding, coming, wave) = (_assault!.Point, _assault.Holding, _assault.Coming, _assault.Wave);
         FillTeam();
         var taken = _assault.Step(Dt, Strength, ours.Select(h => h.Pose.Position), bots.Select(b => b.Pose.Position));
         if (_assault.Coming && !coming)
@@ -400,7 +400,7 @@ public sealed partial class GameServer
             // The fallen come first, as part of those who are wanted, then others.
             foreach (var b in Foes.Where(b => !b.Alive).Take(_assault.Wanted(Strength) - bots.Count).ToList()) Spawn(b);
             FillBots();
-            _options.Log($"{Foes.Count(b => b.Alive)} bots come back for point {point + 1}");
+            _options.Log($"{Foes.Count(b => b.Alive)} bots come {(wave > 0 ? $"in wave {wave}" : $"back for point {point + 1}")}");
         }
         if (waiting && _round.Phase == Phase.Live)
         {
@@ -411,8 +411,8 @@ public sealed partial class GameServer
         if (taken)
         {
             var held = Rules.Match.Assault!.Points[point];
-            bool lost = holding && _assault.Point == point;
-            _options.Log($"Point {point + 1} {(lost ? "lost again" : holding ? "held" : "taken")}");
+            bool lost = holding && _assault.Point == point && !_assault.Holding && _round.Phase != Phase.Won;
+            _options.Log(wave > 0 ? lost ? $"Overrun by wave {wave}" : $"Wave {wave} beaten" : $"Point {point + 1} {(lost ? "lost again" : holding ? "held" : "taken")}");
             if (!holding) foreach (var p in ours.Where(h => Contest.Inside(held, h.Pose.Position))) { p.Taken++; Describe(p); SendAll(); }
             if (_round.Phase == Phase.Live)
             {

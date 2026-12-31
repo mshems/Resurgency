@@ -1,0 +1,36 @@
+// Co-op defence: everyone starts in the square and keeps it against one wave after another. See depot.json for what the other settings mean.
+{
+  "id": "match.market_holdout",
+  "name": "Market holdout, against waves of bots",
+  "map": "map.market",
+  "respawn_s": 6,
+  "custom_from": "loadout.rifleman",
+  "spawn_points": [ [6, 0, 1.8, 0], [3, 0, 3, 90], [9, 0, 1.5, 270], [5, 0, -1, 0], [8, 0, 3.6, 180] ],
+  "assault": {
+    "time_limit_s": 1800,
+    "respawns": 3,
+    "respawns_per_player": 2,
+    "start_s": 10,
+    "restart_s": 25,
+    // How many waves must be beaten. Each is this share of "bots" and grows by wave_growth from one to the next.
+    "waves": 6,
+    "counter_share": 0.3,
+    "wave_growth": 0.1,
+    // The quiet before each wave.
+    "counter_delay_s": 12,
+    "counter_s": 60,
+    "respawns_per_hold": 2,
+    "team_size": 0,
+    "team_respawn_s": 25,
+    "bots": 5,
+    "bots_per_extra_player": 3,
+    "reinforcements": 0,
+    "bot_respawn_s": 7,
+    "bot": "bot.regular",
+    "points": [
+      { "name": "A", "title": "Market square", "at": [6, 0, 1.8], "radius_m": 6, "take_s": 35,
+        "from": [ [0, 0, -36, 180], [-20, 0, -34, 180], [20, 0, -34, 180], [0, 0, 38, 0], [-20, 0, 36, 0], [20, 0, 36, 0] ],
+        "spawn": [ [6, 0, 1.8, 0], [3, 0, 3, 90], [9, 0, 1.5, 270], [5, 0, -1, 0], [8, 0, 3.6, 180] ] }
+    ]
+  }
+}

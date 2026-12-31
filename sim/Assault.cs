@@ -7,7 +7,8 @@ public enum Phase : byte { None, Live, Won, Lost, Ready }
 /// <summary>Where a co-op round stands. Sent to everyone.</summary>
 /// <param name="NextIn">Seconds until it starts, or until the next one after it has ended. While holding, how long the point must still be held.</param>
 /// <param name="Holding">The point in play has been taken, and the bots are trying to take it back. Progress is then theirs.</param>
-public readonly record struct RoundState(Phase Phase, int Point, float Progress, bool Contested, float TimeLeft, int Respawns, int BotsLeft, float NextIn, SkirmishState? Skirmish = null, bool Holding = false)
+/// <param name="Wave">In a holdout, the wave that is coming or being fought, from 1.</param>
+public readonly record struct RoundState(Phase Phase, int Point, float Progress, bool Contested, float TimeLeft, int Respawns, int BotsLeft, float NextIn, SkirmishState? Skirmish = null, bool Holding = false, int Wave = 0)
 {
     public bool Over => Phase is Phase.Won or Phase.Lost;
     /// <summary>Won and Lost are told from side 1.</summary>
@@ -24,6 +25,7 @@ public sealed record SkirmishState(PointState[] Points, int Waves1, int Waves2, 
 /// <summary>
 /// The rules of a co-op round, apart from any networking: take each point in turn by holding it with no defender inside.
 /// The bots may come back for a point once, and players hold it until they are beaten or give up.
+/// In a holdout players have the point from the start and keep it against one wave after another; losing it loses the round.
 /// The round is lost when time runs out, or when everyone is down with no respawns left.
 /// </summary>
 /// <param name="bots">How many bots to keep alive at once, whatever the match file says. 0 leaves it to the file. Reinforcements grow to match.</param>
@@ -41,6 +43,9 @@ public sealed class Assault(AssaultStats stats, int bots = 0, Random? random = n
     /// <summary>Those who take part in a counter-attack have set out.</summary>
     public bool Coming => Holding && HoldLeft <= stats.CounterS;
     int _countered = -1;
+    /// <summary>In a holdout, the wave that is coming or being fought, from 1. Otherwise 0.</summary>
+    public int Wave { get; private set; }
+    bool Holdout => stats.Waves > 0;
     public PointStats Current => stats.Points[Math.Min(Point, stats.Points.Length - 1)];
 
     public const int MostBots = 64;
@@ -48,13 +53,13 @@ public sealed class Assault(AssaultStats stats, int bots = 0, Random? random = n
 
     public void Start(int players)
     {
-        (Point, Progress, Contested, Holding, _countered) = (0, 0, false, false, -1);
+        (Point, Progress, Contested, Holding, _countered, Wave) = (0, 0, false, false, -1, 0);
         Supply(players);
         Ready();
     }
 
     /// <summary>How many bots to have in the field now.</summary>
-    public int Wanted(int players) => !Holding ? Bots(players) : Coming ? (int)MathF.Ceiling(Bots(players) * stats.CounterShare) : 0;
+    public int Wanted(int players) => !Holding && !Holdout ? Bots(players) : Coming ? Math.Min(MostBots, (int)MathF.Ceiling(Bots(players) * (stats.CounterShare + stats.WaveGrowth * Math.Max(0, Wave - 1)))) : 0;
 
     void Supply(int players)
     {
@@ -84,7 +89,7 @@ public sealed class Assault(AssaultStats stats, int bots = 0, Random? random = n
         if (Phase == Phase.Ready)
         {
             // Counted again here, so friends who arrive during the countdown bring their share.
-            if ((NextIn -= dt) <= 0) { Phase = Phase.Live; Supply(players); }
+            if ((NextIn -= dt) <= 0) { Phase = Phase.Live; Supply(players); if (Holdout) NextWave(); }
             return false;
         }
         if (Phase != Phase.Live) return false;
@@ -112,6 +117,8 @@ public sealed class Assault(AssaultStats stats, int bots = 0, Random? random = n
         return false;
     }
 
+    void NextWave() => (Wave, Holding, HoldLeft, Reinforcements, Progress, Contested) = (Wave + 1, true, stats.CounterDelayS + stats.CounterS, 0, 0, false);
+
     void Advance(int players)
     {
         (Progress, Contested, Holding) = (0, false, false);
@@ -133,9 +140,16 @@ public sealed class Assault(AssaultStats stats, int bots = 0, Random? random = n
         if (Progress >= 1)
         {
             (Progress, Contested, Holding) = (0, false, false);
+            if (Holdout) End(Phase.Lost);
             return true;
         }
-        if (begun && inside == 0 && (HoldLeft <= 0 || attackers.Count == 0)) { Respawns += (int)stats.RespawnsPerHold; Advance(players); return true; }
+        if (Holdout && begun && attackers.Count == 0)
+        {
+            Respawns += (int)stats.RespawnsPerHold;
+            if (Wave >= stats.Waves) End(Phase.Won); else NextWave();
+            return true;
+        }
+        if (!Holdout && begun && inside == 0 && (HoldLeft <= 0 || attackers.Count == 0)) { Respawns += (int)stats.RespawnsPerHold; Advance(players); return true; }
         if (TimeLeft <= 0 || (alive.Count == 0 && Respawns == 0)) End(Phase.Lost);
         return false;
     }
