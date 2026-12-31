@@ -40,6 +40,44 @@ public partial class Gallery(Main game) : Node
         GetTree().Quit();
     }
 
+    /// <summary>A walk from the street, across the square and into the post office, for --write-movie.</summary>
+    async Task Tour(Camera3D eye, Node3D place, Kit kit, Rules rules)
+    {
+        game.ShowPlace(rules.Map);
+        int id = 1;
+        foreach (var p in new Person[]
+        {
+            new(new(3.9f, 0, 24.5f), 0.2f, false), new(new(-4.2f, 0, 14.8f), 0.4f, false, 1, Stance.Crouch), new(new(-3.2f, 0, 3.6f), Mathf.Pi - 0.5f, true), new(new(6, 0, 3.4f), 2.6f, true, 1, Stance.Crouch),
+            new(new(13.2f, 0, -0.5f), 2.1f, true), new(new(11.5f, 0, -13.6f), 2.9f, true, 0.3f), new(new(-5.5f, 0, -25.2f), 3.9f, true), new(new(1.4f, 0, -26.8f), 3.4f, true, 0.2f),
+        })
+        {
+            var figure = new Figure(id++, kit, p.Foe ? 2 : 0);
+            place.AddChild(figure);
+            figure.Show(new Pose { Position = p.At.N(), Yaw = p.Facing, Height = p.Stance == Stance.Crouch ? kit.Movement.CrouchHeight : kit.Movement.StandHeight, Aim = p.Aim, Grounded = true }, true, kit, 0.016f);
+        }
+        var path = new Curve3D();
+        Vector3[] stops = [new(-1.5f, 1.7f, 30.5f), new(1.3f, 1.7f, 25), new(1.8f, 1.7f, 19), new(3.05f, 1.7f, 12), new(3, 1.7f, 6), new(4.4f, 1.7f, 0), new(6.4f, 1.7f, -5.5f), new(7.5f, 1.65f, -11.5f), new(7.9f, 1.6f, -17.8f), new(6, 1.6f, -22), new(2.6f, 1.6f, -22.2f), new(0.4f, 1.6f, -22.4f), new(-0.6f, 1.6f, -22.6f), new(-6, 1.3f, -28)];
+        for (int i = 0; i < stops.Length; i++)
+        {
+            var way = (stops[Math.Min(i + 1, stops.Length - 1)] - stops[Math.Max(i - 1, 0)]) / 6;
+            path.AddPoint(stops[i], -way, way);
+        }
+        const float seconds = 15;
+        float all = path.GetBakedLength() - 7;
+        var look = path.SampleBaked(5);
+        double time = 0;
+        foreach (var child in eye.GetChildren()) ((Node3D)child).Visible = false;
+        while (time < seconds)
+        {
+            float t = (float)(time / seconds), at = all * (t < 0.08f ? t * t / 0.16f : t > 0.92f ? 0.92f - (1 - t) * (1 - t) / 0.16f + 0.0f : t - 0.04f) / 0.92f;
+            eye.Position = path.SampleBaked(at);
+            look = look.Lerp(path.SampleBaked(at + 6), 0.12f);
+            eye.LookAt(look);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            time += GetProcessDeltaTime();
+        }
+    }
+
     async Task Run()
     {
         var args = OS.GetCmdlineUserArgs();
@@ -58,6 +96,7 @@ public partial class Gallery(Main game) : Node
         var gun = new GunView();
         eye.AddChild(gun);
         gun.Rebuild(kit, Figure.Cloth(1));
+        if (args.Contains("--tour")) { await Tour(eye, place, kit, rules); return; }
         foreach (var scene in Scenes)
         {
             if (only == "" && scene.Name == "crowd") continue;
