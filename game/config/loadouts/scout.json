@@ -15,5 +15,5 @@
   },
   "armor": "armor.none",
   "grenades": ["grenade.frag", "grenade.smoke"],
-  "gear_weight_kg": 3.2
+  "gear_weight_kg": 0
 }

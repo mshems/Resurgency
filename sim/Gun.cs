@@ -2,6 +2,34 @@ using System.Numerics;
 
 namespace Resurgency.Sim;
 
+/// <summary>Spare magazines and how many rounds each still holds. One that is taken out half full goes back in the pouch.</summary>
+[System.Runtime.CompilerServices.InlineArray(Most)]
+public struct Pouch
+{
+    public const int Most = 12;
+    byte _first;
+
+    public static Pouch Full(int magazines, int rounds)
+    {
+        var p = new Pouch();
+        for (int i = 0; i < Math.Min(magazines, Most); i++) p[i] = (byte)Math.Clamp(rounds, 0, 255);
+        return p;
+    }
+
+    public readonly int Count { get { int n = 0; foreach (var r in this) if (r > 0) n++; return n; } }
+    public readonly int Fullest { get { int most = 0; foreach (var r in this) most = Math.Max(most, r); return most; } }
+
+    /// <summary>Takes the fullest one out and puts this many rounds in its place.</summary>
+    public int Swap(int rounds)
+    {
+        int at = 0;
+        for (int i = 1; i < Most; i++) if (this[i] > this[at]) at = i;
+        var taken = this[at];
+        this[at] = (byte)Math.Clamp(rounds, 0, 255);
+        return taken;
+    }
+}
+
 public struct GunState
 {
     public float Aim;                 // 0 at the hip, 1 on the sights
@@ -15,9 +43,14 @@ public struct GunState
     public Vector2 LastLook;
     public float Time;
     public int Rounds, Shots;
+    public Pouch Spare;
     public bool TriggerHeld, Started;
 
-    public static GunState Fresh(WeaponStats w) => new() { Rounds = (int)w.MagazineRounds };
+    public static GunState Fresh(WeaponStats w) => new() { Rounds = (int)w.MagazineRounds, Spare = Pouch.Full((int)w.SpareMagazines, (int)w.MagazineRounds) };
+    public static GunState Fresh(Kit kit) => Fresh(kit.Weapon) with { Spare = Full(kit) };
+    public static Pouch Full(Kit kit) => Pouch.Full(kit.Spares, (int)kit.Weapon.MagazineRounds);
+    /// <summary>Nothing in the weapon and nothing to load.</summary>
+    public readonly bool Dry => Rounds == 0 && Spare.Fullest == 0;
 }
 
 /// <summary>The weapons a player carries and which one is in hand. Each remembers its own magazine.</summary>
@@ -42,8 +75,16 @@ public struct Arms
 
     public static Arms Fresh(Kit kit) => new()
     {
-        Primary = GunState.Fresh(kit.Weapon), Sidearm = kit.Sidearm is null ? default : GunState.Fresh(kit.Sidearm.Weapon),
+        Primary = GunState.Fresh(kit), Sidearm = kit.Sidearm is null ? default : GunState.Fresh(kit.Sidearm),
     };
+
+    /// <summary>Fills the pouches again, grenades included. The magazine in the weapon stays as it is.</summary>
+    public void Resupply(Kit kit)
+    {
+        Primary.Spare = GunState.Full(kit);
+        if (kit.Sidearm is not null) Sidearm.Spare = GunState.Full(kit.Sidearm);
+        Spent = 0;
+    }
 
     public readonly GunState InHand => Held == 1 ? Sidearm : Primary;
 
@@ -142,10 +183,10 @@ public static class Gun
         g.Cooldown -= dt;
         if (g.ReloadLeft > 0 && (g.ReloadLeft -= dt) <= 0)
         {
-            g.Rounds = (int)w.MagazineRounds;
+            g.Rounds = g.Spare.Swap(g.Rounds);
             result.ReloadDone = true;
         }
-        if (c.Reload && g.Away <= 0 && g.ReloadLeft <= 0 && g.Rounds < (int)w.MagazineRounds)
+        if (c.Reload && g.Away <= 0 && g.ReloadLeft <= 0 && g.Rounds < (int)w.MagazineRounds && g.Spare.Fullest > g.Rounds)
         {
             g.ReloadLeft = w.ReloadTimeS;
             result.ReloadStarted = true;

@@ -13,6 +13,8 @@ public sealed class Soldier(Bot brain)
     public Arms Arms;
     /// <summary>How rounds passing close by have unsettled it.</summary>
     public Suppression Nerves;
+    /// <summary>Seconds spent guarding undisturbed.</summary>
+    public float Quiet;
 
     public void Spawn(GameServer.Player p, Kit kit, double now)
     {
@@ -274,6 +276,7 @@ public sealed partial class GameServer
             foreach (var p in humans.Where(h => Assault.Inside(held, h.Pose.Position))) { p.Taken++; Describe(p); SendAll(); }
             if (_round.Phase == Phase.Live)
             {
+                foreach (var b in Bots.Where(b => b.Alive)) b.Bot!.Arms.Resupply(Rules.KitOrFirst(b.Loadout));
                 FillBots();
                 foreach (var p in Humans.Where(h => !h.Alive).ToList()) Spawn(p);
             }
@@ -298,6 +301,9 @@ public sealed partial class GameServer
                 if (h.Pose.Velocity.Length() > 5 && Vector3.Distance(h.Pose.Position, p.Pose.Position) < 12) soldier.Brain.Hear(h.Id, h.Pose.Position + new Vector3(0, 1.3f, 0), 10, p.Pose.Position);
             soldier.Nerves.Step(Rules.Body.Suppression, ref soldier.State, Dt);
             soldier.Brain.Shaken = soldier.Nerves.Level;
+            // Defenders restock at their point once it has been quiet for a while.
+            soldier.Quiet = soldier.Brain.State == Bot.Doing.Guard ? soldier.Quiet + Dt : 0;
+            if (soldier.Quiet > 10) { soldier.Quiet = 0; soldier.Arms.Resupply(kit); }
             var c = soldier.Brain.Tick(soldier.State, soldier.Arms, kit, p.Health, contacts, _now, Dt);
             Movement.Step(ref soldier.State, c, kit.Movement, kit.CarriedKg, _world!, Dt);
             var shot = Arms.Step(ref soldier.Arms, c, soldier.State, kit, _world!, Dt);

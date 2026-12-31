@@ -344,6 +344,7 @@ public partial class Main : Node3D
         {
             _hud.Announce($"{points[before.Point].Title} taken. Next: {points[now.Point].Name}, {points[now.Point].Title}");
             _sounds.Play("steel");
+            if (Playing) { _arms.Resupply(_kit); _hud.Say("Magazines and grenades restocked"); }
         }
         else if (now.Phase is Phase.Won or Phase.Lost && before.Phase == Phase.Live) { _hud.Announce("", 0); _hud.Big = ""; _sounds.Play("steel"); }
     }

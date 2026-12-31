@@ -7,6 +7,8 @@
   "rounds_per_minute": 420,
   "automatic": false,
   "magazine_rounds": 15,
+  "spare_magazines": 2,
+  "magazine_kg": 0.25,
   "reload_time_s": 1.9,
   "aim_time_s": 0.18,
   "aim_out_time_s": 0.12,

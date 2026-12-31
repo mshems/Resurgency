@@ -181,6 +181,7 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
 
         // Weapons: reload when it is quiet or empty; draw the sidearm if caught empty up close.
         if (seen is not null && visible && arms.Primary.Rounds == 0 && Vector3.Distance(eye, seen.At) < 14 && kit.Sidearm is not null && arms.Sidearm.Rounds > 0) c.Weapon = 2;
+        else if (arms.Primary.Dry && kit.Sidearm is not null && !arms.Sidearm.Dry) c.Weapon = 2;
         else if (!visible && now - (seen?.SeenAt ?? -100) > 1.5) c.Weapon = 1;
         bool low = gun.Rounds < held.Weapon.MagazineRounds * 0.4f;
         if (gun.Rounds == 0 || (low && !visible && now - (seen?.SeenAt ?? -100) > 2)) c.Reload = true;
@@ -189,7 +190,7 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
         {
             // Keep enough in the magazine to answer someone who does show up.
             c.Reload = gun.Rounds == 0;
-            if (gun.Rounds > held.Weapon.MagazineRounds / 4) Shoot(ref c, gun, held, now);
+            if (gun.Rounds > held.Weapon.MagazineRounds / 4 && (gun.Spare.Count > 1 || kit.Spares < 2)) Shoot(ref c, gun, held, now);
         }
         else _burst = 0;
         return c;

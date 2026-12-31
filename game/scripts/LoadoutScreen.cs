@@ -144,10 +144,17 @@ public partial class LoadoutScreen : HBoxContainer
         Row(title, weapons, gun?.Weapon ?? "", id =>
         {
             _sidearmShown = sidearm && id != "";
-            changed(id == "" ? null : new() { Weapon = id, Ammo = gun?.Ammo ?? "", Attachments = gun?.Attachments ?? [] });
+            changed(id == "" ? null : new() { Weapon = id, Ammo = gun?.Ammo ?? "", Attachments = gun?.Attachments ?? [], Magazines = gun?.Magazines });
         });
         if (gun is null) return;
-        GunChoice With(string? ammo = null, string[]? parts = null) => new() { Weapon = gun.Weapon, Ammo = ammo ?? gun.Ammo, Attachments = parts ?? gun.Attachments };
+        GunChoice With(string? ammo = null, string[]? parts = null) => new() { Weapon = gun.Weapon, Ammo = ammo ?? gun.Ammo, Attachments = parts ?? gun.Attachments, Magazines = gun.Magazines };
+        var usual = (int)c.Weapons[gun.Weapon].SpareMagazines;
+        var counts = (sidearm ? new[] { 0, 1, 2, 3, 4 } : [2, 3, 4, 5, 6, 7, 8, 10, 12]).Append(usual).Append((int)(gun.Magazines ?? usual)).Distinct().Order();
+        Row("    Spare magazines", counts.Select(n => ($"{n}", $"{n}")), $"{gun.Magazines ?? usual:0}", n =>
+        {
+            _sidearmShown = sidearm;
+            changed(new() { Weapon = gun.Weapon, Ammo = gun.Ammo, Attachments = gun.Attachments, Magazines = int.Parse(n) == usual ? null : int.Parse(n) });
+        });
         Row("    Ammo", c.AmmoFor(gun.Weapon).Select(id => (id, c.Ammo[id].Name)), gun.Ammo, id => { _sidearmShown = sidearm; changed(With(ammo: id)); });
         foreach (var slot in c.Weapons[gun.Weapon].Slots.Keys)
         {
