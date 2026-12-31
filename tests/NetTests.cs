@@ -274,7 +274,7 @@ public class NetTests
             Directory.CreateDirectory(Path.GetDirectoryName(to)!);
             var text = File.ReadAllText(file);
             if (text.Contains("\"assault\""))
-                foreach (var (name, value) in new[] { ("bots", "0"), ("bots_per_extra_player", "0"), ("reinforcements", "0"), ("reinforcements_per_extra_player", "0"), ("start_s", "1"), ("take_s", "0.5"), ("counter_chance", counter), ("counter_delay_s", "0"), ("counter_s", "2") })
+                foreach (var (name, value) in new[] { ("bots", "0"), ("bots_per_extra_player", "0"), ("reinforcements", "0"), ("reinforcements_per_extra_player", "0"), ("start_s", "1"), ("take_s", "0.5"), ("counter_chance", counter), ("counter_delay_s", "0.5"), ("counter_s", "2") })
                     text = System.Text.RegularExpressions.Regex.Replace(text, $"\"{name}\": [0-9.]+", $"\"{name}\": {value}");
             File.WriteAllText(to, text);
         }
