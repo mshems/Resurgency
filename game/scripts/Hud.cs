@@ -15,6 +15,7 @@ public partial class Hud : CanvasLayer
     {
         _status = Text(18, Control.LayoutPreset.BottomLeft, new(28, -86));
         _ammo = Text(30, Control.LayoutPreset.BottomRight, new(-330, -74));
+        _ammo.GrowHorizontal = Control.GrowDirection.Begin;
         _ammo.OffsetRight = -28;
         _ammo.HorizontalAlignment = HorizontalAlignment.Right;
         _message = Text(18, Control.LayoutPreset.TopLeft, new(28, 24));
@@ -36,6 +37,7 @@ public partial class Hud : CanvasLayer
 
         _health = Text(30, Control.LayoutPreset.BottomLeft, new(28, -130));
         _feed = Text(17, Control.LayoutPreset.CenterRight, new(-430, -120));
+        _feed.GrowHorizontal = Control.GrowDirection.Begin;
         _feed.OffsetRight = -28;
         _feed.HorizontalAlignment = HorizontalAlignment.Right;
         _big = Text(26, Control.LayoutPreset.CenterTop, new(-300, 210));
