@@ -179,6 +179,8 @@ public partial class Figure : Node3D
         var going = pose.Grounded ? (pose.Velocity with { Y = 0 }).G() : _went;
         _gain = _gain.Lerp((going - _went) / dt, 1 - Mathf.Exp(-dt * 9));
         _went = going;
+        // Landing drops the chest and the weapon onto the knees.
+        if (pose.Grounded && !_pose.Grounded) _knock.Push(new(0, -0.012f * Mathf.Min(5, -_pose.Velocity.Y), 0));
         _knock.Step(dt);
         return (_knock.At + (_gain * 0.005f).LimitLength(0.045f)).LimitLength(0.09f).N();
     }

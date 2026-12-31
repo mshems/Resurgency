@@ -216,6 +216,7 @@ public partial class Gallery(Main game) : Node
             "follow" => [(0.8f, new()), (2.6f, new() { Forward = 1, Aim = true }), (4.6f, new() { Forward = 1 }), (5.5f, new()), (7.2f, new() { Forward = 1, Sprint = true }), (8.4f, new() { Aim = true }), (10, new() { Forward = -1, Aim = true }), (11, new())],
             "followside" => [(0.6f, new() { Aim = true }), (2.6f, new() { Right = 1, Aim = true }), (4.8f, new() { Right = -1, Aim = true }), (5.8f, new() { Right = 1 }), (6.8f, new() { Right = -1 }), (7.8f, new() { Forward = 1, Right = 1 }), (8.8f, new() { Forward = -1 }), (10, new() { Aim = true })],
             "followlow" => [(0.8f, new() { Aim = true }), (1.8f, new() { Stance = Stance.Crouch, Aim = true }), (4.4f, new() { Forward = 1, Stance = Stance.Crouch }), (6, new() { Right = -1, Stance = Stance.Crouch }), (7.6f, new() { Forward = -1, Stance = Stance.Crouch }), (8.4f, new() { Stance = Stance.Crouch, Aim = true }), (10, new() { Forward = 1 })],
+            "followprone" => [(0.6f, new() { Aim = true }), (2.6f, new() { Stance = Stance.Prone, Aim = true }), (5.2f, new() { Stance = Stance.Prone, Forward = 1 }), (6.2f, new() { Stance = Stance.Prone, Right = 1 }), (7.2f, new() { Stance = Stance.Prone, Aim = true }), (8.8f, new() { Stance = Stance.Crouch }), (10, new() { Forward = 1 }), (10.1f, new() { Forward = 1, Jump = true }), (11.3f, new() { Forward = 1 }), (12, new()), (12.1f, new() { Jump = true }), (13.2f, new())],
             "followhands" => [(0.6f, new()), (1.6f, new() { Aim = true }), (1.8f, new() { Aim = true, Fire = true }), (2, new() { Reload = true }), (5.6f, new()), (5.8f, new() { Weapon = 2 }), (7.4f, new() { Weapon = 2, Aim = true }), (8.6f, new() { Weapon = 1 }), (9.2f, new() { Weapon = 1, Grenade = 1 }), (11.4f, new() { Weapon = 1 })],
             _ => [(1, new() { Aim = true }), (3, new() { Aim = true, Yaw = 1.6f }), (4.5f, new() { Aim = true, Yaw = 3.1f }), (6, new() { Yaw = 1.6f }), (8, new() { Forward = 1, Yaw = 0 }), (10, new() { Forward = 1, Yaw = 1.6f }), (11, new() { Yaw = 1.6f })],
         };
@@ -239,7 +240,7 @@ public partial class Gallery(Main game) : Node
             figure.Show(pose, true, kit, dt);
             at = at.Lerp(state.Position.G(), 1 - Mathf.Exp(-dt * 7));
             (eye.Position, eye.Fov) = (at + new Vector3(shot == "followside" ? 0.6f : 2.6f, 1.25f, shot == "followside" ? -2.9f : -1.3f), 50);
-            eye.LookAt(at + new Vector3(0, 0.88f, 0));
+            eye.LookAt(at + new Vector3(0, shot == "followprone" ? 0.6f : 0.88f, 0));
             await frame();
         }
     }

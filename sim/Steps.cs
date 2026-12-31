@@ -34,6 +34,18 @@ public struct Steps
         return walker.Steady(ref pose);
     }
 
+    /// <summary>How much of what shows is a jump.</summary>
+    public readonly float Leaping
+    {
+        get
+        {
+            float share = First > 0 && Moves.IsJump((int)First) ? 1 : 0;
+            if (Second > 0) share = float.Lerp(share, Moves.IsJump((int)Second) ? 1 : 0, Smooth(SecondShare));
+            if (Third > 0) share = float.Lerp(share, Moves.IsJump((int)Third) ? 1 : 0, Smooth(ThirdShare));
+            return share;
+        }
+    }
+
     static float Smooth(float t) => t * t * (3 - 2 * t);
 
     /// <summary>How much faster than recorded steps are taken. The game's people are quick and a little smaller; what is still missing makes steps longer.</summary>
@@ -86,7 +98,8 @@ public sealed class Walker
 
     Steps _steps;
     Foot _right, _left;
-    float _hips, _cycle, _look, _quiet, _spin, _stuck;
+    float _hips, _cycle, _look, _quiet, _spin, _stuck, _air;
+    Moves.Take? _jump;
     bool _turning, _started;
     Vector3 _was;
 
@@ -98,7 +111,7 @@ public sealed class Walker
         if (!_started || Vector3.DistanceSquared(p.Position, _was) > 4)
         {
             (_steps, _right, _left, _started) = (new() { First = (p.Height < Between(m) ? Moves.Kneel : Moves.Ready).From + 0.001f }, default, default, true);
-            (_hips, _cycle, _look, _spin, _turning) = (p.Yaw + Bladed, p.Stride, 0, 0, false);
+            (_hips, _cycle, _look, _spin, _turning, _air, _jump) = (p.Yaw + Bladed, p.Stride, 0, 0, false, 0, null);
         }
         _was = p.Position;
         if (dt <= 0) { Write(ref p); return; }
@@ -109,16 +122,17 @@ public sealed class Walker
         bool moving = speed > 0.35f || wanted.LengthSquared() > 0.1f;
         TurnHips(p, going, wanted, moving, dt);
         Play(speed, dt);
+        Fly(p, m, going, dt);
         _look -= dt;
         bool free = _steps.Second <= 0 || _steps.SecondShare >= 1 || _steps.Third <= 0;
-        if (_look <= 0 && free) { _look = Look; Choose(going, wanted, moving, p.Height < Between(m)); }
+        if (_look <= 0 && free && _jump is null) { _look = Look; Choose(going, wanted, moving, p.Height < Between(m)); }
 
         float bent = Math.Clamp((m.StandHeight - p.Height) / (m.StandHeight - m.CrouchHeight), 0, 1);
         if (p.Grounded) _cycle += Movement.StrideRate(speed, Movement.Ahead(going, p.Yaw)) * dt;
         if (speed > 0.4f && p.Height > m.CrouchHeight - 0.05f)
         {
             float top = _steps.Third > 0 ? _steps.Third : _steps.Second > 0 ? _steps.Second : _steps.First;
-            _cycle += MathF.IEEERemainder(Moves.At(top).Phase * MathF.Tau - _cycle, MathF.Tau) * (1 - MathF.Exp(-14 * dt));
+            if (!Moves.IsJump((int)top)) _cycle += MathF.IEEERemainder(Moves.At(top).Phase * MathF.Tau - _cycle, MathF.Tau) * (1 - MathF.Exp(-14 * dt));
         }
         _cycle -= MathF.Floor(_cycle / MathF.Tau) * MathF.Tau;
 
@@ -203,6 +217,30 @@ public sealed class Walker
             (_steps.First, _steps.Second, _steps.SecondShare, _steps.Third, _steps.ThirdShare) = (_steps.Second, _steps.Third, _steps.ThirdShare, 0, 0);
     }
 
+    /// <summary>Jumping and dropping from things: a recorded jump, as far along as the body is through its flight, and then its landing.</summary>
+    void Fly(in Pose p, MovementStats m, Vector3 going, float dt)
+    {
+        _air = p.Grounded ? 0 : _air + dt;
+        if (p.Grounded) { if (_jump is not null) (_jump, _look) = (null, 0); return; }
+        float leave = MathF.Max(2, MathF.Sqrt(2 * m.Gravity * m.JumpHeight)), share = (leave - p.Velocity.Y) / (2 * leave);
+        // The recorded people land to stop, with feet thrown ahead. Someone running on keeps them under the body.
+        share = MathF.Min(share, float.Lerp(1, 0.55f, Math.Clamp((going.Length() - 1.5f) / 1.5f, 0, 1)));
+        if (_jump is null)
+        {
+            // Steps and kerbs are not worth a jump.
+            bool free = _steps.Second <= 0 || _steps.SecondShare >= 1 || _steps.Third <= 0;
+            if (!free || p.Velocity.Y < 1 && _air < 0.12f || p.Height < Between(m)) return;
+            float now = Top;
+            var (s, c) = MathF.SinCos(_hips);
+            _jump = Moves.Jump((int)now, new Vector2(going.X * c - going.Z * s, -going.X * s - going.Z * c));
+            Show(Moves.Aloft(_jump.Value, share));
+        }
+        var at = Moves.Aloft(_jump.Value, share);
+        if (_steps.Third > 0) _steps.Third = at; else if (_steps.Second > 0) _steps.Second = at; else _steps.First = at;
+    }
+
+    float Top => _steps.Third > 0 ? _steps.Third : _steps.Second > 0 ? _steps.Second : _steps.First;
+
     void Choose(Vector3 going, Vector3 wanted, bool moving, bool low)
     {
         float now = _steps.Third > 0 ? _steps.Third : _steps.Second > 0 ? _steps.Second : _steps.First;
@@ -211,7 +249,8 @@ public sealed class Walker
 
         if (!moving && !_turning && Moves.Frames[(int)now].Going.Length() < 0.7f)
         {
-            // Come to a stop, people settle into their stance.
+            // Come to a stop, people settle into their stance, once their knees have taken a landing.
+            if (Moves.IsJump((int)now) && Moves.Frames[(int)now].Phase < 1.7f && Moves.After(now, 0.05f) is not null) return;
             Show((low ? Moves.Kneel : Moves.Ready).From + 0.001f);
             return;
         }
