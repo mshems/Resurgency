@@ -130,7 +130,7 @@ public class NetTests
     {
         using var s = new Session();
         var a = s.Join("Ana");
-        var b = s.Join("Ben");
+        var b = s.Join("Ben", loadout: "loadout.breacher");
         s.Until(() => a.Players.Count == 2 && a.Joined && b.Me is { Alive: true });
         var victim = a.Players[b.Me!.Id];
         s.Until(() => victim.Alive);
@@ -138,7 +138,7 @@ public class NetTests
         int spawns = 0;
         b.Spawned += (p, _) => { if (p == b.Me) spawns++; };
 
-        a.SendHit(victim.Id, life, Zone.Chest, 796); // a plate stops ball from a carbine
+        a.SendHit(victim.Id, life, Zone.Chest, 796); // heavy plates stop ball from a carbine
         s.Until(() => b.Me.Health < 100);
         Assert.InRange(b.Me.Health, 94, 95.1f);
         a.SendHit(victim.Id, life, Zone.Head, 796);

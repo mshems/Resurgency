@@ -1,7 +1,7 @@
 {
   "id": "armor.plate",
   "name": "Plate carrier",
-  "rating": 35,
+  "rating": 25,
   "zones": ["chest"],
   "weight_kg": 7.5
 }

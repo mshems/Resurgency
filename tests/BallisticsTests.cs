@@ -8,7 +8,8 @@ public class BallisticsTests
     static readonly Rules Rules = Rules.Build(ConfigStore.Load(Shipped.Folder));
     static readonly AmmoStats Ball = Rules.Store.Build<AmmoStats>("ammo.light_rifle_ball");
     static readonly AmmoStats Ap = Rules.Store.Build<AmmoStats>("ammo.light_rifle_ap");
-    static readonly ArmorStats Plate = Rules.Store.Build<ArmorStats>("armor.plate");
+    /// <summary>The plate from the plan's worked example. The shipped one is tuned separately.</summary>
+    static readonly ArmorStats Plate = new() { Name = "Example plate", Rating = 35, Zones = [Zone.Chest], WeightKg = 7.5f };
     static readonly Kit Rifleman = Rules.Kits["loadout.rifleman"];
 
     static (List<WallHit> Walls, List<BodyHit> Bodies, Round Round) Shoot(IWorld world, Kit kit, params Body[] bodies)
@@ -34,6 +35,16 @@ public class BallisticsTests
         var flat = new BodyStats { Health = 100, BluntFraction = 0.1f, RatingPerCm = 1, Zones = Enum.GetValues<Zone>().ToDictionary(z => z, _ => 1f) };
         Assert.Equal(17.7f, Ballistics.Hit(Ball, Plate, flat, Zone.Chest, 880).Damage, 1);
         Assert.Equal(27.1f, Ballistics.Hit(Ap, Plate, flat, Zone.Chest, 880).Damage, 1);
+    }
+
+    /// <summary>The default loadout has to be able to fight itself.</summary>
+    [Fact]
+    public void RiflemenDownEachOtherInAFewChestHits()
+    {
+        var hit = Assert.Single(Shoot(new BoxWorld(), Rifleman, Standing(1, -15)).Bodies);
+        Assert.Equal(Zone.Chest, hit.Zone);
+        Assert.False(hit.Wound.Stopped);
+        Assert.Equal(4, MathF.Ceiling(Rules.Body.Health / hit.Wound.Damage));
     }
 
     [Theory]
