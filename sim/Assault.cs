@@ -5,8 +5,9 @@ namespace Resurgency.Sim;
 public enum Phase : byte { None, Live, Won, Lost, Ready }
 
 /// <summary>Where a co-op round stands. Sent to everyone.</summary>
-/// <param name="NextIn">Seconds until it starts, or until the next one after it has ended.</param>
-public readonly record struct RoundState(Phase Phase, int Point, float Progress, bool Contested, float TimeLeft, int Respawns, int BotsLeft, float NextIn, SkirmishState? Skirmish = null)
+/// <param name="NextIn">Seconds until it starts, or until the next one after it has ended. While holding, how long the point must still be held.</param>
+/// <param name="Holding">The point in play has been taken, and the bots are trying to take it back. Progress is then theirs.</param>
+public readonly record struct RoundState(Phase Phase, int Point, float Progress, bool Contested, float TimeLeft, int Respawns, int BotsLeft, float NextIn, SkirmishState? Skirmish = null, bool Holding = false)
 {
     public bool Over => Phase is Phase.Won or Phase.Lost;
     /// <summary>Won and Lost are told from side 1.</summary>
@@ -22,16 +23,24 @@ public sealed record SkirmishState(PointState[] Points, int Waves1, int Waves2, 
 
 /// <summary>
 /// The rules of a co-op round, apart from any networking: take each point in turn by holding it with no defender inside.
+/// The bots may come back for a point once, and players hold it until they are beaten or give up.
 /// The round is lost when time runs out, or when everyone is down with no respawns left.
 /// </summary>
 /// <param name="bots">How many bots to keep alive at once, whatever the match file says. 0 leaves it to the file. Reinforcements grow to match.</param>
-public sealed class Assault(AssaultStats stats, int bots = 0) : Contest(stats.TimeLimitS, stats.StartS, stats.RestartS)
+/// <param name="random">Decides whether the bots come back for a point. Without it they never do.</param>
+public sealed class Assault(AssaultStats stats, int bots = 0, Random? random = null) : Contest(stats.TimeLimitS, stats.StartS, stats.RestartS)
 {
     public int Point { get; private set; }
     public float Progress { get; private set; }
     public bool Contested { get; private set; }
     public int Respawns { get; private set; }
     public int Reinforcements { get; private set; }
+    /// <summary>The bots are trying to take the current point back, and for how much longer.</summary>
+    public bool Holding { get; private set; }
+    public float HoldLeft { get; private set; }
+    /// <summary>Those who take part in a counter-attack have set out.</summary>
+    public bool Coming => Holding && HoldLeft <= stats.CounterS;
+    int _countered = -1;
     public PointStats Current => stats.Points[Math.Min(Point, stats.Points.Length - 1)];
 
     public const int MostBots = 64;
@@ -39,10 +48,13 @@ public sealed class Assault(AssaultStats stats, int bots = 0) : Contest(stats.Ti
 
     public void Start(int players)
     {
-        (Point, Progress, Contested) = (0, 0, false);
+        (Point, Progress, Contested, Holding, _countered) = (0, 0, false, false, -1);
         Supply(players);
         Ready();
     }
+
+    /// <summary>How many bots to have in the field now.</summary>
+    public int Wanted(int players) => !Holding ? Bots(players) : Coming ? (int)MathF.Ceiling(Bots(players) * stats.CounterShare) : 0;
 
     void Supply(int players)
     {
@@ -65,7 +77,7 @@ public sealed class Assault(AssaultStats stats, int bots = 0) : Contest(stats.Ti
     public bool UseRespawn() { if (Respawns <= 0) return false; Respawns--; return true; }
     public bool UseReinforcement() { if (Reinforcements <= 0) return false; Reinforcements--; return true; }
 
-    /// <summary>Returns true when a point was just taken.</summary>
+    /// <summary>Returns true when a point was just taken by either side, or a counter-attack was beaten.</summary>
     public bool Step(float dt, int players, IEnumerable<Vector3> alive, IEnumerable<Vector3> defenders)
     {
         if (Over) { NextIn -= dt; return false; }
@@ -77,6 +89,7 @@ public sealed class Assault(AssaultStats stats, int bots = 0) : Contest(stats.Ti
         }
         if (Phase != Phase.Live) return false;
         TimeLeft = MathF.Max(0, TimeLeft - dt);
+        if (Holding) return Hold(dt, players, alive.ToList(), defenders.ToList());
         var point = Current;
         int standing = alive.Count(), inside = alive.Count(p => Inside(point, p));
         Contested = inside > 0 && defenders.Any(p => Inside(point, p));
@@ -85,13 +98,45 @@ public sealed class Assault(AssaultStats stats, int bots = 0) : Contest(stats.Ti
         if (Progress >= 1)
         {
             (Progress, Contested) = (0, false);
-            Point++;
-            Respawns += (int)MathF.Round(stats.RespawnsPerPoint * Crowd(players));
-            Refill(players);
-            if (Point >= stats.Points.Length) End(Phase.Won);
+            // Each point pays once, and is fought over again once at most.
+            if (_countered < Point) Respawns += (int)MathF.Round(stats.RespawnsPerPoint * Crowd(players));
+            if (Point < stats.Points.Length - 1 && _countered < Point && stats.CounterS > 0 && (random?.NextSingle() ?? 1) < stats.CounterChance)
+            {
+                (_countered, Holding, HoldLeft, Reinforcements) = (Point, true, stats.CounterDelayS + stats.CounterS, 0);
+                return true;
+            }
+            Advance(players);
             return true;
         }
         if (TimeLeft <= 0 || (standing == 0 && Respawns == 0)) End(Phase.Lost);
+        return false;
+    }
+
+    void Advance(int players)
+    {
+        (Progress, Contested, Holding) = (0, false, false);
+        Point++;
+        Refill(players);
+        if (Point >= stats.Points.Length) End(Phase.Won);
+    }
+
+    /// <summary>The bots come for a point they have lost. Beating them all, or keeping them out until time is up, wins it for good.</summary>
+    bool Hold(float dt, int players, List<Vector3> alive, List<Vector3> attackers)
+    {
+        bool begun = Coming;
+        HoldLeft = MathF.Max(0, HoldLeft - dt);
+        int inside = attackers.Count(p => Inside(Current, p));
+        bool kept = alive.Any(p => Inside(Current, p));
+        Contested = inside > 0 && kept;
+        if (inside > 0 && !kept) Progress += dt / Current.TakeS * (1 + 0.5f * (inside - 1));
+        else if (inside == 0) Progress = MathF.Max(0, Progress - dt / Current.TakeS / 2);
+        if (Progress >= 1)
+        {
+            (Progress, Contested, Holding) = (0, false, false);
+            return true;
+        }
+        if (begun && inside == 0 && (HoldLeft <= 0 || attackers.Count == 0)) { Respawns += (int)stats.RespawnsPerHold; Advance(players); return true; }
+        if (TimeLeft <= 0 || (alive.Count == 0 && Respawns == 0)) End(Phase.Lost);
         return false;
     }
 }

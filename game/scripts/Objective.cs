@@ -28,7 +28,8 @@ public partial class Objective : Node3D
     public void Show(RoundState round, AssaultStats? assault, Vector3 eye)
     {
         Visible = assault is not null && round.Phase == Phase.Live && round.Point < assault.Points.Length;
-        if (Visible) Show(assault!.Points[round.Point], round.Contested ? Fought : round.Progress > 0 ? Taking : Open, "", eye);
+        if (Visible && round.Holding) Show(assault!.Points[round.Point], round.Contested ? Fought : round.Progress > 0 ? Theirs : Ours, "hold", eye);
+        else if (Visible) Show(assault!.Points[round.Point], round.Contested ? Fought : round.Progress > 0 ? Taking : Open, "", eye);
     }
 
     /// <summary>In a skirmish every point counts, colored by who holds it from your side.</summary>

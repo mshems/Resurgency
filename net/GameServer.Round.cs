@@ -57,6 +57,13 @@ public sealed partial class GameServer
 
     IEnumerable<Player> Humans => _players.Values.Where(p => p.Peer is not null);
     IEnumerable<Player> Bots => _players.Values.Where(p => p.Bot is not null);
+    /// <summary>The bots that co-op players fight.</summary>
+    IEnumerable<Player> Foes => Bots.Where(b => b.Team == 2);
+    /// <summary>Bots that fill empty places on the players' side in co-op.</summary>
+    IEnumerable<Player> Mates => _assault is null ? [] : Bots.Where(b => b.Team == 1);
+    BotStats? _mateStats;
+    /// <summary>How strong the players' side is, in players. Three bots count for one.</summary>
+    int Strength => Humans.Count() + Mates.Count() / 3;
 
     /// <summary>Sets the map up for a new round. Called at the start and when the files change.</summary>
     void PrepareRound()
@@ -71,8 +78,9 @@ public sealed partial class GameServer
         _world = Rules.Map!.World();
         _nav = new NavGrid(_world, Rules.Map, Rules.Kits.Values.First().Movement);
         BotStats = Chosen(Rules);
-        if (Rules.Match.Assault is { } assault) _round = _assault = new Assault(assault, _options.Bots);
+        if (Rules.Match.Assault is { } assault) _round = _assault = new Assault(assault, _options.Bots, _random);
         else _round = _skirmish = new Skirmish(Rules.Match.Skirmish!, _options.Bots);
+        _mateStats = Rules.Match.Assault is { } co && TeamSize > 0 ? Rules.Store.Build<BotStats>(co.TeamBot) : null;
         _commanders = [new Commander(1), new Commander(2)];
         if (_assault is not null) foreach (var p in Humans) p.Team = 1;
         else if (Humans.Any(p => p.Team == 0) || Humans.Count() > 1 && Humans.All(p => p.Team == Humans.First().Team))
@@ -80,6 +88,8 @@ public sealed partial class GameServer
         foreach (var p in Humans.ToList()) { Describe(p); SendAll(); }
         _options.Log($"{Rules.Match.Name}: {Rules.Match.Points.Length} points, {_nav.Count} places to stand");
     }
+
+    int TeamSize => Rules.Match.Assault is { } a ? _options.Team >= 0 ? _options.Team : (int)a.TeamSize : 0;
 
     /// <summary>The difficulty asked for, or the one the match file names.</summary>
     BotStats? Chosen(Rules rules) => rules.Bot is null || _level == "" ? rules.Bot
@@ -104,12 +114,13 @@ public sealed partial class GameServer
         }
         SendVotes();
         _smoke.Clear();
-        _assault?.Start(players);
         _skirmish?.Start();
         _botRounds.Clear();
         _passing.Clear();
         _flying.Clear();
         foreach (var bot in Bots.ToList()) Remove(bot);
+        _assault?.Start(Humans.Count());
+        FillTeam();
         FillBots();
         Balance();
         foreach (var p in Humans.ToList()) if (_now - p.SpawnedAt > 0.5 || !p.Alive) Spawn(p);
@@ -119,8 +130,17 @@ public sealed partial class GameServer
     void FillBots()
     {
         if (_assault is null) return;
-        var want = _assault.Bots(Humans.Count());
-        for (int i = Bots.Count(); i < want; i++) AddBot(2, 0);
+        var want = _assault.Wanted(Strength);
+        for (int i = Foes.Count(); i < want; i++) AddBot(2, 0);
+    }
+
+    /// <summary>Bots take the places on the players' side that nobody has, and give them up when someone comes.</summary>
+    void FillTeam()
+    {
+        if (_assault is null || _round!.Over) return;
+        var want = Math.Max(0, TeamSize - Humans.Count());
+        foreach (var extra in Mates.OrderBy(b => b.Alive).ThenByDescending(b => b.Id).Take(Mates.Count() - want).ToList()) Remove(extra);
+        for (int i = Mates.Count(); i < want; i++) AddBot(1, 0);
     }
 
     // ---- Two sides ----
@@ -163,11 +183,12 @@ public sealed partial class GameServer
     {
         {
             var id = (byte)Enumerable.Range(FirstBot, 100).First(n => !_players.ContainsKey((byte)n));
-            var kits = BotStats!.Loadouts;
+            var stats = _assault is not null && side == 1 ? _mateStats! : BotStats!;
+            var kits = stats.Loadouts;
             var bot = new Player
             {
                 Id = id, Name = BotNames[(id - FirstBot) % BotNames.Length], Team = side, Loadout = kits[_random.Next(kits.Length)],
-                Bot = new Soldier(new Bot(BotStats, _nav!, _world!, _random, _smoke)) { Group = group },
+                Bot = new Soldier(new Bot(stats, _nav!, _world!, _random, _smoke)) { Group = group },
             };
             _players[id] = bot;
             Describe(bot);
@@ -181,7 +202,7 @@ public sealed partial class GameServer
         if (_round is null || p.Dummy is not null) return true;
         if (_round.Phase != Phase.Live) return !_round.Over;
         // In a skirmish the fallen come back in waves instead.
-        return _assault is not null && (p.Bot is null ? _assault.UseRespawn() : _assault.UseReinforcement());
+        return _assault is not null && (p.Bot is null ? _assault.UseRespawn() : p.Team == 1 || _assault.UseReinforcement());
     }
 
     float[]? RoundSpawn(Player p)
@@ -189,12 +210,14 @@ public sealed partial class GameServer
         if (_round is null) return null;
         if (_skirmish is not null) return Apart(p, Rules.Match.Skirmish!.Sides[Math.Clamp(p.Team, (byte)1, (byte)2) - 1].Spawn);
         var points = Rules.Match.Assault!.Points;
-        if (p.Bot is null)
+        if (p.Team != 2)
         {
-            var last = _round.Phase == Phase.None ? 0 : Math.Min(_assault!.Point, points.Length);
+            // A point that is being held is theirs to come back to, unless there is fighting in it.
+            var last = _round.Phase == Phase.None ? 0 : Math.Min(_assault!.Point + (_assault.Holding && !_assault.Contested && _assault.Progress == 0 ? 1 : 0), points.Length);
             var list = last == 0 ? Rules.Match.SpawnPoints : points[last - 1].Spawn;
+            if (p.Bot is not null) return Apart(p, list);
             // Avoid standing inside a friend.
-            return list.MaxBy(at => Humans.Where(o => o != p && o.Alive).Select(o => Vector3.Distance(o.Pose.Position, new(at[0], at[1], at[2]))).DefaultIfEmpty(_random.NextSingle() * 0.01f).Min());
+            return list.MaxBy(at => _players.Values.Where(o => o.Team == 1).Where(o => o != p && o.Alive).Select(o => Vector3.Distance(o.Pose.Position, new(at[0], at[1], at[2]))).DefaultIfEmpty(_random.NextSingle() * 0.01f).Min());
         }
         return Apart(p, _assault!.Current.From);
     }
@@ -254,10 +277,10 @@ public sealed partial class GameServer
             _botClock += Dt;
             StepRound();
         }
-        var state = _assault is { } a ? new RoundState(a.Phase, a.Point, a.Progress, a.Contested, a.TimeLeft, a.Respawns, Bots.Count(b => b.Alive) + a.Reinforcements, a.NextIn)
+        var state = _assault is { } a ? new RoundState(a.Phase, a.Point, a.Progress, a.Contested, a.TimeLeft, a.Respawns, Foes.Count(b => b.Alive) + a.Reinforcements, a.Holding ? a.HoldLeft : a.NextIn, Holding: a.Holding)
             : new RoundState(_round.Phase, 0, 0, false, _round.TimeLeft, 0, 0, _round.NextIn,
                 new([.. _skirmish!.Points], _skirmish.Waves(1), _skirmish.Waves(2), _skirmish.WaveIn(1), _skirmish.WaveIn(2)));
-        bool changed = state.Phase != _sent.Phase || state.Point != _sent.Point || state.Respawns != _sent.Respawns || state.BotsLeft != _sent.BotsLeft
+        bool changed = state.Phase != _sent.Phase || state.Holding != _sent.Holding || state.Point != _sent.Point || state.Respawns != _sent.Respawns || state.BotsLeft != _sent.BotsLeft
             || state.Skirmish is { } now2 && (_sent.Skirmish is not { } then || now2.Waves1 != then.Waves1 || now2.Waves2 != then.Waves2 || !now2.Points.Select(x => x.Owner).SequenceEqual(then.Points.Select(x => x.Owner)));
         if (!changed && now < _nextRound) return;
         (_sent, _nextRound) = (state, now + 0.2);
@@ -269,7 +292,7 @@ public sealed partial class GameServer
         if (_round is null) return;
         Begin(ToClient.Round);
         _out.Put((byte)_sent.Phase); _out.Put((byte)_sent.Point); _out.Put(_sent.Progress); _out.Put(_sent.Contested);
-        _out.Put(_sent.TimeLeft); _out.Put((ushort)_sent.Respawns); _out.Put((byte)Math.Min(255, _sent.BotsLeft)); _out.Put(_sent.NextIn);
+        _out.Put(_sent.TimeLeft); _out.Put((ushort)_sent.Respawns); _out.Put((byte)Math.Min(255, _sent.BotsLeft)); _out.Put(_sent.NextIn); _out.Put(_sent.Holding);
         _out.Put((byte)(_sent.Skirmish?.Points.Length ?? 0));
         if (_sent.Skirmish is { } s)
         {
@@ -341,7 +364,9 @@ public sealed partial class GameServer
     }
 
     bool _told;
-    string Ending() => _assault is not null ? _round!.Phase == Phase.Won ? "Round won" : "Round lost"
+    /// <summary>What the bots on the players' side did.</summary>
+    string Help => Mates.Any() ? $", their bots with {Mates.Sum(m => m.Kills)} kills and {Mates.Sum(m => m.Deaths)} deaths" : "";
+    string Ending() => _assault is not null ? _round!.Phase == Phase.Won ? $"Round won{Help}" : $"Round lost{Help}"
         : $"The {Rules.Match.Skirmish!.Sides[_round!.Phase == Phase.Won ? 0 : 1].Name} won, {_skirmish!.Held(1)} points to {_skirmish.Held(2)}, waves left {_skirmish.Waves(1)} and {_skirmish.Waves(2)}";
 
     void StepSkirmish()
@@ -364,26 +389,36 @@ public sealed partial class GameServer
 
     void StepAssault()
     {
-        var humans = Humans.Where(h => h.Alive).ToList();
-        var bots = Bots.Where(b => b.Alive).ToList();
+        var ours = _players.Values.Where(h => h.Alive && h.Dummy is null && h.Team != 2).ToList();
+        var bots = Foes.Where(b => b.Alive).ToList();
         bool waiting = _round!.Phase == Phase.Ready;
-        var taken = _assault!.Step(Dt, Humans.Count(), humans.Select(h => h.Pose.Position), bots.Select(b => b.Pose.Position));
+        var (point, holding, coming) = (_assault!.Point, _assault.Holding, _assault.Coming);
+        FillTeam();
+        var taken = _assault.Step(Dt, Strength, ours.Select(h => h.Pose.Position), bots.Select(b => b.Pose.Position));
+        if (_assault.Coming && !coming)
+        {
+            // The fallen come first, as part of those who are wanted, then others.
+            foreach (var b in Foes.Where(b => !b.Alive).Take(_assault.Wanted(Strength) - bots.Count).ToList()) Spawn(b);
+            FillBots();
+            _options.Log($"{Foes.Count(b => b.Alive)} bots come back for point {point + 1}");
+        }
         if (waiting && _round.Phase == Phase.Live)
         {
             // Friends who joined during the countdown bring their share of bots.
             FillBots();
-            _options.Log($"Round started with {Humans.Count()} {(Humans.Count() == 1 ? "player" : "players")} and {Bots.Count()} bots");
+            _options.Log($"Round started with {Humans.Count()} {(Humans.Count() == 1 ? "player" : "players")} and {Foes.Count()} bots{(Mates.Any() ? $", with {Mates.Count()} on their side" : "")}");
         }
         if (taken)
         {
-            _options.Log($"Point {_assault.Point} taken");
-            var held = Rules.Match.Assault!.Points[_assault.Point - 1];
-            foreach (var p in humans.Where(h => Contest.Inside(held, h.Pose.Position))) { p.Taken++; Describe(p); SendAll(); }
+            var held = Rules.Match.Assault!.Points[point];
+            bool lost = holding && _assault.Point == point;
+            _options.Log($"Point {point + 1} {(lost ? "lost again" : holding ? "held" : "taken")}");
+            if (!holding) foreach (var p in ours.Where(h => Contest.Inside(held, h.Pose.Position))) { p.Taken++; Describe(p); SendAll(); }
             if (_round.Phase == Phase.Live)
             {
                 foreach (var b in Bots.Where(b => b.Alive)) b.Bot!.Arms.Resupply(Rules.KitOrFirst(b.Loadout));
                 FillBots();
-                foreach (var p in Humans.Where(h => !h.Alive).ToList()) Spawn(p);
+                if (!lost) foreach (var p in _players.Values.Where(h => !h.Alive && h.Dummy is null && h.Team != 2).ToList()) Spawn(p);
             }
         }
     }
@@ -393,13 +428,28 @@ public sealed partial class GameServer
     /// <summary>Gives every squad its ground.</summary>
     void Order(List<Player> bots)
     {
-        Squad SquadOf(int side, int group) => _squads.TryGetValue((side, group), out var s) ? s : _squads[(side, group)] = new Squad(BotStats!, _nav!, _world!, _random);
+        Squad SquadOf(int side, int group) => _squads.TryGetValue((side, group), out var s) ? s : _squads[(side, group)] = new Squad(_assault is not null && side == 1 ? _mateStats! : BotStats!, _nav!, _world!, _random);
         static List<Squad.Member> Members(IEnumerable<Player> some) => some.Select(b => new Squad.Member(b.Id, b.Bot!.Brain, b.Pose.Position)).ToList();
         if (_assault is not null)
         {
             var point = _assault.Current;
             var entry = _assault.Point == 0 ? Rules.Match.SpawnPoints[0] : Rules.Match.Assault!.Points[_assault.Point - 1].Spawn[0];
-            SquadOf(2, 0).Step(_now, Members(bots), Entry(point.At), point.RadiusM, Entry(entry), _assault.Contested || _assault.Progress > 0);
+            var foes = bots.Where(b => b.Team == 2).ToList();
+            // Coming back for a point, most go inside and the rest cover them.
+            if (_assault.Holding) SquadOf(2, 0).Step(_now, Members(foes), Entry(point.At), point.RadiusM, Entry(entry), false, Math.Max(1, foes.Count * 2 / 3));
+            else SquadOf(2, 0).Step(_now, Members(foes), Entry(point.At), point.RadiusM, Entry(entry), _assault.Contested || _assault.Progress > 0);
+            var mates = bots.Where(b => b.Team == 1).ToList();
+            if (mates.Count == 0) return;
+            var from = Entry(point.From[0]);
+            if (_assault.Holding) { SquadOf(1, 0).Step(_now, Members(mates), Entry(point.At), point.RadiusM, from, _assault.Contested || _assault.Progress > 0); return; }
+            // They keep to the player nearest the point, and go for it together once that player is close or nobody is left to follow.
+            var lead = Humans.Where(h => h.Alive).MinBy(h => Vector3.Distance(h.Pose.Position, Entry(point.At)));
+            if (lead is null || Vector3.Distance(lead.Pose.Position, Entry(point.At)) < point.RadiusM + 16) SquadOf(1, 0).Step(_now, Members(mates), Entry(point.At), point.RadiusM, from, false, Math.Max(1, mates.Count - 1));
+            else
+            {
+                if (Vector3.Distance(_gather, lead.Pose.Position) > 7) _gather = lead.Pose.Position;
+                SquadOf(1, 0).Step(_now, Members(mates), _gather, 6, Entry(point.At), false, 0);
+            }
             return;
         }
         if (_now < _nextOrders) return;
@@ -420,6 +470,8 @@ public sealed partial class GameServer
     }
 
     double _nextOrders;
+    /// <summary>Where the bots on the players' side stay close to.</summary>
+    Vector3 _gather;
 
     void StepBots(List<Player> bots)
     {
@@ -434,8 +486,8 @@ public sealed partial class GameServer
         var foes = new[] { 0, 1, 2 }.Select(side => all.Where(c => c.Team != side).Select(c => c.Contact).ToList()).ToArray();
         // Running feet can be heard close by.
         var running = people.Where(h => h.Pose.Velocity.LengthSquared() > 25).ToList();
-        // Before a skirmish starts both sides stay where they are.
-        if (_skirmish is null || live) Order(bots);
+        // Before the start, only the defenders in co-op take their places.
+        if (_skirmish is null || live) Order(live ? bots : bots.Where(b => b.Team == 2).ToList());
         foreach (var p in bots)
         {
             var (soldier, kit) = (p.Bot!, Rules.KitOrFirst(p.Loadout));
@@ -447,7 +499,7 @@ public sealed partial class GameServer
             soldier.Quiet = soldier.Brain.State == Bot.Doing.Guard && Vector3.Distance(p.Pose.Position, soldier.Brain.Post) < soldier.Brain.PostRadius + 4 ? soldier.Quiet + Dt : 0;
             if (soldier.Quiet > 10) { soldier.Quiet = 0; soldier.Arms.Resupply(kit); }
             var c = soldier.Brain.Tick(soldier.State, soldier.Arms, kit, p.Health, foes[p.Team], _now, Dt);
-            if (_skirmish is not null && !live) (c.Forward, c.Right, c.Sprint) = (0, 0, false);
+            if (!live && (_skirmish is not null || p.Team == 1)) (c.Forward, c.Right, c.Sprint) = (0, 0, false);
             Movement.Step(ref soldier.State, c, kit.Movement, kit.CarriedKg, _world!, Dt);
             var shot = Arms.Step(ref soldier.Arms, c, soldier.State, kit, _world!, Dt);
             soldier.Brain.Kick(shot.ViewKick);
@@ -464,7 +516,7 @@ public sealed partial class GameServer
                 Begin(ToClient.Shot);
                 _out.Put(p.Id); _out.Put(time); _out.Put((byte)soldier.Arms.Held); _out.Put(eye); _out.Put(shot.Direction);
                 SendAll();
-                if (_skirmish is not null) TellBots(p, soldier.Arms.Held, eye);
+                if (_skirmish is not null || Mates.Any()) TellBots(p, soldier.Arms.Held, eye);
             }
             (p.Pose, p.PoseTime, p.PoseFresh) = (Pose.Of(soldier.State, soldier.Arms, c.Yaw, c.Pitch), time, true);
         }
@@ -490,7 +542,7 @@ public sealed partial class GameServer
             {
                 if (_players.TryGetValue((byte)hit.Id, out var victim) && victim.Alive) Hurt(victim, from, round.Kit.Weapon.Sidearm ? 1 : 0, hit.Zone, hit.Speed);
             });
-            if (_skirmish is not null) Unsettle(round, from);
+            if (_skirmish is not null || Mates.Any()) Unsettle(round, from);
         }
         _botRounds.RemoveAll(r => r.Round.Done);
     }

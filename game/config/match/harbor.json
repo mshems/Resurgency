@@ -18,6 +18,13 @@
     "reinforcements": 4,
     "reinforcements_per_extra_player": 3,
     "bot_respawn_s": 7,
+    "counter_chance": 0.7,
+    "counter_delay_s": 10,
+    "counter_s": 45,
+    "counter_share": 0.5,
+    "respawns_per_hold": 2,
+    "team_size": 0,
+    "team_respawn_s": 25,
     "bot": "bot.regular",
     "points": [
       { "name": "A", "title": "South truck park", "at": [16, 0, 38], "radius_m": 5.5, "take_s": 8, "from": [ [0, 0, 26, 180], [12, 0, 21, 180], [29, 0, 24, 180], [35, 0, 26, 180], [-4, 0, 30, 180], [20, 0, 24, 180] ], "spawn": [ [17, 0, 37, 0], [15, 0, 38.8, 0], [20, 0, 40, 0], [11, 0, 33, 0] ] },

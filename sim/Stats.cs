@@ -304,6 +304,22 @@ public sealed class AssaultStats
     [Limits(0, 100)] public required float Reinforcements { get; init; }
     [Limits(0, 50)] public float ReinforcementsPerExtraPlayer { get; init; }
     [Limits(0, 120)] public required float BotRespawnS { get; init; }
+    /// <summary>How long the bots try to take a point back once it has fallen. 0 means they never do.</summary>
+    [Limits(0, 600)] public float CounterS { get; init; }
+    /// <summary>Seconds of quiet before they set out.</summary>
+    [Limits(0, 120)] public float CounterDelayS { get; init; }
+    /// <summary>How likely they are to try, 0 to 1, for each point but the last.</summary>
+    [Limits(0, 1)] public float CounterChance { get; init; } = 1;
+    /// <summary>How many come, as a share of those who defend a point.</summary>
+    [Limits(0, 3)] public float CounterShare { get; init; } = 1;
+    /// <summary>Respawns earned by keeping a point they came back for.</summary>
+    [Limits(0, 50)] public float RespawnsPerHold { get; init; }
+    /// <summary>People on the players' side. Bots fill the places that players do not take. 0 leaves them out.</summary>
+    [Limits(0, 16)] public float TeamSize { get; init; }
+    /// <summary>Those bots return this long after they fall, at no cost, or sooner when a point is won.</summary>
+    [Limits(1, 600)] public float TeamRespawnS { get; init; } = 25;
+    /// <summary>How good those bots are.</summary>
+    public string TeamBot { get; init; } = "bot.teammate";
     public required string Bot { get; init; }
     public required PointStats[] Points { get; init; }
 }

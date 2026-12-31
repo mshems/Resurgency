@@ -19,6 +19,8 @@ public sealed record ServerOptions
     public string Level { get; init; } = "";
     /// <summary>How many bots to keep alive at once in a round. 0 leaves it to the match file.</summary>
     public int Bots { get; init; }
+    /// <summary>People on the players' side in co-op, with bots in the empty places. Below 0 leaves it to the match file.</summary>
+    public int Team { get; init; } = -1;
     /// <summary>Report how busy the server is every ten seconds.</summary>
     public bool Report { get; init; }
     public Action<string> Log { get; init; } = _ => { };
@@ -60,7 +62,7 @@ public sealed partial class GameServer : IDisposable
         public bool PoseFresh { get; set; }
     }
 
-    const int FirstBot = 100, FirstDummy = 200;
+    const int FirstBot = Protocol.FirstBot, FirstDummy = 200;
     readonly ServerOptions _options;
     readonly EventBasedNetListener _listener = new();
     readonly NetManager _net;
@@ -357,7 +359,7 @@ public sealed partial class GameServer : IDisposable
             victim.Alive = false;
             victim.Deaths++;
             if (victim != from) from.Kills++;
-            victim.RespawnAt = _now + Rules.Match.RespawnS;
+            victim.RespawnAt = _now + (victim.Bot is not null && Rules.Match.Assault is { } a ? victim.Team == 2 ? a.BotRespawnS : a.TeamRespawnS : Rules.Match.RespawnS);
         }
         victim.Bot?.Brain.Hurt(from.Id, from.Pose.Position + new Vector3(0, 1.3f, 0), victim.Health);
         Begin(ToClient.Damage);

@@ -18,6 +18,13 @@
     "reinforcements": 4,
     "reinforcements_per_extra_player": 3,
     "bot_respawn_s": 7,
+    "counter_chance": 0.7,
+    "counter_delay_s": 10,
+    "counter_s": 45,
+    "counter_share": 0.5,
+    "respawns_per_hold": 2,
+    "team_size": 0,
+    "team_respawn_s": 25,
     "bot": "bot.regular",
     "points": [
       { "name": "A", "title": "Tea house", "at": [-14, 0, 19.5], "radius_m": 3.6, "take_s": 8, "from": [ [-10, 0, 10, 180], [-17, 0, 11, 180], [3, 0, 9.5, 180], [12, 0, 11, 180], [-22, 0, 8, 180] ], "spawn": [ [-14, 0, 20, 0], [-11, 0, 21, 0] ] },
