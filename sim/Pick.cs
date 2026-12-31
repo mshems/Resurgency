@@ -2,10 +2,12 @@ namespace Resurgency.Sim;
 
 /// <summary>
 /// A kit someone put together on the loadout screen. As text it stands in for a loadout id everywhere,
-/// for example "my:weapon.a,ammo.b,attachment.c;weapon.p,ammo.q;armor.soft". The middle part is empty without a sidearm.
+/// for example "my:weapon.a,ammo.b,attachment.c;weapon.p,ammo.q;armor.soft;grenade.frag".
+/// The second part is empty without a sidearm, and the last without grenades.
 /// </summary>
 public sealed record Pick(GunChoice Primary, GunChoice? Sidearm, string Armor)
 {
+    public string[] Grenades { get; init; } = [];
     public const string Prefix = "my:";
     public const int MaxLength = 600;
 
@@ -14,8 +16,8 @@ public sealed record Pick(GunChoice Primary, GunChoice? Sidearm, string Armor)
         pick = null!;
         if (!text.StartsWith(Prefix) || text.Length > MaxLength) return false;
         var parts = text[Prefix.Length..].Split(';');
-        if (parts.Length != 3 || Gun(parts[0]) is not { } primary || (parts[1] != "" && Gun(parts[1]) is null)) return false;
-        pick = new(primary, Gun(parts[1]), parts[2]);
+        if (parts.Length is not (3 or 4) || Gun(parts[0]) is not { } primary || (parts[1] != "" && Gun(parts[1]) is null)) return false;
+        pick = new(primary, Gun(parts[1]), parts[2]) { Grenades = parts.Length < 4 || parts[3] == "" ? [] : parts[3].Split(',') };
         return true;
     }
 
@@ -27,7 +29,7 @@ public sealed record Pick(GunChoice Primary, GunChoice? Sidearm, string Armor)
 
     static string Text(GunChoice? gun) => gun is null ? "" : string.Join(',', gun.Attachments.Prepend(gun.Ammo).Prepend(gun.Weapon));
 
-    public override string ToString() => $"{Prefix}{Text(Primary)};{Text(Sidearm)};{Armor}";
+    public override string ToString() => $"{Prefix}{Text(Primary)};{Text(Sidearm)};{Armor}{(Grenades.Length == 0 ? "" : ";" + string.Join(',', Grenades))}";
 }
 
 /// <summary>Everything the loadout screen can offer, checked when the files load.</summary>
@@ -39,6 +41,8 @@ public sealed class Catalog(ConfigStore store)
     public IReadOnlyDictionary<string, AttachmentStats> Attachments { get; } = All<AttachmentStats>(store, "attachment");
     public IReadOnlyDictionary<string, AmmoStats> Ammo { get; } = All<AmmoStats>(store, "ammo");
     public IReadOnlyDictionary<string, Armor> Armor { get; } = store.Ids("armor").ToDictionary(id => id, id => store.BuildArmor(id));
+
+    public IReadOnlyDictionary<string, GrenadeStats> Grenades { get; } = store.Ids("grenade").ToDictionary(id => id, id => store.BuildGrenade(id));
 
     public IEnumerable<string> WeaponIds(bool sidearm) => Weapons.Where(w => w.Value.Sidearm == sidearm).Select(w => w.Key);
     public IEnumerable<string> AmmoFor(string weapon) => Ammo.Where(a => a.Value.Caliber == Weapons[weapon].Caliber).Select(a => a.Key);

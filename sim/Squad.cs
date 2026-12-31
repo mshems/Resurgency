@@ -10,7 +10,7 @@ namespace Resurgency.Sim;
 public sealed class Squad(BotStats stats, NavGrid nav, IWorld world, Random random)
 {
     public readonly record struct Member(int Id, Bot Brain, Vector3 At);
-    sealed class Sighting { public double First, Last = -100, Told = -100, Moved = -100; public Vector3 At; }
+    sealed class Sighting { public double First, Last = -100, Told = -100, Moved = -100, Tossed = -100, Considered = -100; public Vector3 At; }
 
     const float Every = 0.4f;
     readonly Dictionary<int, Sighting> _seen = [];
@@ -41,6 +41,11 @@ public sealed class Squad(BotStats stats, NavGrid nav, IWorld world, Random rand
                 var finder = members.FirstOrDefault(m => m.Brain.Sees?.Id == id);
                 foreach (var m in members)
                     if (m.Id != finder.Id && Vector3.Distance(m.At, finder.At) < stats.CalloutM) m.Brain.Told(id, s.At + Fuzz(1.2f));
+            }
+            if (now - s.Last is > 1 and < 7 && now - s.Tossed > 12 && now - s.Considered > 2)
+            {
+                s.Considered = now;
+                if (random.NextSingle() < stats.GrenadeChance) Throw(now, s, members);
             }
             // One move per contact at a time.
             if (now - s.Last < 5 && now - s.Moved > 9 && !pressed && Vector3.Distance(s.At, centre) < stats.SightM) Move(now, id, s, members);
@@ -81,6 +86,23 @@ public sealed class Squad(BotStats stats, NavGrid nav, IWorld world, Random rand
             if (worth > most) (most, best) = (worth, spot);
         }
         return best;
+    }
+
+    /// <summary>Someone has gone to ground: whoever can reach the place with a frag throws one, if no friend is near it.</summary>
+    void Throw(double now, Sighting s, IReadOnlyList<Member> members)
+    {
+        var ground = s.At with { Y = 0.1f };
+        foreach (var m in members.Where(m => m.Brain.CanThrow && m.Brain.Sees is null).OrderBy(m => Vector3.Distance(m.At, s.At)))
+        {
+            var (slot, grenade, eye) = m.Brain.Frag!.Value;
+            var safe = grenade.Blast!.RadiusM;
+            if (Vector3.Distance(m.At, ground) is var far && (far < safe + 1 || far > 34)) continue;
+            if (Toss.Find(world, grenade, eye, ground, 3) is not { } plan) continue;
+            if (members.Any(o => Vector3.Distance(o.At, plan.Lands) < safe * 0.75f)) continue;
+            m.Brain.Throw(slot, plan);
+            s.Tossed = now;
+            return;
+        }
     }
 
     void Move(double now, int id, Sighting s, IReadOnlyList<Member> members)

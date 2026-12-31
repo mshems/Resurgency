@@ -23,6 +23,11 @@ public partial class Sounds : Node
         Make("magout", 0.09f, -15, t => Noise() * Mathf.Exp(-t * 70) * 0.7f + Mathf.Sin(t * 2600) * Mathf.Exp(-t * 80) * 0.3f);
         Make("magin", 0.12f, -11, t => Noise() * Mathf.Exp(-t * 90) * 0.8f + Mathf.Sin(t * 900) * Mathf.Exp(-t * 50) * 0.6f);
         Make("bolt", 0.12f, -12, t => (Noise() * 0.8f + Mathf.Sin(t * 3400) * 0.4f) * (Mathf.Exp(-t * 120) + (t > 0.045f ? Mathf.Exp(-(t - 0.045f) * 90) : 0)));
+        Make("blast", 1.3f, 0, t => Noise() * Mathf.Exp(-t * 7) * 0.8f + Mathf.Sin(t * 260 * Mathf.Exp(-t * 3)) * Mathf.Exp(-t * 5) * 0.9f);
+        Make("hiss", 2.2f, -20, t => Noise() * Mathf.Min(1, t * 12) * Mathf.Exp(-t * 1.6f) * 0.6f);
+        Make("clink", 0.09f, -14, t => Mathf.Sin(t * 6900) * Mathf.Exp(-t * 60) * 0.4f + Noise() * Mathf.Exp(-t * 110) * 0.5f);
+        Make("pin", 0.12f, -16, t => Mathf.Sin(t * 9800) * Mathf.Exp(-t * 50) * 0.35f + (t > 0.05f ? Noise() * Mathf.Exp(-(t - 0.05f) * 120) * 0.5f : 0));
+        Make("throw", 0.2f, -18, t => Noise() * Mathf.Sin(Mathf.Min(1, t * 5) * Mathf.Pi) * 0.35f);
         Make("steel", 0.5f, -16, t => (Mathf.Sin(t * 8200) + Mathf.Sin(t * 12900) * 0.6f) * Mathf.Exp(-t * 11) * 0.5f);
     }
 

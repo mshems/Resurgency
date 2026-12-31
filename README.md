@@ -23,6 +23,7 @@ Built so far: movement, online play, gunplay, loadouts, and a first co-op round 
 | Q / E | Lean (hold) | T | Redeploy |
 | Space | Jump | F1 | Timings, stats and bullet trails (F2: trails only; F3: look down on the bots, in a game this PC runs) |
 | 1 / 2 or wheel | Primary or sidearm | Tab | Scores |
+| G / F | Hold a frag or smoke, let go to throw (with aim: a short toss) | | |
 | L | Loadout screen | Esc | Menu |
 
 ## Run a server on Linux
@@ -47,6 +48,7 @@ Edit and save any file in `config` (`game/config` in the source). The running ga
 - `ammo/`: speed, drag, penetration and damage
 - `armor_pieces/`: single items such as a vest or helmet: which body parts it `covers`, its rating and its weight
 - `armor/`: a named set of pieces. A new variant is one new file; it appears on the loadout screen and shows on the body.
+- `grenades/`: throw speeds, fuse, bounce, blast and smoke. Anything with a `blast`, a `smoke` or both is a grenade.
 - `materials/`, `body/human.json`: what cover stops, and how much each part of the body hurts (head, chest, stomach, pelvis, shoulders, arms, legs)
 - `loadouts/`: ready-made kits. A new file here appears on the loadout screen.
 - `maps/`: a map as a list of boxes, each with a material. Server and players build the same one from it.

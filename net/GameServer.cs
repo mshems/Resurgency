@@ -90,6 +90,7 @@ public sealed partial class GameServer : IDisposable
             if (!p.Alive && now >= p.RespawnAt && MayReturn(p)) Spawn(p);
             if (p.Dummy is not null && p.Alive) MoveDummy(p);
         }
+        _smoke.Step(now);
         RunRound(now);
         if (now < _nextSend) return;
         _nextSend = Math.Max(_nextSend + SendInterval, now);
@@ -150,6 +151,11 @@ public sealed partial class GameServer : IDisposable
             Send(player.Peer);
         }
         _options.Log($"{player.Name} joined ({_players.Values.Count(p => p.Peer is not null)} online)");
+        foreach (var cloud in _smoke.Clouds)
+        {
+            WriteBurst(0, 0, _smokeIds[cloud], cloud.Centre - new Vector3(0, cloud.Stats.RadiusM * 0.35f, 0), cloud.Age(_now));
+            Send(player.Peer);
+        }
         SendRound(player.Peer);
         Spawn(player);
     }
@@ -209,6 +215,24 @@ public sealed partial class GameServer : IDisposable
                 if (_players.TryGetValue(id, out var victim) && victim.Alive && victim.Life == life) Hurt(victim, from, slot, zone, speed);
                 break;
             }
+            case ToServer.Throw:
+            {
+                var key = r.GetByte();
+                var id = r.GetString(MaxId);
+                Vector3 at = r.GetVector(), velocity = r.GetVector();
+                if (Rules.Catalog.Grenades.TryGetValue(id, out var stats)) Threw(from, key, id, stats, at, velocity);
+                break;
+            }
+            case ToServer.Burst:
+            {
+                var key = r.GetByte();
+                var id = r.GetString(MaxId);
+                var at = r.GetVector();
+                var hits = new List<(byte Id, byte Life, float Share)>();
+                for (int n = r.GetByte(); n > 0; n--) hits.Add((r.GetByte(), r.GetByte(), Math.Clamp(r.GetNumber(), 0, 1)));
+                if (Rules.Catalog.Grenades.TryGetValue(id, out var stats)) Went(from, key, id, stats, at, hits);
+                break;
+            }
             case ToServer.Deploy:
                 Redeploy(from, Rules.KitOrFirst(r.GetString(Pick.MaxLength)).Id);
                 break;
@@ -219,7 +243,49 @@ public sealed partial class GameServer : IDisposable
     void Hurt(Player victim, Player from, int slot, Zone zone, float speed)
     {
         if (victim.Team != 0 && victim.Team == from.Team && victim != from) return;
-        var wound = Ballistics.Hit(Rules.KitOrFirst(from.Loadout).Held(slot).Ammo, Rules.KitOrFirst(victim.Loadout).Armor, Rules.Body, zone, speed);
+        Hurt(victim, from, zone, Ballistics.Hit(Rules.KitOrFirst(from.Loadout).Held(slot).Ammo, Rules.KitOrFirst(victim.Loadout).Armor, Rules.Body, zone, speed), blast: false);
+    }
+
+    // ---- Grenades ----
+
+    readonly Smoke _smoke = new();
+    readonly Dictionary<Cloud, string> _smokeIds = [];
+
+    void WriteBurst(byte from, byte key, string id, Vector3 at, float age)
+    {
+        Begin(ToClient.Burst);
+        _out.Put(from); _out.Put(key); _out.Put(id); _out.Put(at); _out.Put(age);
+    }
+
+    /// <summary>A grenade left someone's hand. Everyone else shows its flight for themselves.</summary>
+    void Threw(Player from, byte key, string id, GrenadeStats stats, Vector3 at, Vector3 velocity)
+    {
+        Begin(ToClient.Throw);
+        _out.Put(from.Id); _out.Put(key); _out.Put(id); _out.Put(at); _out.Put(velocity);
+        SendAll(except: from);
+        if (_round is not null) _flying.Add(new(new Grenade(id, stats, at, velocity), from, key));
+    }
+
+    /// <summary>It went off. The thrower's game says who was in reach and how much of it; the damage comes from the server's files.</summary>
+    void Went(Player from, byte key, string id, GrenadeStats stats, Vector3 at, IEnumerable<(byte Id, byte Life, float Share)> hits)
+    {
+        _flying.RemoveAll(f => f.From == from && f.Key == key);
+        WriteBurst(from.Id, key, id, at, 0);
+        SendAll(except: from);
+        if (stats.Smoke is { } smoke)
+        {
+            foreach (var old in _smokeIds.Keys.Except(_smoke.Clouds).ToList()) _smokeIds.Remove(old);
+            _smokeIds[_smoke.Add(smoke, at, _now)] = id;
+        }
+        if (stats.Blast is not { } blast) return;
+        foreach (var hit in hits)
+            if (_players.TryGetValue(hit.Id, out var victim) && victim.Alive && victim.Life == hit.Life)
+                Hurt(victim, from, Zone.Chest, Blast.Wound(blast, Rules.KitOrFirst(victim.Loadout).Armor, hit.Share), blast: true);
+    }
+
+    void Hurt(Player victim, Player from, Zone zone, Wound wound, bool blast)
+    {
+        if (victim.Team != 0 && victim.Team == from.Team && victim != from) return;
         victim.Health = MathF.Max(0, victim.Health - wound.Damage);
         bool died = victim.Health < 0.5f;
         if (died)
@@ -231,7 +297,7 @@ public sealed partial class GameServer : IDisposable
         }
         victim.Bot?.Brain.Hurt(from.Id, from.Pose.Position + new Vector3(0, 1.3f, 0), victim.Health);
         Begin(ToClient.Damage);
-        _out.Put(victim.Id); _out.Put(from.Id); _out.Put((byte)zone); _out.Put(wound.Damage); _out.Put(wound.Stopped);
+        _out.Put(victim.Id); _out.Put(from.Id); _out.Put((byte)zone); _out.Put(blast); _out.Put(wound.Damage); _out.Put(wound.Stopped);
         _out.Put(victim.Health); _out.Put(died); _out.Put((ushort)from.Kills); _out.Put((ushort)victim.Deaths);
         SendAll();
     }

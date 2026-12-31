@@ -14,5 +14,6 @@
     "attachments": []
   },
   "armor": "armor.none",
-  "gear_weight_kg": 4.1
+  "grenades": ["grenade.frag", "grenade.smoke"],
+  "gear_weight_kg": 3.2
 }

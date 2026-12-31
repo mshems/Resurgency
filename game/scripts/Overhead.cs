@@ -12,7 +12,7 @@ public partial class Overhead(Main game) : Node3D
     static readonly Dictionary<Bot.Doing, (string Text, Color Color)> Words = new()
     {
         [Bot.Doing.Guard] = ("holding", new("e8e8e8")), [Bot.Doing.Fight] = ("fighting", new("ff7a5c")), [Bot.Doing.Hide] = ("taking cover", new("c9a0ff")),
-        [Bot.Doing.Search] = ("searching", new("8fc7ff")), [Bot.Doing.Pin] = ("pinning", new("ffd24f")), [Bot.Doing.Flank] = ("going around", new("7be08f")),
+        [Bot.Doing.Search] = ("searching", new("8fc7ff")), [Bot.Doing.Pin] = ("pinning", new("ffd24f")), [Bot.Doing.Throw] = ("throwing", new("ff9ad5")), [Bot.Doing.Flank] = ("going around", new("7be08f")),
     };
     readonly Camera3D _eye = new() { Fov = 50, Far = 200 };
     readonly Dictionary<int, Label3D> _names = [];

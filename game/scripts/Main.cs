@@ -23,6 +23,7 @@ public partial class Main : Node3D
     readonly Sounds _sounds = new();
     readonly Trails _trails = new();
     readonly Objective _objective = new();
+    readonly Thrown _thrown = new();
     Node3D _place = new();
     string? _built;
     readonly List<(Round Round, MeshInstance3D Mesh, bool Mine, int From)> _rounds = [];
@@ -56,6 +57,7 @@ public partial class Main : Node3D
     float _yaw, _pitch, _eyeY;
     Vector2 _pendingKick;
     int _weaponPressed;
+    Carried? _inHand;
     bool _reloadPressed, _drawTrails;
     int _startTicks = -1, _stopTicks = -1;
     float _startTime, _stopTime;
@@ -82,6 +84,7 @@ public partial class Main : Node3D
     /// <summary>Shows the path of every round. F1 turns it on with the numbers, F2 on its own.</summary>
     public bool DrawTrails { get => _drawTrails; set { _drawTrails = value; if (!value) _trails.Wipe(); } }
     public int TrailCount => _trails.Count;
+    public Thrown Thrown => _thrown;
     public bool Playing => _client is { Joined: true, Me.Alive: true } && Kit is not null;
 
     // In an exported build the config folder sits beside the game, so it stays editable.
@@ -104,6 +107,15 @@ public partial class Main : Node3D
         AddChild(_sounds);
         AddChild(_trails);
         AddChild(_objective);
+        AddChild(_thrown);
+        _thrown.Heard += _sounds.PlayAt;
+        _thrown.Shook += Shake;
+        _thrown.MineWent += (g, key) =>
+        {
+            _thrown.Burst(g.Stats, g.Position, _now);
+            FindBodies();
+            _client?.SendBurst(key, g.Id, g.Position, g.Stats.Blast is { } blast ? Blast.Hits(_world, blast, g.Position, _bodies) : []);
+        };
         _hud.Visible = false;
         _world = new GodotWorld(GetWorld3D());
 
@@ -204,6 +216,12 @@ public partial class Main : Node3D
         client.ShotSeen += OnShotSeen;
         client.Damaged += OnDamaged;
         client.RoundChanged += OnRound;
+        client.ThrowSeen += t => { if (client.Rules!.Catalog.Grenades.TryGetValue(t.Id, out var stats)) _thrown.Show(t, stats); };
+        client.BurstSeen += b =>
+        {
+            _thrown.Went(b);
+            if (client.Rules!.Catalog.Grenades.TryGetValue(b.Id, out var stats)) _thrown.Burst(stats, b.At, _now, b.Age);
+        };
         _menu.Note = $"Connecting to {host}...";
         client.Connect(host, port, name, password, _wanted);
     }
@@ -219,6 +237,7 @@ public partial class Main : Node3D
             foreach (var id in _figures.Keys.ToList()) RemoveFigure(id);
             foreach (var r in _rounds) r.Mesh.QueueFree();
             _rounds.Clear();
+            _thrown.Clear();
             _hud.Visible = _gunView.Visible = false;
             Input.MouseMode = Input.MouseModeEnum.Visible;
             _menu.Open(false, why);
@@ -305,6 +324,12 @@ public partial class Main : Node3D
         else if (now.Phase == Phase.Lost && before.Phase != Phase.Lost) _hud.Announce(now.TimeLeft <= 0 ? "Out of time. The bots held." : "Everyone is down. The bots held.", 10);
     }
 
+    void Shake(Vector3 at, BlastStats blast)
+    {
+        var near = 1 - Mathf.Clamp(_camera.GlobalPosition.DistanceTo(at) / (blast.RadiusM * 2.2f), 0, 1);
+        if (Playing) _pendingKick += new Vector2(0.03f * near, 0.05f * near);
+    }
+
     static string ShotSound(Kit kit) => kit.Weapon.Loudness < 0.6f ? "muffled" : kit.Weapon.Look.Shape == Shape.Pistol ? "pistol" : "shot";
 
     void OnDamaged(DamageNews news)
@@ -320,7 +345,7 @@ public partial class Main : Node3D
             {
                 _respawnAt = _now + _client.Rules!.Match.RespawnS;
                 _out = _client.Rules.Match.Assault is not null && _client.Round.Respawns == 0;
-                _killedBy = news.From == me ? "You died" : $"{by} got you";
+                _killedBy = news.From == me ? news.Blast ? "Your own grenade got you" : "You died" : news.Blast ? $"{by} got you with a grenade" : $"{by} got you";
             }
         }
         else if (_figures.TryGetValue(news.Victim.Id, out var figure)) figure.Figure.Struck();
@@ -328,9 +353,9 @@ public partial class Main : Node3D
         {
             _hud.Connected(news.Stopped, news.Died);
             _sounds.Play(news.Stopped ? "thud" : "hit");
-            _hitText = $"{news.Victim.Name}, {news.Zone.ToString().ToLowerInvariant()}: {news.Amount:0} damage{(news.Stopped ? ", stopped by armor" : "")}";
+            _hitText = $"{news.Victim.Name}, {(news.Blast ? "blast" : news.Zone.ToString().ToLowerInvariant())}: {news.Amount:0} damage{(news.Stopped ? ", stopped by armor" : "")}";
         }
-        if (news.Died) _hud.Feed($"{by}  >  {news.Victim.Name}{(news.Zone == Zone.Head ? "  (head)" : "")}");
+        if (news.Died) _hud.Feed($"{by}  >  {news.Victim.Name}{(news.Blast ? "  (grenade)" : news.Zone == Zone.Head ? "  (head)" : "")}");
     }
 
     // ---- The local player ----
@@ -399,9 +424,21 @@ public partial class Main : Node3D
         c.Fire = Input.IsMouseButtonPressed(MouseButton.Left);
         c.Reload = _reloadPressed;
         c.Weapon = _weaponPressed;
+        // Hold to keep one ready, let go to throw. Keep holding the same one once it is in hand.
+        if (Input.IsPhysicalKeyPressed(Key.G)) c.Grenade = Carrying(blast: true);
+        else if (Input.IsPhysicalKeyPressed(Key.F)) c.Grenade = Carrying(blast: false);
         (_reloadPressed, _weaponPressed) = (false, 0);
         return c;
     }
+
+    /// <summary>The next frag, or the next smoke, this kit still has. 0 when there is none.</summary>
+    public int Carrying(bool blast)
+    {
+        for (int i = 1; i <= _kit.Grenades.Count; i++) if (_kit.Grenades[i - 1].Stats.Blast is not null == blast && _arms.Has(_kit, i)) return i;
+        return 0;
+    }
+
+    int Left(bool blast) => Enumerable.Range(1, _kit.Grenades.Count).Count(i => _kit.Grenades[i - 1].Stats.Blast is not null == blast && _arms.Has(_kit, i));
 
     public override void _PhysicsProcess(double delta)
     {
@@ -412,6 +449,7 @@ public partial class Main : Node3D
         if (Playing) TickPlayer(dt);
         else _before = _player;
         FlyRounds(dt);
+        _thrown.Fly(_world, dt);
     }
 
     void TickPlayer(float dt)
@@ -430,6 +468,15 @@ public partial class Main : Node3D
         if (_arms.Held != _shownWeapon) { ShowWeapon(); _sounds.Play("draw"); }
         _pendingKick += new Vector2(result.ViewKick.X, result.ViewKick.Y);
         if (result.DryFired) _sounds.Play("click");
+        var ready = _arms.Ready > 0 ? _kit.Grenades[_arms.Ready - 1] : null;
+        if (ready is not null && _inHand is null) _sounds.Play("pin");
+        _inHand = ready;
+        if (result.Thrown > 0)
+        {
+            var (id, stats) = _kit.Grenades[result.Thrown - 1];
+            _client!.SendThrow(_thrown.Throw(id, stats, result.ThrowFrom, result.ThrowVelocity), id, result.ThrowFrom, result.ThrowVelocity);
+            _sounds.Play("throw");
+        }
         if (result.Fired)
         {
             _sounds.Play(ShotSound(Kit));
@@ -617,7 +664,11 @@ public partial class Main : Node3D
 
         _gunView.Visible = alive;
         shown.Stride = _before.Stride + Mathf.AngleDifference(_before.Stride, _player.Stride) * t;
+        _gunView.Holding = _inHand?.Stats;
         _gunView.Show(Gun, shown, Kit, new(_yaw, _pitch), dt);
+        _hud.Fog = _thrown.Draw(_camera.GlobalPosition, _now);
+        string Kind(bool blast, string key) => Left(blast) is > 0 and var n ? $"{key}  {n} {(blast ? "frag" : "smoke")}     " : "";
+        _hud.Grenades = _inHand is null ? (Kind(true, "G") + Kind(false, "F")).TrimEnd() : $"{_inHand.Stats.Name}: let go to throw";
         _hud.Show(_player, Gun, Kit, _stance, _client.Me.Health, dt);
         if (!alive && _out) _hud.Big = $"{_killedBy}\nNo respawns left. You return when a point is taken";
         else if (!alive && _respawnAt > _now) _hud.Big = $"{_killedBy}\nBack in {Math.Ceiling(_respawnAt - _now):0}";

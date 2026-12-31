@@ -38,7 +38,7 @@ public partial class CoOp(Main game) : Node
         {
             _life = me.Life;
             // A little sharper than the bots it faces, being alone.
-            _brain = new Bot(client.Rules.Store.Build<BotStats>("bot.partner"), _nav, _world, _random);
+            _brain = new Bot(client.Rules.Store.Build<BotStats>("bot.partner"), _nav, _world, _random, game.Thrown.Smoke);
             _brain.Spawn(game.Player.Position, game.View.X, game.Now);
             game.Script = () => Steer(assault);
             if (_heard) return;
@@ -60,6 +60,8 @@ public partial class CoOp(Main game) : Node
             return new Contact(p.Id, pose, parts[0].Centre, parts[1].Centre);
         }).ToList();
         _brain.Look(game.View.N());
+        foreach (var g in game.Thrown.Flying)
+            if (g.Stats.Blast is { } blast && g.Age > 1 && System.Numerics.Vector3.Distance(g.Position, game.Player.Position) < blast.RadiusM) _brain.Avoid(g.Position, g.Stats.FuseS - g.Age + 0.4f);
         return _brain.Tick(game.Player, game.Arms, game.WholeKit, client.Me!.Health, seen, game.Now, 1 / 60f);
     }
 

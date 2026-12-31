@@ -26,5 +26,7 @@
   "spread_m": 9,
   // The share of the group that goes around someone they have found, while others keep firing at where it was for this long.
   "flank_share": 0.4,
-  "pin_s": 4
+  "pin_s": 4,
+  // How often one with a frag grenade throws it at someone hiding, 0 to 1. 0 turns their grenades off.
+  "grenade_chance": 0.5
 }

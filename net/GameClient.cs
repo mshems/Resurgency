@@ -25,7 +25,13 @@ public sealed class Peer
 
 public readonly record struct RemoteShot(byte From, int Slot, Vector3 At, Vector3 Direction);
 
-public readonly record struct DamageNews(Peer Victim, Peer? From, Zone Zone, float Amount, bool Stopped, bool Died);
+public readonly record struct DamageNews(Peer Victim, Peer? From, Zone Zone, float Amount, bool Stopped, bool Died, bool Blast = false);
+
+/// <param name="Key">Tells one thrower's grenades apart.</param>
+public readonly record struct ThrowNews(byte From, byte Key, string Id, Vector3 At, Vector3 Velocity);
+
+/// <param name="Age">Seconds since it went off, for smoke that was already there.</param>
+public readonly record struct BurstNews(byte From, byte Key, string Id, Vector3 At, float Age);
 
 /// <summary>One player's connection to a server. Has no engine code; the game and the tests use the same one.</summary>
 public sealed class GameClient : IDisposable
@@ -55,6 +61,8 @@ public sealed class GameClient : IDisposable
     public event Action<Peer>? PlayerLeft;
     public event Action<RemoteShot>? ShotSeen;
     public event Action<DamageNews>? Damaged;
+    public event Action<ThrowNews>? ThrowSeen;
+    public event Action<BurstNews>? BurstSeen;
 
     public GameClient()
     {
@@ -128,6 +136,23 @@ public sealed class GameClient : IDisposable
         Send();
     }
 
+    public void SendThrow(byte key, string id, Vector3 at, Vector3 velocity)
+    {
+        Begin(ToServer.Throw);
+        _out.Put(key); _out.Put(id); _out.Put(at); _out.Put(velocity);
+        Send();
+    }
+
+    /// <summary>One of your own grenades went off, and this is who it reached.</summary>
+    public void SendBurst(byte key, string id, Vector3 at, IReadOnlyList<BlastHit> hits)
+    {
+        var known = hits.Where(h => _players.ContainsKey((byte)h.Id)).ToList();
+        Begin(ToServer.Burst);
+        _out.Put(key); _out.Put(id); _out.Put(at); _out.Put((byte)known.Count);
+        foreach (var h in known) { _out.Put((byte)h.Id); _out.Put(_players[(byte)h.Id].Life); _out.Put(h.Share); }
+        Send();
+    }
+
     /// <summary>Respawn now with this loadout.</summary>
     public void Deploy(string loadout)
     {
@@ -194,6 +219,12 @@ public sealed class GameClient : IDisposable
                 _waiting.Add((time, new(from, r.GetByte(), r.GetVector(), r.GetVector())));
                 break;
             }
+            case ToClient.Throw:
+                ThrowSeen?.Invoke(new(r.GetByte(), r.GetByte(), r.GetString(), r.GetVector(), r.GetVector()));
+                break;
+            case ToClient.Burst:
+                BurstSeen?.Invoke(new(r.GetByte(), r.GetByte(), r.GetString(), r.GetVector(), r.GetFloat()));
+                break;
             case ToClient.Round:
             {
                 var before = Round;
@@ -205,6 +236,7 @@ public sealed class GameClient : IDisposable
             {
                 byte victimId = r.GetByte(), fromId = r.GetByte();
                 var zone = (Zone)r.GetByte();
+                bool blast = r.GetBool();
                 float amount = r.GetFloat();
                 bool stopped = r.GetBool();
                 float health = r.GetFloat();
@@ -215,7 +247,7 @@ public sealed class GameClient : IDisposable
                 (victim.Health, victim.Deaths) = (health, deaths);
                 if (from is not null) from.Kills = kills;
                 if (died) victim.Alive = false;
-                Damaged?.Invoke(new(victim, from, zone, amount, stopped, died));
+                Damaged?.Invoke(new(victim, from, zone, amount, stopped, died, blast));
                 break;
             }
         }

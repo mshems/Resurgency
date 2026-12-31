@@ -1,0 +1,15 @@
+// Hides a crossing. Neither people nor bots can see through it, but rounds fly straight on.
+{
+  "id": "grenade.smoke",
+  "name": "Smoke grenade",
+  "weight_kg": 0.5,
+  "ready_time_s": 0.5,
+  "recover_time_s": 0.3,
+  "throw_speed": 17,
+  "toss_speed": 8.5,
+  "fuse_s": 1.8,
+  "bounce": 0.25,
+  "friction": 0.4,
+  "smoke": { "radius_m": 4.5, "grow_s": 2, "lasts_s": 24, "fade_s": 5 },
+  "tint": "8a9296"
+}

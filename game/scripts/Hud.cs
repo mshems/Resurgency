@@ -47,6 +47,13 @@ public partial class Hud : CanvasLayer
         _round.HorizontalAlignment = HorizontalAlignment.Center;
         _news = Text(28, Control.LayoutPreset.TopWide, new(0, 130));
         _news.HorizontalAlignment = HorizontalAlignment.Center;
+        _grenades = Text(17, Control.LayoutPreset.BottomRight, new(-330, -106));
+        _grenades.OffsetRight = -28;
+        _grenades.HorizontalAlignment = HorizontalAlignment.Right;
+        _fog = new ColorRect { Color = new(0.73f, 0.75f, 0.76f, 0), MouseFilter = Control.MouseFilterEnum.Ignore };
+        _fog.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        AddChild(_fog);
+        MoveChild(_fog, 0);
         _hit = Text(26, Control.LayoutPreset.Center, new(-30, -20));
         _hit.CustomMinimumSize = new(60, 40);
         (_hit.HorizontalAlignment, _hit.VerticalAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Center);
@@ -66,6 +73,12 @@ public partial class Hud : CanvasLayer
     ColorRect _pain = null!;
     readonly List<(string Text, float Left)> _lines = [];
     float _hitLeft;
+
+    ColorRect _fog = null!;
+    Label _grenades = null!;
+    /// <summary>How deep in smoke the player stands, 0 to 1.</summary>
+    public float Fog { set => _fog.Color = _fog.Color with { A = value * 0.97f }; }
+    public string Grenades { set => _grenades.Text = value; }
 
     Label _round = null!, _news = null!;
     float _newsLeft;

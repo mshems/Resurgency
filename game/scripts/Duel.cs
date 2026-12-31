@@ -156,6 +156,7 @@ public partial class Duel(Main game) : Node
         if (part is "range") await Range();
         if (part is "fight" or "all") await Fight();
         if (part is "loadouts") await Loadouts();
+        if (part is "grenades") await Grenades();
     }
 
     /// <summary>First-person animation: carrying, running, aiming, stances, lean and both reloads.</summary>
@@ -402,6 +403,40 @@ public partial class Duel(Main game) : Node
         await Do(2.1f, default);
         _other.Keys.Weapon = 1;
         await Do(1.0f, default);
+    }
+
+    /// <summary>Frags and smoke against the practice dummies.</summary>
+    async Task Grenades()
+    {
+        await Loadout("loadout.breacher");
+        var lane = game.Client!.Players.Values.Where(p => p.Id is >= 200 and < 204).OrderBy(p => p.Id).ToList();
+        Cut("Hold G to ready a frag, let go to throw", new(46, 0, 3));
+        Aim(new(46, 0.6f, -14));
+        await Do(1.0f, default);
+        await Do(1.0f, new() { Grenade = game.Carrying(true) });
+        await Do(4.6f, default);
+        GD.Print("Grenades: frag at the armor lane, " + string.Join(", ", lane.Select(p => $"{p.Name} {(p.Alive ? $"{p.Health:0}" : "down")}")));
+
+        await Loadout("loadout.breacher");
+        Cut("With aim held it is a short toss, here over a wall", new(-37, 0, -8));
+        Aim(new(-37, 3.0f, -14));
+        await Do(0.8f, default);
+        var aim = new Command { Aim = true };
+        await Do(0.9f, aim with { Grenade = game.Carrying(true) });
+        await Do(0.1f, aim);
+        await Do(4.0f, default);
+
+        await Loadout("loadout.quiet");
+        Cut("F throws smoke", new(46, 0, 5));
+        Aim(new(46, 0.2f, -9));
+        await Do(0.8f, default);
+        await Do(0.9f, new() { Grenade = game.Carrying(false) });
+        await Do(5.5f, default);
+        game.Caption = "Nobody sees through it, bots included, but rounds pass";
+        await Do(2.0f, new() { Forward = 1 });
+        await Do(1.6f, new() { Forward = 1, Sprint = true });
+        await Do(1.5f, default);
+        GD.Print($"Grenades: {game.Thrown.Bursts} went off, smoke clouds {game.Thrown.Smoke.Clouds.Count}");
     }
 
     async Task Range()

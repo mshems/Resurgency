@@ -13,6 +13,7 @@ public struct Command
     public Stance Stance;
     public bool Sprint, Jump, Aim, Fire, Reload;
     public int Weapon;                // 1 primary, 2 sidearm, 0 keeps what is in hand
+    public int Grenade;               // which carried grenade is held ready, from 1; letting go throws it, gently with Aim
 }
 
 public struct PlayerState

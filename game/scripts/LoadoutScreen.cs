@@ -20,6 +20,8 @@ public partial class LoadoutScreen : HBoxContainer
     Pick? _pick;
     bool _sidearmShown;
     float _turn;
+    /// <summary>How many grenades the screen lets someone pick.</summary>
+    const int Slots = 2;
 
     /// <summary>Asks for this kit, as text the server understands.</summary>
     public event Action<string>? Deploy;
@@ -97,7 +99,7 @@ public partial class LoadoutScreen : HBoxContainer
         if (_rules!.Kits.ContainsKey(id))
         {
             var from = _rules.Store.Build<LoadoutStats>(id);
-            pick = new(from.Primary, from.Sidearm, from.Armor);
+            pick = new(from.Primary, from.Sidearm, from.Armor) { Grenades = from.Grenades };
         }
         else if (!Pick.TryParse(id, out pick)) return false;
         var c = _rules.Catalog;
@@ -111,7 +113,7 @@ public partial class LoadoutScreen : HBoxContainer
     public void Change(Pick pick)
     {
         var c = _rules!.Catalog;
-        _pick = pick with { Primary = c.Settle(pick.Primary), Sidearm = pick.Sidearm is null ? null : c.Settle(pick.Sidearm) };
+        _pick = pick with { Primary = c.Settle(pick.Primary), Sidearm = pick.Sidearm is null ? null : c.Settle(pick.Sidearm), Grenades = [.. pick.Grenades.Where(c.Grenades.ContainsKey).Take(Slots)] };
         ShowChoices();
         ShowNumbers();
     }
@@ -123,6 +125,15 @@ public partial class LoadoutScreen : HBoxContainer
         GunRows("Weapon", p.Primary, false, gun => Change(_pick! with { Primary = gun! }));
         GunRows("Sidearm", p.Sidearm, true, gun => Change(_pick! with { Sidearm = gun }));
         Row("Armor", c.Armor.OrderBy(a => a.Value.WeightKg).Select(a => (a.Key, a.Value.Name)), p.Armor, id => Change(_pick! with { Armor = id }));
+        for (int i = 0; i < Slots; i++)
+        {
+            int slot = i;
+            Row($"Grenade {i + 1}", c.Grenades.Select(g => (g.Key, g.Value.Name)).Prepend(("", "None")), p.Grenades.ElementAtOrDefault(i) ?? "", id =>
+            {
+                var all = Enumerable.Range(0, Slots).Select(n => n == slot ? id : _pick!.Grenades.ElementAtOrDefault(n) ?? "");
+                Change(_pick! with { Grenades = [.. all.Where(g => g != "")] });
+            });
+        }
     }
 
     void GunRows(string title, GunChoice? gun, bool sidearm, Action<GunChoice?> changed)

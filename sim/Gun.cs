@@ -26,6 +26,19 @@ public struct Arms
     const float PutAwayShare = 0.6f;
     public GunState Primary, Sidearm;
     public int Held, Wanted;          // 0 primary, 1 sidearm
+    public int Ready;                 // the grenade in hand, from 1; 0 for none
+    public int Spent;                 // one bit for each grenade already thrown
+    public float ReadyTime, Recover;  // seconds since reaching for it, and left after a throw
+    public bool Loose;                // let go early: throw as soon as it is ready
+
+    /// <param name="grenade">Counted from 1.</param>
+    public readonly bool Has(Kit kit, int grenade) => grenade > 0 && grenade <= kit.Grenades.Count && (Spent & 1 << grenade) == 0;
+    /// <summary>The next grenade of this kind, from 1, or 0 when there is none left.</summary>
+    public readonly int Next(Kit kit, string id)
+    {
+        for (int i = 1; i <= kit.Grenades.Count; i++) if (kit.Grenades[i - 1].Id == id && Has(kit, i)) return i;
+        return 0;
+    }
 
     public static Arms Fresh(Kit kit) => new()
     {
@@ -40,7 +53,26 @@ public struct Arms
         if (c.Weapon > 0) a.Wanted = c.Weapon == 2 && kit.Sidearm is not null ? 1 : 0;
         ref var g = ref a.Held == 1 ? ref a.Sidearm : ref a.Primary;
         var time = kit.Held(a.Held).Weapon.DrawTimeS;
-        if (a.Wanted == a.Held) g.Away = Movement.Approach(g.Away, 0, dt / time);
+        int thrown = 0;
+        if (a.Recover > 0) a.Recover -= dt;
+        else if (a.Ready == 0 && c.Grenade > 0 && a.Has(kit, c.Grenade) && g.Away < 0.5f)
+        {
+            // Reaching for a grenade drops a reload that has not finished.
+            (a.Ready, a.ReadyTime, a.Loose, g.ReloadLeft) = (c.Grenade, 0, false, 0);
+        }
+        if (a.Ready > 0)
+        {
+            a.ReadyTime += dt;
+            a.Loose |= c.Grenade != a.Ready;
+            var stats = kit.Grenades[a.Ready - 1].Stats;
+            if (a.Loose && a.ReadyTime >= stats.ReadyTimeS)
+            {
+                thrown = a.Ready;
+                (a.Spent, a.Ready, a.Recover) = (a.Spent | 1 << thrown, 0, stats.RecoverTimeS);
+            }
+        }
+        if (a.Ready > 0 || a.Recover > 0) g.Away = Movement.Approach(g.Away, 1, dt / (time * PutAwayShare));
+        else if (a.Wanted == a.Held) g.Away = Movement.Approach(g.Away, 0, dt / time);
         else
         {
             // Switching drops a reload that has not finished.
@@ -55,7 +87,14 @@ public struct Arms
                 g = ref next;
             }
         }
-        return Gun.Step(ref g, c, p, kit.Held(a.Held), world, dt);
+        var result = Gun.Step(ref g, c, p, kit.Held(a.Held), world, dt);
+        if (thrown > 0)
+        {
+            result.Thrown = thrown;
+            result.ThrowFrom = Grenade.Hand(Movement.Eye(p, kit.Movement, c.Yaw), c.Yaw, c.Pitch, world);
+            result.ThrowVelocity = Grenade.Launch(kit.Grenades[thrown - 1].Stats, c.Yaw, c.Pitch, c.Aim, p.Velocity);
+        }
+        return result;
     }
 }
 
@@ -65,6 +104,8 @@ public struct GunResult
     public bool Fired, DryFired, ReloadStarted, ReloadDone;
     public Vector2 ViewKick;          // add to the player's yaw and pitch, radians
     public Vector3 Direction;         // where the round leaves, when Fired
+    public int Thrown;                // the grenade that left the hand, from 1
+    public Vector3 ThrowFrom, ThrowVelocity;
 }
 
 public static class Gun

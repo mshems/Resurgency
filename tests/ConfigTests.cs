@@ -110,7 +110,7 @@ public class ConfigTests
         Assert.Equal(pick.ToString(), kit.Id);
         Assert.Equal((3f, 45f, 210f), (kit.Weapon.Zoom, kit.Weapon.MagazineRounds, kit.Weapon.Look.MagazineMm));
         Assert.Null(kit.Sidearm);
-        Assert.Equal(5.6f + 3 + 4 + 0.5f + 0.35f, kit.CarriedKg, 3);
+        Assert.Equal(4.7f + 3 + 4 + 0.5f + 0.35f, kit.CarriedKg, 3);
     }
 
     [Theory]

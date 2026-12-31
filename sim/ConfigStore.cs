@@ -129,9 +129,18 @@ public sealed class ConfigStore
         var basis = Finish<LoadoutStats>(Merge(from, null, []));
         var made = new LoadoutStats
         {
-            Name = "My kit", Movement = basis.Movement, GearWeightKg = basis.GearWeightKg, Armor = pick.Armor, Primary = pick.Primary, Sidearm = pick.Sidearm,
+            Name = "My kit", Movement = basis.Movement, GearWeightKg = basis.GearWeightKg, Armor = pick.Armor, Primary = pick.Primary, Sidearm = pick.Sidearm, Grenades = pick.Grenades,
         };
         return Assemble(pick.ToString(), made, part => $"My kit, {part}", out origins);
+    }
+
+    public const int MaxGrenades = 4;
+
+    public GrenadeStats BuildGrenade(string id, string? askedFrom = null)
+    {
+        var grenade = Finish<GrenadeStats>(Merge(id, askedFrom, []));
+        if (grenade.Blast is null && grenade.Smoke is null) throw new ConfigException($"{_sources[id].File}: a grenade needs \"blast\", \"smoke\" or both");
+        return grenade;
     }
 
     Kit Assemble(string id, LoadoutStats loadout, Func<string, string> at, out IReadOnlyDictionary<string, List<string>> origins)
@@ -140,12 +149,15 @@ public sealed class ConfigStore
         var second = loadout.Sidearm is null ? default : Arm(loadout.Sidearm, "sidearm", at, sidearm: true);
         var movement = Finish<MovementStats>(Merge(loadout.Movement, at("movement"), []));
         var armor = BuildArmor(loadout.Armor, at("armor"));
-        var carried = loadout.GearWeightKg + armor.WeightKg + first.Stats.WeightKg + (second.Stats?.WeightKg ?? 0);
+        if (loadout.Grenades.Length > MaxGrenades) throw new ConfigException($"{at("grenades")}: at most {MaxGrenades} grenades can be carried");
+        var grenades = loadout.Grenades.Select(g => new Carried(g, BuildGrenade(g, at("grenades")))).ToList();
+        var carried = grenades.Sum(g => g.Stats.WeightKg) + loadout.GearWeightKg + armor.WeightKg + first.Stats.WeightKg + (second.Stats?.WeightKg ?? 0);
         origins = first.Origins;
         return new Kit(id, loadout.Name, loadout.Primary.Weapon, movement, first.Stats, first.Ammo, armor, first.Attachments, carried)
         {
+            Grenades = grenades,
             Sidearm = loadout.Sidearm is null ? null
-                : new Kit(id, loadout.Name, loadout.Sidearm.Weapon, movement, second.Stats!, second.Ammo, armor, second.Attachments, carried),
+                : new Kit(id, loadout.Name, loadout.Sidearm.Weapon, movement, second.Stats!, second.Ammo, armor, second.Attachments, carried) { Grenades = grenades },
         };
     }
 

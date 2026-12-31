@@ -14,5 +14,6 @@
     "attachments": ["attachment.suppressor_pistol"]
   },
   "armor": "armor.soft",
-  "gear_weight_kg": 4.6
+  "grenades": ["grenade.smoke", "grenade.smoke"],
+  "gear_weight_kg": 3.6
 }

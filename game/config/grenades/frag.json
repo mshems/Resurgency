@@ -1,0 +1,26 @@
+// Clears a corner. Hold G to ready it, let go to throw; hold aim as well for a short underarm toss.
+{
+  "id": "grenade.frag",
+  "name": "Frag grenade",
+  "weight_kg": 0.4,
+  // Seconds from pressing the key until it can leave the hand, and from the throw until the weapon starts back up.
+  "ready_time_s": 0.55,
+  "recover_time_s": 0.3,
+  "throw_speed": 17,
+  "toss_speed": 8.5,
+  // Counted from the throw.
+  "fuse_s": 3.6,
+  // Share of speed kept off a surface, and lost along it.
+  "bounce": 0.32,
+  "friction": 0.35,
+  "blast": {
+    // Full damage inside the inner radius, falling to nothing at the outer one. Cover between you and it counts.
+    "damage": 170,
+    "inner_m": 2.5,
+    "radius_m": 9,
+    // Armor rated at least this high over the chest takes away armor_share of the damage.
+    "penetration": 24,
+    "armor_share": 0.4
+  },
+  "tint": "4f5a3c"
+}

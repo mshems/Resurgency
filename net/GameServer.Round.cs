@@ -31,6 +31,10 @@ public sealed partial class GameServer
     BoxWorld? _world;
     NavGrid? _nav;
     readonly List<(Round Round, Player From)> _botRounds = [];
+    sealed record Flying(Grenade Grenade, Player From, byte Key) { public HashSet<byte> Noticed { get; } = []; }
+    /// <summary>Grenades in the air during a round. Those of bots are the real thing; those of players are copies, for bots to run from.</summary>
+    readonly List<Flying> _flying = [];
+    byte _throws;
     double _botClock, _nextRound;
     RoundState _sent;
 
@@ -44,6 +48,7 @@ public sealed partial class GameServer
     {
         foreach (var bot in Bots.ToList()) Remove(bot);
         _botRounds.Clear();
+        _flying.Clear();
         _round = null;
         if (Rules.Match.Assault is not { } assault) { foreach (var p in Humans) p.Team = 0; return; }
         _world = Rules.Map!.World();
@@ -67,6 +72,7 @@ public sealed partial class GameServer
         var players = Humans.Count();
         _round!.Start(players);
         _botRounds.Clear();
+        _flying.Clear();
         foreach (var bot in Bots.ToList()) Remove(bot);
         FillBots();
         foreach (var p in Humans.ToList()) if (_now - p.SpawnedAt > 0.5 || !p.Alive) Spawn(p);
@@ -83,7 +89,7 @@ public sealed partial class GameServer
             var bot = new Player
             {
                 Id = id, Name = BotNames[(id - FirstBot) % BotNames.Length], Team = 2, Loadout = kits[_random.Next(kits.Length)],
-                Bot = new Soldier(new Bot(Rules.Bot, _nav!, _world!, _random)),
+                Bot = new Soldier(new Bot(Rules.Bot, _nav!, _world!, _random, _smoke)),
             };
             _players[id] = bot;
             Describe(bot);
@@ -202,6 +208,11 @@ public sealed partial class GameServer
             var shot = Arms.Step(ref soldier.Arms, c, soldier.State, kit, _world!, Dt);
             soldier.Brain.Kick(shot.ViewKick);
             var time = (uint)(_now * 1000);
+            if (shot.Thrown > 0)
+            {
+                var (id, stats) = kit.Grenades[shot.Thrown - 1];
+                Threw(p, ++_throws, id, stats, shot.ThrowFrom, shot.ThrowVelocity);
+            }
             if (shot.Fired)
             {
                 var eye = Movement.Eye(soldier.State, kit.Movement, c.Yaw);
@@ -213,6 +224,7 @@ public sealed partial class GameServer
             (p.Pose, p.PoseTime, p.PoseFresh) = (Pose.Of(soldier.State, soldier.Arms, c.Yaw, c.Pitch), time, true);
         }
 
+        FlyGrenades(bots);
         if (_botRounds.Count == 0) return;
         var bodies = _players.Values.Where(p => p.Alive).Select(p => new Body(p.Id, p.Pose, Rules.KitOrFirst(p.Loadout))).ToList();
         foreach (var (round, from) in _botRounds)
@@ -221,5 +233,32 @@ public sealed partial class GameServer
                 if (_players.TryGetValue((byte)hit.Id, out var victim) && victim.Alive) Hurt(victim, from, round.Kit.Weapon.Sidearm ? 1 : 0, hit.Zone, hit.Speed);
             });
         _botRounds.RemoveAll(r => r.Round.Done);
+    }
+
+    void FlyGrenades(List<Player> bots)
+    {
+        foreach (var f in _flying.ToList())
+        {
+            var g = f.Grenade;
+            g.Step(_world!, Dt);
+            if (g.Burst)
+            {
+                _flying.Remove(f);
+                if (f.From.Bot is null) continue;
+                var bodies = _players.Values.Where(p => p.Alive).Select(p => new Body(p.Id, p.Pose, Rules.KitOrFirst(p.Loadout)));
+                var hits = g.Stats.Blast is { } blast ? Blast.Hits(_world!, blast, g.Position, bodies) : [];
+                Went(f.From, f.Key, g.Id, g.Stats, g.Position, hits.Select(h => ((byte)h.Id, _players[(byte)h.Id].Life, h.Share)).ToList());
+                continue;
+            }
+            // Bots that can see it land near them notice after a moment, and move.
+            if (g.Stats.Blast is not { } danger || g.Age < 0.5f + Rules.Bot!.ReactionS) continue;
+            foreach (var b in bots)
+            {
+                if (!b.Alive || f.Noticed.Contains(b.Id) || Vector3.Distance(b.Pose.Position, g.Position) > danger.RadiusM) continue;
+                if (_world!.Ray(g.Position + new Vector3(0, 0.1f, 0), b.Pose.Position + new Vector3(0, 1.2f, 0)).Hit) continue;
+                f.Noticed.Add(b.Id);
+                b.Bot!.Brain.Avoid(g.Position, g.Stats.FuseS - g.Age + 0.4f);
+            }
+        }
     }
 }

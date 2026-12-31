@@ -40,6 +40,27 @@ public partial class GunView : Node3D
     float _flashLeft, _lower, _height, _fall, _reload, _bolt, _time, _side;
     bool _empty, _grounded = true;
 
+    GrenadeStats? _held;
+    MeshInstance3D? _grenade;
+    float _reach, _swing;
+
+    /// <summary>The grenade held ready, or null. Going back to null swings the arm.</summary>
+    public GrenadeStats? Holding
+    {
+        set
+        {
+            if (value == _held) return;
+            if (value is not null)
+            {
+                _grenade?.QueueFree();
+                AddChild(_grenade = Thrown.Model(value));
+                _reach = 0;
+            }
+            else { _swing = 1; if (_grenade is not null) _grenade.Visible = false; }
+            _held = value;
+        }
+    }
+
     /// <summary>Named sounds that belong to a moment in an animation.</summary>
     public event Action<string>? Cue;
 
@@ -150,6 +171,15 @@ public partial class GunView : Node3D
 
         _model.Aimed = g.Aim > 0.8f;
         MoveHands(reload, aim, _lower);
+        _reach = Mathf.MoveToward(_reach, _held is null ? 0 : 1, dt / 0.35f);
+        _swing = Mathf.Max(0, _swing - dt / 0.3f);
+        if (_held is not null || _swing > 0)
+        {
+            // Up beside the head while ready, then forward and down as it goes.
+            var at = _held is not null ? new Vector3(0.16f, -0.42f, -0.3f).Lerp(new(0.17f, -0.09f, -0.38f), Ease(_reach)) : new Vector3(0.02f, -0.4f, -0.5f).Lerp(new(0.1f, 0.0f, -0.55f), Ease(_swing));
+            Arm(0, new(0.24f, -0.26f, 0.1f), at, new(0.7f, -1, 0.1f), Basis.Identity);
+            if (_grenade is not null) (_grenade.Position, _grenade.Rotation) = (at + new Vector3(0, 0.045f, -0.01f), new(0.2f, 0, -0.25f));
+        }
         _flashLeft -= dt;
         _model.Flash = _light.Visible = _flashLeft > 0;
     }

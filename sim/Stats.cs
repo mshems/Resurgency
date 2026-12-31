@@ -158,6 +158,8 @@ public sealed class LoadoutStats
     public required GunChoice Primary { get; init; }
     public GunChoice? Sidearm { get; init; }
     public required string Armor { get; init; }
+    /// <summary>Grenades, one entry each. The same one can be listed twice.</summary>
+    public string[] Grenades { get; init; } = [];
     [Limits(0, 60)] public required float GearWeightKg { get; init; }
 }
 
@@ -249,6 +251,8 @@ public sealed class BotStats
     /// <summary>The share of the group sent around a contact, and how long the others keep firing at where it was.</summary>
     [Limits(0, 1)] public required float FlankShare { get; init; }
     [Limits(0, 30)] public required float PinS { get; init; }
+    /// <summary>How often a chance to throw a grenade at someone out of sight is taken, 0 to 1.</summary>
+    [Limits(0, 1)] public required float GrenadeChance { get; init; }
 }
 
 public sealed class PointStats
@@ -303,6 +307,7 @@ public sealed record Kit(
     IReadOnlyList<AttachmentStats> Attachments, float CarriedKg)
 {
     public Kit? Sidearm { get; init; }
+    public IReadOnlyList<Carried> Grenades { get; init; } = [];
 
     /// <param name="slot">0 for the primary, 1 for the sidearm.</param>
     public Kit Held(int slot) => slot == 1 && Sidearm is not null ? Sidearm : this;

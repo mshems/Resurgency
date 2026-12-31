@@ -9,9 +9,9 @@ public readonly record struct Contact(int Id, Pose Pose, Vector3 Head, Vector3 C
 /// Plays a soldier by producing the same input a person does. It sees through a view cone with a delay, hears shots,
 /// aims with an error that settles, and walks on the map's grid. All of its limits come from a bot file.
 /// </summary>
-public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random)
+public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random, Smoke? smoke = null)
 {
-    public enum Doing { Guard, Fight, Hide, Search, Pin, Flank }
+    public enum Doing { Guard, Fight, Hide, Search, Pin, Flank, Throw }
 
     const float Think = 0.1f;
     sealed class Memory { public float Noticed; public double SeenAt = -100; public Vector3 At, Going; public bool Visible; }
@@ -25,7 +25,11 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
     int _target = -1, _burst;
     bool _crouch, _pinClear;
     Vector3 _pinAt;
-    double _pinUntil, _flankUntil;
+    double _pinUntil, _flankUntil, _fleeUntil, _throwUntil;
+    Vector3 _fleeFrom;
+    bool _fled, _held;
+    int _throw;
+    Toss.Plan _plan;
 
     public Doing State { get; private set; }
     /// <summary>The place to hold, and how far it may wander from there.</summary>
@@ -37,7 +41,21 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
     /// <summary>Has a recent idea of where this person is.</summary>
     public bool Knows(int id) => _known.TryGetValue(id, out var m) && _now - m.SeenAt < 6;
     public bool GoingAround => State == Doing.Flank;
-    public bool CanTakeOrders => State is Doing.Guard or Doing.Search or Doing.Fight && _now > _hideUntil && _now > _flankUntil && _now > _pinUntil;
+    public bool CanTakeOrders => State is Doing.Guard or Doing.Search or Doing.Fight && _now > _fleeUntil && _now > _throwUntil && _now > _hideUntil && _now > _flankUntil && _now > _pinUntil;
+
+    public bool CanThrow => Frag is not null && _now > _fleeUntil && _now > _throwUntil && _now > _hideUntil && State is not (Doing.Hide or Doing.Flank);
+    /// <summary>A frag grenade it could throw now, and where from.</summary>
+    public (int Slot, GrenadeStats Stats, Vector3 Eye)? Frag { get; private set; }
+
+    /// <summary>Throw a carried grenade like this. Only accurate from where the plan was made, so it stands still for it.</summary>
+    public void Throw(int slot, Toss.Plan plan) => (_throw, _plan, _throwUntil, _held) = (slot, plan, _now + 3, false);
+
+    /// <summary>A live grenade is close: get something solid in between, or at least run.</summary>
+    public void Avoid(Vector3 grenade, float seconds)
+    {
+        if (_now < _fleeUntil && Vector3.Distance(grenade, _fleeFrom) < 3) return;
+        (_fleeFrom, _fleeUntil, _fled, _throwUntil, _nextThink) = (grenade, _now + seconds, false, 0, _now);
+    }
 
     /// <summary>A friend called out where someone is.</summary>
     public void Told(int who, Vector3 at) => Suspect(who, at);
@@ -65,7 +83,7 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
         _path.Clear();
         (_yaw, _pitch, _target, _burst, _onTarget, _crouch, State) = (yaw, 0, -1, 0, 0, false, Doing.Guard);
         (_going, _stuckAt, _stuckSince, _hideUntil, _searchUntil, _nextWander, _nextThink) = (at, at, now, 0, 0, 0, now + random.NextSingle() * Think);
-        (_pinUntil, _flankUntil) = (0, 0);
+        (_pinUntil, _flankUntil, _fleeUntil, _throwUntil, Frag) = (0, 0, 0, 0, null);
         _lookAt = at + Movement.Forward(yaw) * 10;
         _now = now;
     }
@@ -110,6 +128,9 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
         var eye = _eye = Movement.Eye(p, kit.Movement, _yaw);
         // Someone who died or left since the last look is gone at once.
         if (_target >= 0 && !others.Any(o => o.Id == Target)) Forget(_target);
+        Frag = null;
+        for (int i = 1; i <= kit.Grenades.Count && Frag is null; i++)
+            if (kit.Grenades[i - 1].Stats.Blast is not null && arms.Has(kit, i)) Frag = (i, kit.Grenades[i - 1].Stats, eye);
         if (now >= _nextThink)
         {
             _nextThink = now + Think;
@@ -122,8 +143,20 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
         var seen = _target >= 0 && _known.TryGetValue(_target, out var m) ? m : null;
         bool visible = seen is { Visible: true, Noticed: >= 1 };
 
-        Walk(ref c, p, visible, now);
+        Walk(ref c, p, visible && now >= _fleeUntil, now);
         Face(ref c, p, kit, held, eye, seen, visible, others, now, dt);
+
+        if (State == Doing.Throw)
+        {
+            // Hold it ready until the view has settled on the throw, then let go.
+            _held |= arms.Ready == _throw;
+            bool lined = MathF.Abs(MathF.IEEERemainder(_plan.Yaw - _yaw, MathF.Tau)) < 0.03f && MathF.Abs(_plan.Pitch - _pitch) < 0.03f;
+            if (_held && arms.Ready == 0) _throwUntil = 0;
+            else if (_held && lined && p.Speed < 0.2f && arms.ReadyTime >= kit.Grenades[_throw - 1].Stats.ReadyTimeS) (c.Yaw, c.Pitch) = (_plan.Yaw, _plan.Pitch);
+            else c.Grenade = _throw;
+            c.Aim = _plan.Short;
+            return c;
+        }
 
         // Weapons: reload when it is quiet or empty; draw the sidearm if caught empty up close.
         if (seen is not null && visible && arms.Primary.Rounds == 0 && Vector3.Distance(eye, seen.At) < 14 && kit.Sidearm is not null && arms.Sidearm.Rounds > 0) c.Weapon = 2;
@@ -153,7 +186,7 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
             var way = other.Chest - eye;
             var far = way.Length();
             bool inView = far < stats.SightM && Vector3.Dot(way / MathF.Max(far, 0.01f), ahead) > edge;
-            bool clear = inView && (Clear(eye, other.Chest) || Clear(eye, other.Head));
+            bool clear = inView && (Clear(eye, other.Chest) || Clear(eye, other.Head)) && !(smoke?.Hides(eye, other.Chest) ?? false);
             var m = Know(other.Id);
             m.Visible = clear;
             if (clear)
@@ -184,6 +217,18 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
         bool visible = seen is { Visible: true, Noticed: >= 1 };
         bool empty = arms.Primary.ReloadLeft > 0 || arms.Primary.Rounds == 0;
 
+        if (_now < _fleeUntil)
+        {
+            if (!_fled) { _fled = true; TakeCover(p, _fleeFrom + new Vector3(0, 0.15f, 0), orRun: true); }
+            (State, _crouch) = (Doing.Hide, Arrived(p));
+            return;
+        }
+        if (_now < _throwUntil && arms.Has(kit, _throw))
+        {
+            (State, _crouch) = (Doing.Throw, false);
+            _path.Clear();
+            return;
+        }
         if (seen is not null && (_now < _hideUntil || (empty && visible && arms.Held == 0)))
         {
             if (State != Doing.Hide || Arrived(p)) { if (State != Doing.Hide) TakeCover(p, seen.At); }
@@ -228,7 +273,7 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
         if (seen is not null)
         {
             var quiet = _now - seen.SeenAt;
-            if (State is Doing.Fight or Doing.Guard or Doing.Hide or Doing.Pin or Doing.Flank)
+            if (State is Doing.Fight or Doing.Guard or Doing.Hide or Doing.Pin or Doing.Flank or Doing.Throw)
             {
                 // Lost sight: hold the angle for a moment, then maybe go and look.
                 if (quiet < 1.6) { _path.Clear(); _crouch = false; State = Doing.Fight; return; }
@@ -272,7 +317,7 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
     }
 
     /// <summary>The nearest spot the threat cannot see.</summary>
-    void TakeCover(in PlayerState p, Vector3 threat)
+    void TakeCover(in PlayerState p, Vector3 threat, bool orRun = false)
     {
         foreach (var spot in nav.Around(p.Position, 11, 26, random, besideCover: true))
         {
@@ -283,6 +328,13 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
         }
         _path.Clear();
         _going = p.Position;
+        if (!orRun) return;
+        var here = p.Position;
+        foreach (var spot in nav.Around(here, 12, 20, random, besideCover: false).OrderByDescending(s => Vector3.Distance(s, threat) - Vector3.Distance(s, here) * 0.3f))
+        {
+            Go(p, spot);
+            if (_path.Count > 0) return;
+        }
     }
 
     // ---- Moving ----
@@ -298,7 +350,7 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
 
     void Walk(ref Command c, in PlayerState p, bool visible, double now)
     {
-        if (State == Doing.Pin) return;
+        if (State is Doing.Pin or Doing.Throw) return;
         if (State == Doing.Fight) { c.Right = _strafe; return; }
         while (_path.Count > 0 && Flat(_path[0] - p.Position) < (_path.Count > 1 ? 0.45f : 0.3f)) _path.RemoveAt(0);
         if (_path.Count == 0) return;
@@ -343,6 +395,7 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
                 at = _lookAt;
             }
         }
+        if (State == Doing.Throw) at = eye + Gun.Aim(_plan.Yaw, _plan.Pitch) * 20;
         // The error drifts between random points, starts large on a new target and settles with time.
         if (now > _nextErrorAt)
         {
@@ -351,7 +404,7 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
             _wantedError = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * MathF.Sqrt(random.NextSingle());
         }
         _error = Vector2.Lerp(_error, _wantedError, 1 - MathF.Exp(-dt * 7));
-        var size = stats.AimErrorDeg * MathF.PI / 180 * (1 + (stats.FirstShotError - 1) * MathF.Exp(-_onTarget / stats.SettleS)) * (p.Speed > 1 ? 1.4f : 1);
+        var size = stats.AimErrorDeg * MathF.PI / 180 * (1 + (stats.FirstShotError - 1) * MathF.Exp(-_onTarget / stats.SettleS)) * (p.Speed > 1 ? 1.4f : 1) * (State == Doing.Throw ? 0 : 1);
         var way = at - eye;
         var (yaw, pitch) = (MathF.Atan2(-way.X, -way.Z) + _error.X * size, MathF.Atan2(way.Y, Flat(way)) + _error.Y * size);
 
