@@ -355,7 +355,7 @@ public sealed partial class GameServer
         {
             var point = Rules.Match.Skirmish!.Points[news.Taken];
             _options.Log($"{point.Name} taken by the {Rules.Match.Skirmish.Sides[news.By - 1].Name}");
-            foreach (var p in Humans.Where(p => p.Alive && p.Team == news.By && Contest.Inside(point, p.Pose.Position)).ToList()) { p.Taken++; Describe(p); SendAll(); }
+            foreach (var p in _players.Values.Where(p => p.Alive && p.Dummy is null && p.Team == news.By && Contest.Inside(point, p.Pose.Position)).ToList()) { p.Taken++; Describe(p); SendAll(); }
             foreach (var b in Bots.Where(b => b.Alive && b.Team == news.By)) b.Bot!.Arms.Resupply(Rules.KitOrFirst(b.Loadout));
         }
         for (int side = 1; side <= 2; side++)

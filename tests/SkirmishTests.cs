@@ -96,6 +96,7 @@ public class SkirmishTests
     [Theory]
     [InlineData("depot_skirmish")]
     [InlineData("market_skirmish")]
+    [InlineData("harbor_skirmish")]
     public void BothSidesCanReachEveryPointAboutEquallyFast(string match)
     {
         var rules = Rules.Build(ConfigStore.Load(Shipped.Folder), match);
@@ -107,12 +108,12 @@ public class SkirmishTests
             {
                 var from = new Vector3(spawn[0], spawn[1], spawn[2]);
                 Assert.True(world.Fits(from + new Vector3(0, 0.02f, 0), body.HullHalfWidth, body.StandHeight), $"no room at {from}");
-                for (int i = 0; i < 3; i++)
+                for (int i = 0; i < rules.Match.Points.Length; i++)
                 {
                     var to = new Vector3(rules.Match.Points[i].At[0], 0, rules.Match.Points[i].At[2]);
                     var path = nav.Path(from, to);
                     Assert.True(path is not null && Vector3.Distance(path[^1], to) < 1, $"no way from {from} to {to}");
-                    if (i == 1) middle[side] += NavGrid.Length(from, path!) / rules.Match.Skirmish.Sides[side].Spawn.Length;
+                    if (i == rules.Match.Points.Length / 2) middle[side] += NavGrid.Length(from, path!) / rules.Match.Skirmish.Sides[side].Spawn.Length;
                 }
             }
         Assert.InRange(middle[0] / middle[1], 0.85f, 1.15f);
