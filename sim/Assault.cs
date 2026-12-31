@@ -40,7 +40,16 @@ public sealed class Assault(AssaultStats stats, int bots = 0)
     void Supply(int players)
     {
         Respawns = (int)(stats.Respawns + stats.RespawnsPerPlayer * players);
+        // More bots than the file is tuned for bring more respawns, so that each one still buys as many kills.
+        Respawns = (int)MathF.Round(Respawns * Crowd(players));
         Refill(players);
+    }
+
+    /// <summary>How many times more bots there are than the match file would send against this many players.</summary>
+    float Crowd(int players)
+    {
+        var usual = stats.Bots + stats.BotsPerExtraPlayer * Math.Max(0, players - 1);
+        return bots > 0 && usual > 0 ? MathF.Max(1, bots / usual) : 1;
     }
 
     /// <summary>Everyone has chosen the next match, so there is no need to wait.</summary>
@@ -78,7 +87,7 @@ public sealed class Assault(AssaultStats stats, int bots = 0)
         {
             (Progress, Contested) = (0, false);
             Point++;
-            Respawns += (int)stats.RespawnsPerPoint;
+            Respawns += (int)MathF.Round(stats.RespawnsPerPoint * Crowd(players));
             Refill(players);
             if (Point >= stats.Points.Length) End(Phase.Won);
             return true;

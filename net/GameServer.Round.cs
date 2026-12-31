@@ -13,6 +13,8 @@ public sealed class Soldier(Bot brain)
     public Arms Arms;
     /// <summary>How rounds passing close by have unsettled it.</summary>
     public Suppression Nerves;
+    /// <summary>Seconds spent guarding undisturbed.</summary>
+    public float Quiet;
 
     public void Spawn(GameServer.Player p, Kit kit, double now)
     {
@@ -68,8 +70,8 @@ public sealed partial class GameServer
     }
 
     /// <summary>The difficulty asked for, or the one the match file names.</summary>
-    BotStats? Chosen(Rules rules) => rules.Bot is null || _options.Level == "" ? rules.Bot
-        : rules.Store.Build<BotStats>(_options.Level.StartsWith("bot.") ? _options.Level : "bot." + _options.Level);
+    BotStats? Chosen(Rules rules) => rules.Bot is null || _level == "" ? rules.Bot
+        : rules.Store.Build<BotStats>(_level.StartsWith("bot.") ? _level : "bot." + _level);
 
     void Remove(Player p)
     {
@@ -84,7 +86,7 @@ public sealed partial class GameServer
         var players = Humans.Count();
         foreach (var p in Humans.ToList())
         {
-            (p.Kills, p.Deaths, p.Taken, p.Vote) = (0, 0, 0, "");
+            (p.Kills, p.Deaths, p.Taken, p.Vote, p.LevelVote) = (0, 0, 0, "", "");
             Describe(p);
             SendAll();
         }
@@ -206,36 +208,53 @@ public sealed partial class GameServer
 
     void Voted(Player from, string match)
     {
-        if (_round is not { Over: true } || Rules.Rounds.All(m => m.Id != match)) return;
-        from.Vote = match;
+        if (_round is not { Over: true }) return;
+        if (Rules.Rounds.Any(m => m.Id == match)) from.Vote = match;
+        else if (Rules.Levels(Rules.Store).Any(l => l.Id == match)) from.LevelVote = match;
+        else return;
         SendVotes();
         if (Humans.All(p => p.Vote != "")) _round.Hurry(3);
     }
 
     void SendVotes()
     {
-        var votes = Humans.Where(p => p.Vote != "").ToList();
+        var votes = Humans.Where(p => p.Vote != "" || p.LevelVote != "").ToList();
         Begin(ToClient.Votes);
         _out.Put((byte)votes.Count);
-        foreach (var p in votes) { _out.Put(p.Id); _out.Put(p.Vote); }
+        foreach (var p in votes) { _out.Put(p.Id); _out.Put(p.Vote); _out.Put(p.LevelVote); }
         SendAll();
     }
 
     /// <summary>Moves to the match with the most votes. A tie is drawn by lot, and with no votes the same one is played again.</summary>
     void NextMatch()
     {
-        var votes = Humans.Where(p => p.Vote != "").GroupBy(p => p.Vote).ToList();
-        if (votes.Count == 0) return;
-        var most = votes.Max(g => g.Count());
-        var tied = votes.Where(g => g.Count() == most).ToList();
-        var next = tied[_random.Next(tied.Count)].Key;
-        if (next == Rules.MatchId) return;
+        var next = Winner(p => p.Vote) ?? Rules.MatchId;
+        var level = Winner(p => p.LevelVote);
+        bool changed = level is not null && Rules.Store.Build<BotStats>(level).Name != BotStats?.Name;
+        if (level is not null) _level = level;
+        if (next == Rules.MatchId)
+        {
+            if (!changed) return;
+            PrepareRound();
+            SendSettings(null);
+            return;
+        }
         try { Rules = Rules.Build(Rules.Store, next); }
         catch (ConfigException e) { _options.Log($"Cannot play {next}: {e.Message}"); return; }
         _match = next;
+        BotStats = Chosen(Rules);
         SendSettings(null);
         AddDummies();
         PrepareRound();
+    }
+
+    string? Winner(Func<Player, string> vote)
+    {
+        var votes = Humans.Where(p => vote(p) != "").GroupBy(vote).ToList();
+        if (votes.Count == 0) return null;
+        var most = votes.Max(g => g.Count());
+        var tied = votes.Where(g => g.Count() == most).ToList();
+        return tied[_random.Next(tied.Count)].Key;
     }
 
     void StepRound()
@@ -257,6 +276,7 @@ public sealed partial class GameServer
             foreach (var p in humans.Where(h => Assault.Inside(held, h.Pose.Position))) { p.Taken++; Describe(p); SendAll(); }
             if (_round.Phase == Phase.Live)
             {
+                foreach (var b in Bots.Where(b => b.Alive)) b.Bot!.Arms.Resupply(Rules.KitOrFirst(b.Loadout));
                 FillBots();
                 foreach (var p in Humans.Where(h => !h.Alive).ToList()) Spawn(p);
             }
@@ -281,6 +301,9 @@ public sealed partial class GameServer
                 if (h.Pose.Velocity.Length() > 5 && Vector3.Distance(h.Pose.Position, p.Pose.Position) < 12) soldier.Brain.Hear(h.Id, h.Pose.Position + new Vector3(0, 1.3f, 0), 10, p.Pose.Position);
             soldier.Nerves.Step(Rules.Body.Suppression, ref soldier.State, Dt);
             soldier.Brain.Shaken = soldier.Nerves.Level;
+            // Defenders restock at their point once it has been quiet for a while.
+            soldier.Quiet = soldier.Brain.State == Bot.Doing.Guard ? soldier.Quiet + Dt : 0;
+            if (soldier.Quiet > 10) { soldier.Quiet = 0; soldier.Arms.Resupply(kit); }
             var c = soldier.Brain.Tick(soldier.State, soldier.Arms, kit, p.Health, contacts, _now, Dt);
             Movement.Step(ref soldier.State, c, kit.Movement, kit.CarriedKg, _world!, Dt);
             var shot = Arms.Step(ref soldier.Arms, c, soldier.State, kit, _world!, Dt);

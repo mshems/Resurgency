@@ -76,6 +76,9 @@ public sealed class WeaponStats
     [Limits(30, 1500)] public required float RoundsPerMinute { get; init; }
     public required bool Automatic { get; init; }
     [Limits(1, 200)] public required float MagazineRounds { get; init; }
+    /// <summary>Loaded magazines carried besides the one in the weapon, unless the kit says otherwise, and what each weighs.</summary>
+    [Limits(0, 12)] public required float SpareMagazines { get; init; }
+    [Limits(0, 10)] public required float MagazineKg { get; init; }
     [Limits(0.2, 12)] public required float ReloadTimeS { get; init; }
     [Limits(0.03, 2)] public required float AimTimeS { get; init; }
     [Limits(0.03, 2)] public required float AimOutTimeS { get; init; }
@@ -149,6 +152,8 @@ public sealed class GunChoice
     public required string Weapon { get; init; }
     public required string Ammo { get; init; }
     public string[] Attachments { get; init; } = [];
+    /// <summary>Spare magazines, from 0 to 12. Left out, the weapon file decides.</summary>
+    [Limits(0, 12)] public float? Magazines { get; init; }
 }
 
 public sealed class LoadoutStats
@@ -318,6 +323,8 @@ public sealed record Kit(
     IReadOnlyList<AttachmentStats> Attachments, float CarriedKg)
 {
     public Kit? Sidearm { get; init; }
+    /// <summary>Magazines carried besides the one in the weapon.</summary>
+    public int Spares { get; init; }
     public IReadOnlyList<Carried> Grenades { get; init; } = [];
 
     /// <param name="slot">0 for the primary, 1 for the sidearm.</param>

@@ -24,10 +24,13 @@ public sealed record Pick(GunChoice Primary, GunChoice? Sidearm, string Armor)
     static GunChoice? Gun(string text)
     {
         var ids = text.Split(',');
-        return ids.Length < 2 ? null : new() { Weapon = ids[0], Ammo = ids[1], Attachments = ids[2..] };
+        if (ids.Length < 2) return null;
+        // A last part such as x8 is the number of spare magazines.
+        float? spares = ids.Length > 2 && ids[^1].StartsWith('x') && int.TryParse(ids[^1][1..], out var n) ? Math.Clamp(n, 0, 12) : null;
+        return new() { Weapon = ids[0], Ammo = ids[1], Attachments = spares is null ? ids[2..] : ids[2..^1], Magazines = spares };
     }
 
-    static string Text(GunChoice? gun) => gun is null ? "" : string.Join(',', gun.Attachments.Prepend(gun.Ammo).Prepend(gun.Weapon));
+    static string Text(GunChoice? gun) => gun is null ? "" : string.Join(',', gun.Attachments.Prepend(gun.Ammo).Prepend(gun.Weapon).Concat(gun.Magazines is { } n ? [$"x{n:0}"] : []));
 
     public override string ToString() => $"{Prefix}{Text(Primary)};{Text(Sidearm)};{Armor}{(Grenades.Length == 0 ? "" : ";" + string.Join(',', Grenades))}";
 }
@@ -65,7 +68,7 @@ public sealed class Catalog(ConfigStore store)
         if (ammo.Count == 0) throw new ConfigException($"{choice.Weapon}: no ammo file has the caliber {weapon.Caliber}");
         // Prefer the plain load: the one that the others extend is also the one named ball.
         var load = ammo.Contains(choice.Ammo) ? choice.Ammo : ammo.FirstOrDefault(a => a.EndsWith("_ball")) ?? ammo[0];
-        return new() { Weapon = choice.Weapon, Ammo = load, Attachments = [.. kept] };
+        return new() { Weapon = choice.Weapon, Ammo = load, Attachments = [.. kept], Magazines = choice.Magazines };
     }
 }
 
@@ -87,6 +90,7 @@ public static class KitReport
             new("Raise the sights", w.AimTimeS, "s", "0.00", false, "aim_time_s"),
             new("Reload", w.ReloadTimeS, "s", "0.0", false, "reload_time_s"),
             new("Magazine", w.MagazineRounds, "rounds", "0", true, "magazine_rounds"),
+            new("Rounds carried", w.MagazineRounds * (1 + kit.Spares), "", "0", true, "spare_magazines"),
             new("Climb per shot", w.Recoil.PitchDeg, "deg", "0.00", false, "recoil.pitch_deg"),
             new("Sight zoom", w.Zoom, "x", "0.00", true, "zoom"),
             new("Muzzle speed", kit.MuzzleSpeed, "m/s", "0", true, "barrel_mm"),

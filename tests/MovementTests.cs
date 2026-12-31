@@ -173,7 +173,37 @@ public class GunTests
         for (int i = 0; i < 240; i++) Gun.Step(ref g, new() { Fire = true }, p, _kit, new BoxWorld(), Dt);
         Assert.Equal(0, g.Rounds);
         for (int i = 0; i < 180; i++) Gun.Step(ref g, new() { Reload = i == 0 }, p, _kit, new BoxWorld(), Dt);
-        Assert.Equal(30, g.Rounds);
+        Assert.Equal((30, 5), (g.Rounds, g.Spare.Count));
+    }
+
+    [Fact]
+    public void HalfFullMagazinesAreKeptAndRunOut()
+    {
+        var p = PlayerState.Spawn(default, _kit.Movement);
+        var a = Arms.Fresh(_kit);
+        Assert.Equal((6, 2), (a.Primary.Spare.Count, a.Sidearm.Spare.Count));
+        void Do(Command c, int ticks) { for (int i = 0; i < ticks; i++) Arms.Step(ref a, c, p, _kit, new BoxWorld(), Dt); }
+        // Some fired, then changed: the old one goes back in the pouch.
+        Do(new() { Fire = true }, 60);
+        var left = a.Primary.Rounds;
+        Assert.InRange(left, 15, 22);
+        Do(new() { Reload = true }, 1);
+        Do(default, 180);
+        Assert.Equal((30, 6), (a.Primary.Rounds, a.Primary.Spare.Count));
+        int all = 0;
+        for (int i = 0; i < 20 && !a.Primary.Dry; i++)
+        {
+            all += a.Primary.Rounds;
+            Do(new() { Fire = true }, 190);
+            Do(default, 2);
+            Do(new() { Reload = true }, 1);
+            Do(default, 180);
+        }
+        Assert.Equal(6 * 30 + left, all);
+        Do(new() { Reload = true }, 5);
+        Assert.True(a.Primary.ReloadLeft <= 0);
+        a.Resupply(_kit);
+        Assert.Equal((0, 6), (a.Primary.Rounds, a.Primary.Spare.Count));
     }
 
     [Fact]

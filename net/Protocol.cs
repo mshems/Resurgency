@@ -7,14 +7,21 @@ namespace Resurgency.Net;
 /// <summary>Shared message layout. Raise Version whenever it changes, so mismatched copies are told to update.</summary>
 public static class Protocol
 {
-    public const int Version = 7;
+    public const int Version = 8;
     public const string Magic = "RSG";
     public const int DefaultPort = 7777;
     public const float SendInterval = 1 / 30f;
-    public const int MaxName = 24;
+    public const int MaxName = 24, MaxLine = 160;
 
-    public enum ToServer : byte { Pose, Shot, Hit, Deploy, Throw, Burst, Vote }
-    public enum ToClient : byte { Welcome, Settings, Joined, Left, Spawned, Poses, Shot, Damage, Round, Throw, Burst, Votes }
+    public enum ToServer : byte { Pose, Shot, Hit, Deploy, Throw, Burst, Vote, Say }
+    public enum ToClient : byte { Welcome, Settings, Joined, Left, Spawned, Poses, Shot, Damage, Round, Throw, Burst, Votes, Said }
+
+    /// <summary>Text from a player with anything unprintable taken out.</summary>
+    public static string Clean(string text, int most)
+    {
+        text = new string(text.Where(c => !char.IsControl(c)).ToArray()).Trim();
+        return text[..Math.Min(text.Length, most)];
+    }
 
     public static NetDataWriter Hello(string name, string password, string loadout, int version = Version)
     {

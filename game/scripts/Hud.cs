@@ -1,4 +1,5 @@
 using Godot;
+using Resurgency.Net;
 using Resurgency.Sim;
 
 namespace Resurgency.Game;
@@ -34,6 +35,17 @@ public partial class Hud : CanvasLayer
         _panel.GrowHorizontal = Control.GrowDirection.Begin;
         _panel.OffsetRight = -24; _panel.OffsetTop = 24;
         _panel.Visible = false;
+
+        _chat = Text(17, Control.LayoutPreset.BottomLeft, new(28, -330));
+        _chat.OffsetBottom = -176;
+        _chat.CustomMinimumSize = new(560, 0);
+        _chat.VerticalAlignment = VerticalAlignment.Bottom;
+        _chat.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _typing = new LineEdit { MaxLength = Protocol.MaxLine, Visible = false, CustomMinimumSize = new(560, 34) };
+        Place(_typing, Control.LayoutPreset.BottomLeft, new(28, -172));
+        AddChild(_typing);
+        _typing.TextSubmitted += text => { if (text.Trim() != "") Typed?.Invoke(text, _toTeam); StopTyping(); };
+        _typing.GuiInput += e => { if (e is InputEventKey { Pressed: true, PhysicalKeycode: Key.Escape }) { _typing.AcceptEvent(); StopTyping(); } };
 
         _health = Text(30, Control.LayoutPreset.BottomLeft, new(28, -130));
         _feed = Text(17, Control.LayoutPreset.CenterRight, new(-430, -120));
@@ -131,6 +143,31 @@ public partial class Hud : CanvasLayer
 
     public void Hurt(float amount) => _pain.Color = _pain.Color with { A = Mathf.Min(0.5f, _pain.Color.A + 0.12f + amount / 150) };
 
+    Label _chat = null!;
+    LineEdit _typing = null!;
+    readonly List<(string Text, float Left)> _talk = [];
+    bool _toTeam;
+    /// <summary>A chat line was entered. True when it is for the player's own side.</summary>
+    public event Action<string, bool>? Typed;
+    public bool Typing => _typing.Visible;
+
+    public void StartTyping(bool toTeam)
+    {
+        _toTeam = toTeam;
+        _typing.PlaceholderText = toTeam ? "Say to your team" : "Say to everyone";
+        _typing.Text = "";
+        _typing.Visible = true;
+        _typing.GrabFocus();
+    }
+
+    public void StopTyping() { _typing.ReleaseFocus(); _typing.Visible = false; }
+
+    public void Talk(string line)
+    {
+        _talk.Add((line, 12));
+        if (_talk.Count > 6) _talk.RemoveAt(0);
+    }
+
     public string Caption { set => _caption.Text = value; }
     public bool DetailsVisible { get => _panel.Visible; set { _panel.Visible = value; _dot.Visible = value; } }
     public string Details { set => _details.Text = value; }
@@ -197,11 +234,17 @@ public partial class Hud : CanvasLayer
             if (_lines[i].Left <= 0) _lines.RemoveAt(i);
         }
         _feed.Text = string.Join("\n", _lines.Select(l => l.Text));
+        for (int i = _talk.Count - 1; i >= 0; i--)
+        {
+            _talk[i] = (_talk[i].Text, _talk[i].Left - dt);
+            if (_talk[i].Left <= 0) _talk.RemoveAt(i);
+        }
+        _chat.Text = string.Join("\n", _talk.Select(l => l.Text));
         if ((_newsLeft -= dt) <= 0) _news.Text = "";
         if ((_messageLeft -= dt) <= 0) _message.Text = "";
         var doing = !p.Grounded ? "Airborne" : p.Sprinting ? "Sprint" : stance.ToString();
         _status.Text = $"{doing}   {p.Speed:0.0} m/s   {kit.CarriedKg:0.0} kg";
-        _ammo.Text = g.Away > 0 ? kit.Weapon.Name : g.ReloadLeft > 0 ? "Reloading" : $"{g.Rounds} / {kit.Weapon.MagazineRounds:0}  {kit.Ammo.Name}";
+        _ammo.Text = g.Away > 0 ? kit.Weapon.Name : g.ReloadLeft > 0 ? "Reloading" : $"{g.Rounds} / {kit.Weapon.MagazineRounds:0}  +{g.Spare.Count}  {kit.Ammo.Name}";
         _stamina.OffsetRight = _stamina.OffsetLeft + 220 * p.Stamina;
         _stamina.Color = p.Winded ? new("d9674a") : new("8fc7a8");
     }

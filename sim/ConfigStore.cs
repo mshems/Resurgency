@@ -152,12 +152,14 @@ public sealed class ConfigStore
         if (loadout.Grenades.Length > MaxGrenades) throw new ConfigException($"{at("grenades")}: at most {MaxGrenades} grenades can be carried");
         var grenades = loadout.Grenades.Select(g => new Carried(g, BuildGrenade(g, at("grenades")))).ToList();
         var carried = grenades.Sum(g => g.Stats.WeightKg) + loadout.GearWeightKg + armor.WeightKg + first.Stats.WeightKg + (second.Stats?.WeightKg ?? 0);
+        int spares = (int)(loadout.Primary.Magazines ?? first.Stats.SpareMagazines), others = (int)(loadout.Sidearm?.Magazines ?? second.Stats?.SpareMagazines ?? 0);
+        carried += spares * first.Stats.MagazineKg + others * (second.Stats?.MagazineKg ?? 0);
         origins = first.Origins;
         return new Kit(id, loadout.Name, loadout.Primary.Weapon, movement, first.Stats, first.Ammo, armor, first.Attachments, carried)
         {
-            Grenades = grenades,
+            Grenades = grenades, Spares = spares,
             Sidearm = loadout.Sidearm is null ? null
-                : new Kit(id, loadout.Name, loadout.Sidearm.Weapon, movement, second.Stats!, second.Ammo, armor, second.Attachments, carried) { Grenades = grenades },
+                : new Kit(id, loadout.Name, loadout.Sidearm.Weapon, movement, second.Stats!, second.Ammo, armor, second.Attachments, carried) { Grenades = grenades, Spares = others },
         };
     }
 

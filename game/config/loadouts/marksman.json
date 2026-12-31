@@ -15,5 +15,5 @@
   },
   "armor": "armor.soft",
   "grenades": ["grenade.smoke"],
-  "gear_weight_kg": 4.1
+  "gear_weight_kg": 0.1
 }

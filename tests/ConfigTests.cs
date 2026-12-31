@@ -23,7 +23,7 @@ public class ConfigTests
     }
 
     static string Loadout(string weapon = "weapon.harrow_carbine", string attachments = "") =>
-        $"\"name\": \"T\", \"armor\": \"armor.plate\", \"movement\": \"movement.infantry\", \"gear_weight_kg\": 6.5, \"primary\": {{ \"weapon\": \"{weapon}\", \"ammo\": \"ammo.light_rifle_ball\", \"attachments\": [{attachments}] }}";
+        $"\"name\": \"T\", \"armor\": \"armor.plate\", \"movement\": \"movement.infantry\", \"gear_weight_kg\": 3.8, \"primary\": {{ \"weapon\": \"{weapon}\", \"ammo\": \"ammo.light_rifle_ball\", \"attachments\": [{attachments}] }}";
 
     [Fact]
     public void LaterFilesWinAndNestedValuesMerge()
@@ -110,7 +110,7 @@ public class ConfigTests
         Assert.Equal(pick.ToString(), kit.Id);
         Assert.Equal((3f, 45f, 210f), (kit.Weapon.Zoom, kit.Weapon.MagazineRounds, kit.Weapon.Look.MagazineMm));
         Assert.Null(kit.Sidearm);
-        Assert.Equal(4.7f + 3 + 4 + 0.5f + 0.35f, kit.CarriedKg, 3);
+        Assert.Equal(1.5f + 3 + 4 + 0.5f + 0.35f + 6 * 0.7f, kit.CarriedKg, 3);
     }
 
     [Theory]

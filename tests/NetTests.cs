@@ -95,6 +95,25 @@ public class NetTests
     }
 
     [Fact]
+    public void ChatReachesEveryoneCleaned()
+    {
+        using var s = new Session();
+        var (a, b) = (s.Join("Ana"), s.Join("Ben"));
+        var heard = new List<string>();
+        b.Said += (who, line, team) => heard.Add($"{who.Name}|{line}|{team}");
+        a.Said += (who, line, _) => heard.Add($"own {who.Name}|{line}");
+        s.Until(() => a.Players.Count == 2 && b.Players.Count == 2 && b.Joined);
+        a.Say("  \n\t ");
+        a.Say("push\nnow " + new string('x', 400));
+        s.Until(() => heard.Count == 2);
+        s.For(0.2);
+        Assert.Equal(2, heard.Count);
+        var line = "pushnow " + new string('x', 152);
+        Assert.Contains($"Ana|{line}|False", heard);
+        Assert.Contains($"own Ana|{line}", heard);
+    }
+
+    [Fact]
     public void ServerFilesReplaceTheClients()
     {
         var folder = Directory.CreateTempSubdirectory("resurgency").FullName;
@@ -289,13 +308,15 @@ public class NetTests
             a.Vote("match.yard");
             a.Vote("match.market");
             s.Until(() => b.Votes.Count == 1);
-            Assert.Equal("match.market", b.Votes[a.Me!.Id]);
+            Assert.Equal(("match.market", ""), b.Votes[a.Me!.Id]);
+            a.Vote("bot.veteran");
+            s.Until(() => b.Votes[a.Me.Id].Level == "bot.veteran");
             Assert.True(b.Round.NextIn > 10);
             // Once everyone has chosen, it does not wait.
             b.Vote("match.market");
             s.Until(() => b.Rules!.MatchId == "match.market" && b.Round.Phase == Phase.Ready && b.Me!.Alive);
             Assert.Equal((0, 0, 0), (b.Players[a.Me!.Id].Taken, b.Votes.Count, b.Round.Point));
-            Assert.Equal(1, b.Me!.Team);
+            Assert.Equal((1, "Veteran"), (b.Me!.Team, b.Level));
             s.Until(() => a.Round.Phase == Phase.Live);
         }
         finally { Directory.Delete(folder, true); }

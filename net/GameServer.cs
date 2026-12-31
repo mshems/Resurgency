@@ -53,6 +53,7 @@ public sealed partial class GameServer : IDisposable
         /// <summary>Points this player stood in when they were taken.</summary>
         public int Taken { get; set; }
         public string Vote { get; set; } = "";
+        public string LevelVote { get; set; } = "";
         public Pose Pose { get; set; }
         public uint PoseTime { get; set; }
         public bool PoseFresh { get; set; }
@@ -65,7 +66,7 @@ public sealed partial class GameServer : IDisposable
     readonly Dictionary<byte, Player> _players = [];
     readonly NetDataWriter _out = new();
     readonly Random _random = new();
-    string _match;
+    string _match, _level;
     double _now, _nextSend, _nextCheck;
     long _stamp;
 
@@ -77,7 +78,7 @@ public sealed partial class GameServer : IDisposable
     public GameServer(ServerOptions options)
     {
         _options = options;
-        _match = options.Match;
+        (_match, _level) = (options.Match, options.Level);
         _stamp = ConfigStore.Stamp(options.ConfigFolder);
         Rules = Rules.Build(ConfigStore.Load(options.ConfigFolder), _match);
         _net = new NetManager(_listener) { AutoRecycle = true, DisconnectTimeout = 8000, EnableStatistics = options.Report };
@@ -166,8 +167,8 @@ public sealed partial class GameServer : IDisposable
 
     static string Clean(string name)
     {
-        name = new string(name.Where(c => !char.IsControl(c)).ToArray()).Trim();
-        return name.Length == 0 ? "Player" : name[..Math.Min(name.Length, MaxName)];
+        name = Protocol.Clean(name, MaxName);
+        return name.Length == 0 ? "Player" : name;
     }
 
     void Join(Player player)
@@ -276,6 +277,17 @@ public sealed partial class GameServer : IDisposable
             case ToServer.Vote:
                 Voted(from, r.GetString(MaxId));
                 break;
+            case ToServer.Say:
+            {
+                bool team = r.GetBool();
+                var line = Protocol.Clean(r.GetString(1000), MaxLine);
+                if (line == "") return;
+                Begin(ToClient.Said);
+                _out.Put(from.Id); _out.Put(team); _out.Put(line);
+                if (!team || from.Team == 0) SendAll();
+                else foreach (var p in Humans.Where(p => p.Team == from.Team).ToList()) Send(p.Peer!);
+                break;
+            }
             case ToServer.Deploy:
                 Redeploy(from, Rules.KitOrFirst(r.GetString(Pick.MaxLength)).Id);
                 break;

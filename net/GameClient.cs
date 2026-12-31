@@ -55,9 +55,9 @@ public sealed class GameClient : IDisposable
     public RoundState Round { get; private set; }
     /// <summary>The name of the bot difficulty the server plays.</summary>
     public string Level { get; private set; } = "";
-    readonly Dictionary<byte, string> _votes = [];
-    /// <summary>Who wants to play which match next.</summary>
-    public IReadOnlyDictionary<byte, string> Votes => _votes;
+    readonly Dictionary<byte, (string Match, string Level)> _votes = [];
+    /// <summary>Who wants to play which match next, and against which bots. Empty where they have not chosen.</summary>
+    public IReadOnlyDictionary<byte, (string Match, string Level)> Votes => _votes;
     /// <summary>The co-op round moved on. Gives the state before and after.</summary>
     public event Action<RoundState, RoundState>? RoundChanged;
 
@@ -70,6 +70,8 @@ public sealed class GameClient : IDisposable
     public event Action<DamageNews>? Damaged;
     public event Action<ThrowNews>? ThrowSeen;
     public event Action<BurstNews>? BurstSeen;
+    /// <summary>Someone typed a line. True when only their side can read it.</summary>
+    public event Action<Peer, string, bool>? Said;
 
     public GameClient()
     {
@@ -160,11 +162,19 @@ public sealed class GameClient : IDisposable
         Send();
     }
 
-    /// <summary>While the results are up: play this match next.</summary>
+    /// <summary>While the results are up: play this match, or this bot difficulty, next.</summary>
     public void Vote(string match)
     {
         Begin(ToServer.Vote);
         _out.Put(match);
+        Send();
+    }
+
+    /// <summary>Text chat, to everyone or to your own side.</summary>
+    public void Say(string line, bool team = false)
+    {
+        Begin(ToServer.Say);
+        _out.Put(team); _out.Put(Clean(line, MaxLine));
         Send();
     }
 
@@ -249,9 +259,17 @@ public sealed class GameClient : IDisposable
                 RoundChanged?.Invoke(before, Round);
                 break;
             }
+            case ToClient.Said:
+            {
+                var who = _players.GetValueOrDefault(r.GetByte());
+                bool team = r.GetBool();
+                var line = r.GetString();
+                if (who is not null) Said?.Invoke(who, line, team);
+                break;
+            }
             case ToClient.Votes:
                 _votes.Clear();
-                for (int n = r.GetByte(); n > 0; n--) _votes[r.GetByte()] = r.GetString();
+                for (int n = r.GetByte(); n > 0; n--) _votes[r.GetByte()] = (r.GetString(), r.GetString());
                 break;
             case ToClient.Damage:
             {
