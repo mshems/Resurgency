@@ -53,6 +53,8 @@ public sealed class GameClient : IDisposable
     public bool Joined => Rules is not null && Me is not null;
     public int PingMs { get; private set; }
     public RoundState Round { get; private set; }
+    /// <summary>The name of the bot difficulty the server plays.</summary>
+    public string Level { get; private set; } = "";
     readonly Dictionary<byte, string> _votes = [];
     /// <summary>Who wants to play which match next.</summary>
     public IReadOnlyDictionary<byte, string> Votes => _votes;
@@ -190,6 +192,7 @@ public sealed class GameClient : IDisposable
             {
                 var problem = r.GetString();
                 var match = r.GetString();
+                Level = r.GetString();
                 var pack = new byte[r.GetInt()];
                 r.GetBytes(pack, pack.Length);
                 Rules = Rules.Build(ConfigStore.Unpack(pack), match);

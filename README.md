@@ -34,7 +34,7 @@ Unpack `Resurgency-server-linux.tar.gz` on any 64-bit Linux machine. Nothing els
 RESURGENCY_PASSWORD=pick-one ./resurgency-server --port 7777
 ```
 
-Open UDP port 7777 in the machine's firewall, and forward it on the router if the server is at home. `resurgency.service` is a ready-made systemd unit with setup steps inside. Add `--match depot` or `--match market` for a co-op round against bots; without it the server runs the test yard. After each co-op round the players vote on the next one, so the server does not need a restart to change maps. `--help` lists the options.
+Open UDP port 7777 in the machine's firewall, and forward it on the router if the server is at home. `resurgency.service` is a ready-made systemd unit with setup steps inside. Add `--match depot` or `--match market` for a co-op round against bots; without it the server runs the test yard. After each co-op round the players vote on the next one, so the server does not need a restart to change maps. `--level hard` sets how good the bots are (easy, regular, hard or veteran), `--bots 32` keeps that many alive at once whatever the match says, and `--report` says every ten seconds how busy the server is. `--help` lists the options.
 
 The server's `config` folder decides everything for everyone who joins: movement, weapons, ammo, armor and spawn points. Edits apply to a running match.
 
@@ -54,6 +54,8 @@ Edit and save any file in `config` (`game/config` in the source). The running ga
 - `maps/`: a map as a list of boxes, each with a material. Server and players build the same one from it.
 - `bots/`: how well bots see, hear, turn and aim, how bold they are, and how they work together
 - `match/depot.json`, `match/market.json`: the co-op rounds: points, time limit, respawns, how many bots per player, and how long the countdown and results last
+- `bots/regular.json` and the other levels beside it: how well bots see, aim and work together. A new file with a `level` number joins the list of difficulties
+- `body/human.json`: health, damage by body part, and how much near misses unsettle people (`suppression`)
 - `match/yard.json`: respawn time, spawn points, practice dummies, and whether players may build their own kits (`custom_from`)
 
 A new weapon, part or round needs only a file, and the loadout screen offers it by itself. On that screen, point at a number to see which files set it.

@@ -1,0 +1,20 @@
+// Quicker and steadier, and works together more.
+{
+  "id": "bot.hard",
+  "extends": ["bot.regular"],
+  "name": "Hard",
+  "level": 3,
+  "sight_m": 80,
+  "reaction_s": 0.33,
+  "aim_error_deg": 0.8,
+  "first_shot_error": 3,
+  "settle_s": 0.65,
+  "burst_pause_s": 0.45,
+  "bravery": 0.55,
+  "callout_s": 0.9,
+  "flank_share": 0.5,
+  "grenade_chance": 0.65,
+  "smoke_chance": 0.75,
+  "shaken_error": 1.1,
+  "duck_when_shaken": 0.8
+}

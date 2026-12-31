@@ -12,7 +12,8 @@ public readonly record struct RoundState(Phase Phase, int Point, float Progress,
 /// The rules of a co-op round, apart from any networking: take each point in turn by holding it with no defender inside.
 /// The round is lost when time runs out, or when everyone is down with no respawns left.
 /// </summary>
-public sealed class Assault(AssaultStats stats)
+/// <param name="bots">How many bots to keep alive at once, whatever the match file says. 0 leaves it to the file. Reinforcements grow to match.</param>
+public sealed class Assault(AssaultStats stats, int bots = 0)
 {
     public Phase Phase { get; private set; } = Phase.None;
     public int Point { get; private set; }
@@ -26,7 +27,8 @@ public sealed class Assault(AssaultStats stats)
     public bool Over => Phase is Phase.Won or Phase.Lost;
     public PointStats Current => stats.Points[Math.Min(Point, stats.Points.Length - 1)];
 
-    public static int Bots(AssaultStats s, int players) => Math.Clamp((int)(s.Bots + s.BotsPerExtraPlayer * Math.Max(0, players - 1)), 0, 40);
+    public const int MostBots = 64;
+    public int Bots(int players) => Math.Clamp(bots > 0 ? bots : (int)(stats.Bots + stats.BotsPerExtraPlayer * Math.Max(0, players - 1)), 0, MostBots);
 
     public void Start(int players)
     {
@@ -46,7 +48,8 @@ public sealed class Assault(AssaultStats stats)
 
     public void Stop() => Phase = Phase.None;
 
-    void Refill(int players) => Reinforcements = (int)(stats.Reinforcements + stats.ReinforcementsPerExtraPlayer * Math.Max(0, players - 1));
+    void Refill(int players) => Reinforcements = bots > 0 && stats.Bots > 0
+        ? (int)(bots * stats.Reinforcements / stats.Bots) : (int)(stats.Reinforcements + stats.ReinforcementsPerExtraPlayer * Math.Max(0, players - 1));
 
     public bool UseRespawn() { if (Respawns <= 0) return false; Respawns--; return true; }
     public bool UseReinforcement() { if (Reinforcements <= 0) return false; Reinforcements--; return true; }

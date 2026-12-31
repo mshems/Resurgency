@@ -40,6 +40,12 @@ public sealed class NavGrid
     readonly float[] _height;       // floor height, NaN where nobody can stand
     readonly bool[] _near;          // next to something solid, so a poor place to walk in the open but a good one to hide
     readonly float _step;
+    readonly int[] _region;         // cells with the same number can reach each other
+    // Working space for Path, kept between searches. One grid must not be searched from two threads at once.
+    readonly float[] _cost;
+    readonly int[] _back, _reached, _done;
+    readonly PriorityQueue<int, float> _open = new();
+    int _search;
 
     public NavGrid(BoxWorld world, MapStats map, MovementStats m)
     {
@@ -60,6 +66,17 @@ public sealed class NavGrid
                 && world.Fits(floor.Point + new Vector3(0, 0.02f, 0), 0.05f, 1) ? floor.Point.Y : float.NaN;
         }
         for (int i = 0; i < _height.Length; i++) _near[i] = Walkable(i) && Ways.Any(w => Next(i, w.X, w.Z) is not (>= 0 and var n) || !Walkable(n));
+        (_region, _cost, _back, _reached, _done) = (new int[_height.Length], new float[_height.Length], new int[_height.Length], new int[_height.Length], new int[_height.Length]);
+        var spread = new Stack<int>();
+        for (int i = 0, regions = 0; i < _height.Length; i++)
+        {
+            if (!Walkable(i) || _region[i] != 0) continue;
+            _region[i] = ++regions;
+            spread.Push(i);
+            while (spread.TryPop(out var at))
+                foreach (var (dx, dz, _) in Ways)
+                    if (Joined(at, dx, dz, out var next) && _region[next] == 0) { _region[next] = regions; spread.Push(next); }
+        }
     }
 
     public int Count => _height.Count(h => !float.IsNaN(h));
@@ -104,26 +121,29 @@ public sealed class NavGrid
     {
         int start = Closest(from), goal = Closest(to);
         if (start < 0 || goal < 0) return null;
-        var cost = new Dictionary<int, float> { [start] = 0 };
-        var back = new Dictionary<int, int>();
-        var open = new PriorityQueue<int, float>();
-        var done = new HashSet<int>();
+        if (_region[start] != _region[goal]) return null;
+        // Marks from earlier searches are told apart by their number, so nothing needs clearing.
+        _search++;
+        var (cost, back, open) = (_cost, _back, _open);
+        open.Clear();
+        (cost[start], _reached[start], back[start]) = (0, _search, -1);
         open.Enqueue(start, 0);
         while (open.TryDequeue(out var at, out _))
         {
             if (at == goal) break;
-            if (!done.Add(at)) continue;
+            if (_done[at] == _search) continue;
+            _done[at] = _search;
             foreach (var (dx, dz, far) in Ways)
             {
-                if (!Joined(at, dx, dz, out var next)) continue;
+                if (!Joined(at, dx, dz, out var next) || _done[next] == _search) continue;
                 var total = cost[at] + far * (_near[next] ? 1.5f : 1);
                 if (watched is not null && watched(Place(next))) total += far * 4;
-                if (cost.TryGetValue(next, out var old) && old <= total) continue;
-                (cost[next], back[next]) = (total, at);
+                if (_reached[next] == _search && cost[next] <= total) continue;
+                (cost[next], back[next], _reached[next]) = (total, at, _search);
                 open.Enqueue(next, total + Vector2.Distance(Flat(next), Flat(goal)) / Cell);
             }
         }
-        if (start != goal && !back.ContainsKey(goal)) return null;
+        if (_reached[goal] != _search) return null;
         var cells = new List<int> { goal };
         while (cells[^1] != start) cells.Add(back[cells[^1]]);
         cells.Reverse();

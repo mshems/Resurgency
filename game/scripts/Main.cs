@@ -123,8 +123,8 @@ public partial class Main : Node3D
         _hud.Visible = false;
         _world = new GodotWorld(GetWorld3D());
 
-        _menu.Solo += () => { _match = _menu.Match; Start(hosting: false); };
-        _menu.Host += () => { _match = _menu.Match; Start(hosting: true); };
+        _menu.Solo += () => { (_match, _level, _bots) = (_menu.Match, _menu.Level, _menu.Bots); Start(hosting: false); };
+        _menu.Host += () => { (_match, _level, _bots) = (_menu.Match, _menu.Level, _menu.Bots); Start(hosting: true); };
         _menu.OfferMatches(ConfigFolder);
         _menu.Join += () => { var (host, port) = _menu.Address; Connect(host, port, _menu.PlayerName, _menu.Password); };
         _menu.Resume += Resume;
@@ -140,6 +140,8 @@ public partial class Main : Node3D
             Connect(parts[0], parts.Length > 1 ? int.Parse(parts[1]) : Protocol.DefaultPort, name == "" ? "Player" : name, Value("--password"));
         }
         _match = Value("--match");
+        _level = Value("--level");
+        int.TryParse(Value("--bots"), out _bots);
         if (OS.GetCmdlineUserArgs().Length == 0) _wanted = _menu.SavedKit;
         if (args.Contains("--selftest") || args.Contains("--shots") || args.Contains("--demo") || args.Contains("--duel") || args.Contains("--assault") && !args.Contains("--connect")) Start(hosting: false);
         if (args.Contains("--selftest") || args.Contains("--shots")) AddChild(new SelfTest(this, args.Contains("--shots")));
@@ -193,7 +195,8 @@ public partial class Main : Node3D
 
     // ---- Starting and leaving a match ----
 
-    string _match = "";
+    string _match = "", _level = "";
+    int _bots;
 
     void Start(bool hosting)
     {
@@ -202,7 +205,7 @@ public partial class Main : Node3D
             _server = new GameServer(new()
             {
                 Port = hosting ? Protocol.DefaultPort : 0, Password = hosting ? _menu.Password : "", MaxPlayers = hosting ? 16 : 2,
-                ConfigFolder = ConfigFolder, Match = _match, Log = line => GD.Print(line),
+                ConfigFolder = ConfigFolder, Match = _match, Level = _level, Bots = _bots, Report = OS.GetCmdlineUserArgs().Contains("--report"), Log = line => GD.Print(line),
             });
         }
         catch (Exception e) when (e is ConfigException or IOException)
@@ -728,7 +731,7 @@ public partial class Main : Node3D
         string Kind(bool blast, string key) => Left(blast) is > 0 and var n ? $"{key}  {n} {(blast ? "frag" : "smoke")}     " : "";
         _hud.Grenades = _inHand is null ? (Kind(true, "G") + Kind(false, "F")).TrimEnd() : $"{_inHand.Stats.Name}: let go to throw";
         _hud.Show(_player, Gun, Kit, _stance, _client.Me.Health, dt);
-        if (_client.Round is { Phase: Phase.Ready } r) _hud.Big = $"{_client.Rules!.Match.Name}\nStarts in {Math.Ceiling(r.NextIn):0}\n\nL  change your loadout";
+        if (_client.Round is { Phase: Phase.Ready } r) _hud.Big = $"{_client.Rules!.Match.Name}\n{_client.Level} bots, {_client.Round.BotsLeft} to beat at the first point\nStarts in {Math.Ceiling(r.NextIn):0}\n\nL  change your loadout";
         else if (_client.Round.Phase == Phase.Live && alive) _hud.Big = "";
         if (_client.Round.Phase is not (Phase.Live or Phase.None)) return;
         if (!alive && _out) _hud.Big = $"{_killedBy}\nNo respawns left. You return when a point is taken";

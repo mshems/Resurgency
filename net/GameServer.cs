@@ -15,6 +15,12 @@ public sealed record ServerOptions
     public bool Dummies { get; init; } = true;
     /// <summary>Which match file to play, such as "depot". Empty is the test yard.</summary>
     public string Match { get; init; } = "";
+    /// <summary>A bot difficulty, such as "hard". Empty leaves it to the match file.</summary>
+    public string Level { get; init; } = "";
+    /// <summary>How many bots to keep alive at once in a round. 0 leaves it to the match file.</summary>
+    public int Bots { get; init; }
+    /// <summary>Report how busy the server is every ten seconds.</summary>
+    public bool Report { get; init; }
     public Action<string> Log { get; init; } = _ => { };
 }
 
@@ -74,7 +80,7 @@ public sealed partial class GameServer : IDisposable
         _match = options.Match;
         _stamp = ConfigStore.Stamp(options.ConfigFolder);
         Rules = Rules.Build(ConfigStore.Load(options.ConfigFolder), _match);
-        _net = new NetManager(_listener) { AutoRecycle = true, DisconnectTimeout = 8000 };
+        _net = new NetManager(_listener) { AutoRecycle = true, DisconnectTimeout = 8000, EnableStatistics = options.Report };
         _listener.ConnectionRequestEvent += OnRequest;
         _listener.PeerDisconnectedEvent += (peer, info) => Leave(peer, info.Reason.ToString());
         _listener.NetworkReceiveEvent += OnMessage;
@@ -83,9 +89,36 @@ public sealed partial class GameServer : IDisposable
         PrepareRound();
     }
 
+    /// <summary>The difficulty in play.</summary>
+    public BotStats? BotStats { get; private set; }
+
     public void Dispose() => _net.Stop(true);
 
+    readonly System.Diagnostics.Stopwatch _busy = new();
+    double _reportAt = 10, _spent, _worst;
+    long _sentBytes;
+    int _ticks;
+
+    /// <summary>Average and longest milliseconds of a tick since the last report.</summary>
+    public (double Average, double Worst) Load => (_spent / Math.Max(1, _ticks), _worst);
+
     public void Tick(double now)
+    {
+        _busy.Restart();
+        Run(now);
+        var ms = _busy.Elapsed.TotalMilliseconds;
+        (_spent, _worst, _ticks) = (_spent + ms, Math.Max(_worst, ms), _ticks + 1);
+        if (now < _reportAt) return;
+        if (_options.Report)
+        {
+            var bytes = _net.Statistics.BytesSent;
+            _options.Log($"Load: {_spent / 100:0.0}% of one core, longest tick {_worst:0.0} ms, {Humans.Count()} players, {Bots.Count(b => b.Alive)} bots alive, sending {(bytes - _sentBytes) * 8 / 1e7:0.00} Mbit/s");
+            _sentBytes = bytes;
+        }
+        (_reportAt, _spent, _worst, _ticks) = (now + 10, 0, 0, 0);
+    }
+
+    void Run(double now)
     {
         _now = now;
         _net.PollEvents();
@@ -391,7 +424,7 @@ public sealed partial class GameServer : IDisposable
         {
             var next = Rules.Build(ConfigStore.Load(_options.ConfigFolder), _match);
             static string Text(object? o) => System.Text.Json.JsonSerializer.Serialize(o);
-            bool roundChanged = Text(next.Match.Assault) != Text(Rules.Match.Assault) || Text(next.Map) != Text(Rules.Map) || Text(next.Bot) != Text(Rules.Bot);
+            bool roundChanged = Text(next.Match.Assault) != Text(Rules.Match.Assault) || Text(next.Map) != Text(Rules.Map) || Text(Chosen(next)) != Text(BotStats);
             var dummiesChanged = System.Text.Json.JsonSerializer.Serialize(next.Match.Dummies) != System.Text.Json.JsonSerializer.Serialize(Rules.Match.Dummies);
             Rules = next;
             Problem = "";
@@ -413,6 +446,7 @@ public sealed partial class GameServer : IDisposable
         Begin(ToClient.Settings);
         _out.Put(Problem);
         _out.Put(Rules.MatchId);
+        _out.Put(BotStats?.Name ?? "");
         var pack = Rules.Store.Pack();
         _out.Put(pack.Length);
         _out.Put(pack);

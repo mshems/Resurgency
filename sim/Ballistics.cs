@@ -23,6 +23,10 @@ public sealed class Rules
     public IReadOnlyList<(string Id, string Name)> Rounds => _rounds ??=
         Store.Ids("match").Select(id => (Id: id, Stats: Store.Build<MatchStats>(id))).Where(m => m.Stats.Assault is not null).Select(m => (m.Id, m.Stats.Name)).ToArray();
 
+    /// <summary>The bot difficulties on offer, easiest first.</summary>
+    public static IReadOnlyList<(string Id, string Name)> Levels(ConfigStore store) =>
+        store.Ids("bot").Select(id => (Id: id, Stats: store.Build<BotStats>(id))).Where(b => b.Stats.Level > 0).OrderBy(b => b.Stats.Level).Select(b => (b.Id, b.Stats.Name)).ToArray();
+
     public static Rules Build(ConfigStore store, string match = "")
     {
         if (match == "") match = store.Ids("match").LastOrDefault() ?? throw new ConfigException("no match file found");
