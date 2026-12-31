@@ -52,24 +52,24 @@ public static class Course
 
         // Steps, ramp, ledges and gaps, to the left.
         Sign(root, new(-12, 3.4f, -2), "STEPS AND JUMPS");
-        for (int i = 0; i < 8; i++) Box(root, new(-8, 0.1f * (i + 1), -4 - i * 0.4f), new(3, 0.2f * (i + 1), 0.4f), Climb);
-        Box(root, new(-8, 0.8f, -9.2f), new(3, 1.6f, 4), Climb);
+        for (int i = 0; i < 8; i++) Box(root, new(-8, 0.1f * (i + 1), -4 - i * 0.4f), new(3, 0.2f * (i + 1), 0.4f), Climb, "material.wood");
+        Box(root, new(-8, 0.8f, -9.2f), new(3, 1.6f, 4), Climb, "material.wood");
         Ramp(root, new(-8, 0, -11.2f), 3, 1.6f, 5);
         float[] ledges = [0.35f, 0.5f, 0.9f];
         for (int i = 0; i < ledges.Length; i++)
         {
-            Box(root, new(-13 - i * 3, ledges[i] / 2, -6), new(2, ledges[i], 2), Climb);
+            Box(root, new(-13 - i * 3, ledges[i] / 2, -6), new(2, ledges[i], 2), Climb, "material.wood");
             Sign(root, new(-13 - i * 3, ledges[i] + 0.35f, -6), $"{ledges[i]:0.00} m", 40);
         }
         float z = -20;
         foreach (var gap in new[] { 0f, 1.0f, 1.5f, 2.0f })
         {
             z -= gap;
-            Box(root, new(-14, 0.4f, z - 1.5f), new(3, 0.8f, 3), Climb);
+            Box(root, new(-14, 0.4f, z - 1.5f), new(3, 0.8f, 3), Climb, "material.wood");
             if (gap > 0) Sign(root, new(-12, 0.6f, z + gap / 2), $"{gap:0.0} m gap", 40);
             z -= 3;
         }
-        for (int i = 0; i < 2; i++) Box(root, new(-14, 0.2f * (2 - i), -19.8f + i * 0.4f), new(3, 0.4f * (2 - i), 0.4f), Climb);
+        for (int i = 0; i < 2; i++) Box(root, new(-14, 0.2f * (2 - i), -19.8f + i * 0.4f), new(3, 0.4f * (2 - i), 0.4f), Climb, "material.wood");
 
         // Crouch and prone passages.
         Sign(root, new(10, 3.2f, -2), "CROUCH / PRONE");
@@ -86,6 +86,26 @@ public static class Course
         Box(root, new(11, 0.55f, -30), new(9.2f, 1.1f, 0.4f), Lean);
         AddTarget(root, new(8.5f, 1.3f, -34), 0);
         AddTarget(root, new(13.5f, 1.3f, -34), 0);
+
+        // Panels of different materials with a plate behind each: which rounds get through?
+        Sign(root, new(-37, 3.4f, -8), "COVER");
+        (string Label, string Material, float Cm, Color Color)[] panels =
+        [
+            ("Plasterboard 12 cm", "material.plaster", 12, new("d8d3c6")), ("Timber 10 cm", "material.wood", 10, new("a97c50")),
+            ("Timber 20 cm", "material.wood", 20, new("8f6540")), ("Sandbag 25 cm", "material.sand", 25, new("b8a77c")),
+            ("Steel 0.4 cm", "material.steel", 0.4f, new("6f7c86")), ("Concrete 15 cm", "material.concrete", 15, new("8b9094")),
+        ];
+        for (int i = 0; i < panels.Length; i++)
+        {
+            var (label, material, cm, color) = panels[i];
+            float x = -30 - i * 2.8f;
+            Box(root, new(x, 1.1f, -12 - cm / 200), new(1.8f, 2.2f, cm / 100), color, material);
+            Sign(root, new(x, 2.45f, -12), label, 34);
+            AddTarget(root, new(x, 1.35f, -14), 0);
+        }
+
+        // People-sized targets that the server places: see config/match/yard.json.
+        Sign(root, new(43, 3.2f, -13), "ARMOR");
 
         // Firing range on the far right.
         Sign(root, new(32, 3.2f, -2), "RANGE");
@@ -111,9 +131,10 @@ public static class Course
 
     static void AddTarget(Node3D root, Vector3 at, int metres) => root.AddChild(new Target { Position = at, Metres = metres });
 
-    static void Box(Node3D root, Vector3 centre, Vector3 size, Color color)
+    static void Box(Node3D root, Vector3 centre, Vector3 size, Color color, string material = "material.concrete")
     {
         var body = new StaticBody3D { Position = centre };
+        body.SetMeta("material", material);
         body.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = size }, MaterialOverride = Grid(color) });
         body.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = size } });
         root.AddChild(body);
@@ -131,6 +152,7 @@ public static class Course
         var paint = Grid(Climb);
         paint.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
         var body = new StaticBody3D { Position = top };
+        body.SetMeta("material", "material.wood");
         body.AddChild(new MeshInstance3D { Mesh = tool.Commit(), MaterialOverride = paint });
         body.AddChild(new CollisionShape3D { Shape = new ConvexPolygonShape3D { Points = p } });
         root.AddChild(body);

@@ -1,12 +1,20 @@
 #!/usr/bin/env bash
-# Builds a playable zip. Usage: ./build.sh windows   or   ./build.sh linux
+# Builds a zip to share. Usage: ./build.sh windows | linux | server
 # Needs Godot 4.8 (.NET) as "godot", its export templates, and the .NET 10 SDK.
 set -euo pipefail
 cd "$(dirname "$0")"
 case "${1:-windows}" in
   windows) preset=Windows; file=Resurgency.exe ;;
   linux) preset=Linux; file=Resurgency.x86_64 ;;
-  *) echo "Usage: ./build.sh windows|linux"; exit 2 ;;
+  server)
+    rm -rf build/server
+    dotnet publish server --nologo -v q -c Release -r linux-x64 --self-contained -p:PublishSingleFile=true -p:DebugType=none -o build/server
+    cp -r game/config build/server/config
+    cp server/resurgency.service build/server/
+    tar -czf build/Resurgency-server-linux.tar.gz -C build server
+    echo "Built build/Resurgency-server-linux.tar.gz"
+    exit 0 ;;
+  *) echo "Usage: ./build.sh windows|linux|server"; exit 2 ;;
 esac
 out="build/${1:-windows}"
 rm -rf "$out"

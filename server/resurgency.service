@@ -1,0 +1,20 @@
+# Keeps the server running on Linux. Put the server folder in /opt/resurgency, then:
+#   sudo useradd --system resurgency
+#   sudo cp resurgency.service /etc/systemd/system/
+#   sudo systemctl edit resurgency      (add [Service] and Environment=RESURGENCY_PASSWORD=...)
+#   sudo systemctl enable --now resurgency
+[Unit]
+Description=Resurgency game server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/opt/resurgency/resurgency-server --port 7777
+User=resurgency
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

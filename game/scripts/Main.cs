@@ -1,71 +1,110 @@
 using System.Text;
 using Godot;
+using Resurgency.Net;
 using Resurgency.Sim;
 using Num = System.Numerics;
 
 namespace Resurgency.Game;
 
-/// <summary>Reads input, runs the simulation at 60 ticks a second and draws the result smoothly.</summary>
+/// <summary>
+/// Reads input, runs the local player at 60 ticks a second and draws everyone smoothly.
+/// Playing alone uses a private server inside the game, so there is only one way for a match to work.
+/// </summary>
 public partial class Main : Node3D
 {
-    const string Loadout = "loadout.rifleman";
     const float FieldOfView = 60;       // vertical degrees, about 91 horizontal at 16:9
     const float MouseTurn = 0.0022f;
+    const float Gravity = 9.81f;        // for rounds; players use their own, snappier value
 
     readonly Camera3D _camera = new() { Near = 0.02f, Far = 300, Fov = FieldOfView };
     readonly GunView _gunView = new();
     readonly Hud _hud = new();
+    readonly Menu _menu = new();
     readonly Sounds _sounds = new();
-    readonly List<(Projectile Shot, MeshInstance3D Mesh)> _shots = [];
+    readonly List<(Round Round, MeshInstance3D Mesh, bool Mine, int From)> _rounds = [];
     readonly Queue<MeshInstance3D> _marks = new();
+    readonly Dictionary<byte, (Figure Figure, string Loadout)> _figures = [];
+    readonly List<Body> _bodies = [];
+    readonly List<Kit> _choices = [];
     GodotWorld _world = null!;
-    string _configFolder = "";
-    long _configStamp;
-    double _configCheck;
-    string _feelText = "", _originText = "", _hitText = "none yet";
+    GameServer? _server;
+    GameClient? _client;
+    double _now, _tickTime, _respawnAt;
+    string _feelText = "", _originText = "", _hitText = "none yet", _wanted = "loadout.rifleman", _killedBy = "";
 
     PlayerState _player, _before;
     GunState _gun;
     Stance _stance;
-    float _yaw, _pitch, _stride;
+    float _yaw, _pitch, _stride, _eyeY;
     Vector2 _pendingKick;
     bool _reloadPressed;
     int _startTicks = -1, _stopTicks = -1;
     float _startTime, _stopTime;
 
-    /// <summary>When set, a script plays instead of the keyboard. Used by the self-test.</summary>
+    /// <summary>When set, a script plays instead of the keyboard. Used by the self-tests.</summary>
     public Func<Command>? Script;
     public Kit Kit { get; private set; } = null!;
     public PlayerState Player => _player;
     public GunState Gun => _gun;
+    public GameClient? Client => _client;
+    public GameServer? Server => _server;
+    public IWorld World => _world;
+    public double Now => _now;
     public int TargetsStruck { get; private set; }
+    public WallHit? LastWall { get; private set; }
     /// <summary>Current yaw and pitch, recoil included.</summary>
     public Vector2 View => new(_yaw, _pitch);
     public string Caption { set => _hud.Caption = value; }
+    public bool Playing => _client is { Joined: true, Me.Alive: true } && Kit is not null;
+
+    // In an exported build the config folder sits beside the game, so it stays editable.
+    static string ConfigFolder => OS.HasFeature("editor") ? ProjectSettings.GlobalizePath("res://config")
+        : Path.Combine(Path.GetDirectoryName(OS.GetExecutablePath())!, "config");
 
     public override void _Ready()
     {
         AddLight();
         Course.Build(this);
         AddChild(_camera);
+        _camera.Position = new(-6, 5, 10);
+        _camera.LookAt(new(4, 0, -14));
         _camera.AddChild(_gunView);
+        _gunView.Visible = false;
         AddChild(_hud);
+        AddChild(_menu);
         AddChild(_sounds);
+        _hud.Visible = false;
         _world = new GodotWorld(GetWorld3D());
 
-        // In an exported build the config folder sits beside the game, so it stays editable.
-        _configFolder = OS.HasFeature("editor") ? ProjectSettings.GlobalizePath("res://config")
-            : Path.Combine(Path.GetDirectoryName(OS.GetExecutablePath())!, "config");
-        _configStamp = Stamp();
-        if (!LoadConfig()) { SetProcess(false); SetPhysicsProcess(false); return; }
-        Respawn();
+        _menu.Solo += () => Start(hosting: false);
+        _menu.Host += () => Start(hosting: true);
+        _menu.Join += () => { var (host, port) = _menu.Address; Connect(host, port, _menu.PlayerName, _menu.Password); };
+        _menu.Resume += Resume;
+        _menu.Leave += () => Leave("");
+        _menu.Deploy += id => { Choose(id); Resume(); };
 
         var args = OS.GetCmdlineUserArgs();
+        string Value(string option) => Array.IndexOf(args, option) is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : "";
+        if (Value("--connect") is { Length: > 0 } to)
+        {
+            var parts = to.Split(':');
+            var name = Value("--name");
+            Connect(parts[0], parts.Length > 1 ? int.Parse(parts[1]) : Protocol.DefaultPort, name == "" ? "Player" : name, Value("--password"));
+        }
+        if (args.Contains("--selftest") || args.Contains("--shots") || args.Contains("--demo") || args.Contains("--duel")) Start(hosting: false);
         if (args.Contains("--selftest") || args.Contains("--shots")) AddChild(new SelfTest(this, args.Contains("--shots")));
         if (args.Contains("--demo")) AddChild(new Demo(this));
+        if (args.Contains("--duel")) AddChild(new Duel(this));
+        if (args.Contains("--menushot")) AddChild(new MenuShot());
+        if (Value("--netcheck") is { Length: > 0 } role) AddChild(new NetCheck(this, role));
     }
 
-    public override void _ExitTree() => _world.Dispose();
+    public override void _ExitTree()
+    {
+        _client?.Dispose();
+        _server?.Dispose();
+        _world.Dispose();
+    }
 
     void AddLight()
     {
@@ -84,78 +123,179 @@ public partial class Main : Node3D
         });
     }
 
-    public void Respawn() => Teleport(Course.Spawn, 0);
+    // ---- Starting and leaving a match ----
 
+    void Start(bool hosting)
+    {
+        try
+        {
+            _server = new GameServer(new()
+            {
+                Port = hosting ? Protocol.DefaultPort : 0, Password = hosting ? _menu.Password : "", MaxPlayers = hosting ? 16 : 2,
+                ConfigFolder = ConfigFolder, Log = line => GD.Print(line),
+            });
+        }
+        catch (Exception e) when (e is ConfigException or IOException)
+        {
+            GD.PrintErr(e.Message);
+            _menu.Open(false, e.Message);
+            return;
+        }
+        Connect("127.0.0.1", _server.Port, _menu.PlayerName, hosting ? _menu.Password : "");
+    }
+
+    void Connect(string host, int port, string name, string password)
+    {
+        _client?.Dispose();
+        var client = _client = new GameClient();
+        client.Disconnected += why => { GD.Print($"Disconnected: {why}"); Leave(why); };
+        client.SettingsChanged += OnSettings;
+        client.Spawned += OnSpawned;
+        client.PlayerLeft += p => { RemoveFigure(p.Id); _hud.Feed($"{p.Name} left"); };
+        client.ShotSeen += OnShotSeen;
+        client.Damaged += OnDamaged;
+        _menu.Note = $"Connecting to {host}...";
+        client.Connect(host, port, name, password, _wanted);
+    }
+
+    void Leave(string why)
+    {
+        // Called from inside the connection's own events, so let those finish first.
+        Callable.From(() =>
+        {
+            _client?.Dispose();
+            _server?.Dispose();
+            (_client, _server) = (null, null);
+            foreach (var id in _figures.Keys.ToList()) RemoveFigure(id);
+            foreach (var r in _rounds) r.Mesh.QueueFree();
+            _rounds.Clear();
+            _hud.Visible = _gunView.Visible = false;
+            Input.MouseMode = Input.MouseModeEnum.Visible;
+            _menu.Open(false, why);
+        }).CallDeferred();
+    }
+
+    void Resume()
+    {
+        _menu.Visible = false;
+        if (Script is null && DisplayServer.GetName() != "headless") Input.MouseMode = Input.MouseModeEnum.Captured;
+    }
+
+    void Choose(string loadout)
+    {
+        _wanted = loadout;
+        _client?.Deploy(loadout);
+    }
+
+    // ---- News from the server ----
+
+    void OnSettings(string problem)
+    {
+        var rules = _client!.Rules!;
+        _choices.Clear();
+        _choices.AddRange(rules.Kits.Values.OrderBy(k => k.Id == "loadout.rifleman" ? 0 : 1));
+        _menu.SetLoadouts(_choices.Select(k => (k.Id, k.Name)));
+        foreach (var id in _figures.Keys.ToList()) RemoveFigure(id);
+        if (_client.Me is { } me && Kit is not null) UseKit(me.Loadout);
+        if (problem != "") _hud.Say("Config problem, keeping the last good values:\n" + problem, problem: true);
+        else if (_hud.Visible) _hud.Say("Config reloaded");
+    }
+
+    void UseKit(string loadout)
+    {
+        var rules = _client!.Rules!;
+        Kit = rules.KitOrFirst(loadout);
+        rules.Store.BuildKit(Kit.Id, out var origins);
+        _feelText = string.Join("\n", FeelReport.Measure(Kit).Select(r => $"{r.Name,-20}{r.Value,6:0.00} {r.Unit}"));
+        string[] shown = ["aim_time_s", "weight_kg", "recoil.pitch_deg"];
+        _originText = string.Join("\n", shown.Select(k => $"{k}\n" + string.Join("\n", origins[k].Select(o => "    " + o))));
+        _gunView.Rebuild(Kit);
+        _gun.Rounds = Math.Min(_gun.Rounds, (int)Kit.Weapon.MagazineRounds);
+    }
+
+    void OnSpawned(Net.Peer who, Pose at)
+    {
+        if (who != _client!.Me) { RemoveFigure(who.Id); return; }
+        bool first = !_hud.Visible;
+        UseKit(who.Loadout);
+        Teleport(at.Position.G(), at.Yaw);
+        _hud.Visible = _gunView.Visible = true;
+        _hud.Big = "";
+        if (first) Resume();
+    }
+
+    void OnShotSeen(RemoteShot shot)
+    {
+        if (!_client!.Players.TryGetValue(shot.From, out var from)) return;
+        var kit = _client.Rules!.KitOrFirst(from.Loadout);
+        _sounds.PlayAt(kit.Weapon.Loudness < 0.6f ? "muffled" : "shot", shot.At.G(), 22 * kit.Weapon.Loudness);
+        Launch(new Round(shot.At, shot.Direction, kit), mine: false, shot.From);
+    }
+
+    void OnDamaged(DamageNews news)
+    {
+        var me = _client!.Me;
+        var by = news.From?.Name ?? "Someone";
+        if (news.Victim == me)
+        {
+            _hud.Hurt(news.Amount);
+            _sounds.Play("hurt");
+            _pendingKick += new Vector2(news.Amount % 2 < 1 ? 0.012f : -0.012f, 0.012f);
+            if (news.Died)
+            {
+                _respawnAt = _now + _client.Rules!.Match.RespawnS;
+                _killedBy = news.From == me ? "You died" : $"{by} got you";
+            }
+        }
+        else if (_figures.TryGetValue(news.Victim.Id, out var figure)) figure.Figure.Struck();
+        if (news.From == me && news.Victim != me)
+        {
+            _hud.Connected(news.Stopped, news.Died);
+            _sounds.Play(news.Stopped ? "thud" : "hit");
+            _hitText = $"{news.Victim.Name}, {news.Zone.ToString().ToLowerInvariant()}: {news.Amount:0} damage{(news.Stopped ? ", stopped by armor" : "")}";
+        }
+        if (news.Died) _hud.Feed($"{by}  >  {news.Victim.Name}{(news.Zone == Zone.Head ? "  (head)" : "")}");
+    }
+
+    // ---- The local player ----
+
+    /// <summary>Puts the local player somewhere, fresh. Also used by the scripted tests.</summary>
     public void Teleport(Vector3 at, float yaw, Stance stance = Stance.Stand)
     {
-        _player = PlayerState.Spawn(at.N(), Kit.Movement);
+        var m = Kit.Movement;
+        _player = PlayerState.Spawn(at.N(), m);
         _stance = stance;
-        _player.Height = stance switch { Stance.Prone => Kit.Movement.ProneHeight, Stance.Crouch => Kit.Movement.CrouchHeight, _ => Kit.Movement.StandHeight };
+        _player.Height = stance switch { Stance.Prone => m.ProneHeight, Stance.Crouch => m.CrouchHeight, _ => m.StandHeight };
         _before = _player;
         _gun = GunState.Fresh(Kit.Weapon);
         (_yaw, _pitch, _pendingKick) = (yaw, 0, default);
     }
 
-    // ---- Config files ----
-
-    long Stamp()
-    {
-        try
-        {
-            return Directory.EnumerateFiles(_configFolder, "*.json", SearchOption.AllDirectories)
-                .Aggregate(17L, (sum, f) => unchecked(sum * 31 + File.GetLastWriteTimeUtc(f).Ticks + f.GetHashCode()));
-        }
-        catch (IOException) { return 0; }
-    }
-
-    bool LoadConfig()
-    {
-        try
-        {
-            var kit = ConfigStore.Load(_configFolder).BuildKit(Loadout, out var origins);
-            Kit = kit;
-            _feelText = string.Join("\n", FeelReport.Measure(kit).Select(r => $"{r.Name,-20}{r.Value,6:0.00} {r.Unit}"));
-            string[] shown = ["aim_time_s", "weight_kg", "recoil.pitch_deg"];
-            _originText = string.Join("\n", shown.Select(k => $"{k}\n" + string.Join("\n", origins[k].Select(o => "    " + o))));
-            _gunView.Rebuild(kit);
-            _gun.Rounds = Math.Min(_gun.Rounds, (int)kit.Weapon.MagazineRounds);
-            return true;
-        }
-        catch (Exception e) when (e is ConfigException or IOException)
-        {
-            GD.PrintErr(e.Message);
-            _hud.Say("Config problem, keeping the last good values:\n" + e.Message, problem: true);
-            return false;
-        }
-    }
-
-    // ---- Input ----
-
     public override void _UnhandledInput(InputEvent e)
     {
-        if (Script is not null) return;
+        if (Script is not null || _client is not { Joined: true }) return;
         bool playing = Input.MouseMode == Input.MouseModeEnum.Captured;
         switch (e)
         {
-            case InputEventMouseMotion move when playing:
+            case InputEventMouseMotion move when playing && Playing:
                 var scale = MouseTurn / float.Lerp(1, Kit.Weapon.Zoom * 1.3f, _gun.Aim);
                 _yaw -= move.ScreenRelative.X * scale;
                 _pitch = Mathf.Clamp(_pitch - move.ScreenRelative.Y * scale, -1.5f, 1.5f);
                 break;
-            case InputEventMouseButton { Pressed: true } when !playing:
-                Input.MouseMode = Input.MouseModeEnum.Captured;
-                _hud.HelpVisible = false;
-                break;
             case InputEventKey { Pressed: true, Echo: false } key:
                 switch (key.PhysicalKeycode)
                 {
-                    case Key.Escape: Input.MouseMode = Input.MouseModeEnum.Visible; _hud.HelpVisible = true; break;
+                    case Key.Escape when playing: Input.MouseMode = Input.MouseModeEnum.Visible; _menu.Open(true); break;
+                    case Key.Escape: Resume(); break;
                     case Key.C or Key.Ctrl: _stance = _stance == Stance.Crouch ? Stance.Stand : Stance.Crouch; break;
                     case Key.Z: _stance = _stance == Stance.Prone ? Stance.Stand : Stance.Prone; break;
                     case Key.Shift or Key.Space: _stance = Stance.Stand; break;
                     case Key.R: _reloadPressed = true; break;
-                    case Key.T: Respawn(); break;
+                    case Key.T when playing: Choose(_wanted); break;
                     case Key.F1: _hud.DetailsVisible = !_hud.DetailsVisible; break;
+                    case >= Key.Key1 and <= Key.Key9 when playing && key.PhysicalKeycode - Key.Key1 < _choices.Count:
+                        Choose(_choices[(int)(key.PhysicalKeycode - Key.Key1)].Id);
+                        break;
                 }
                 break;
         }
@@ -179,11 +319,19 @@ public partial class Main : Node3D
         return c;
     }
 
-    // ---- Fixed tick ----
-
     public override void _PhysicsProcess(double delta)
     {
         float dt = (float)delta;
+        _tickTime += delta;
+        if (_client?.Rules is null) return;
+        FindBodies();
+        if (Playing) TickPlayer(dt);
+        else _before = _player;
+        FlyRounds(dt);
+    }
+
+    void TickPlayer(float dt)
+    {
         Command c;
         if (Script is not null) { c = Script(); (_yaw, _pitch, _stance) = (c.Yaw, c.Pitch, c.Stance); }
         else c = ReadInput();
@@ -199,12 +347,14 @@ public partial class Main : Node3D
         if (result.DryFired || result.ReloadStarted || result.ReloadDone) _sounds.Play("click");
         if (result.Fired)
         {
-            _sounds.Play("shot");
+            _sounds.Play(Kit.Weapon.Loudness < 0.6f ? "muffled" : "shot");
             _gunView.Fired(Kit);
-            Launch(Projectile.Fire(Movement.Eye(_player, Kit.Movement, c.Yaw), result.Direction, Kit));
+            var from = Movement.Eye(_player, Kit.Movement, c.Yaw);
+            Launch(new Round(from, result.Direction, Kit), mine: true, _client!.Me!.Id);
+            _client.SendShot(from, result.Direction, _tickTime);
         }
-        FlyShots(dt);
-        if (_player.Position.Y < -20) Respawn();
+        _client!.SendPose(Pose.Of(_player, _gun, c.Yaw, c.Pitch), _tickTime);
+        if (_player.Position.Y < -20) Choose(_wanted);
     }
 
     void TimeStartsAndStops(in Command c, float dt)
@@ -226,7 +376,21 @@ public partial class Main : Node3D
         }
     }
 
-    void Launch(Projectile shot)
+    // ---- Rounds ----
+
+    /// <summary>Everyone who can be hit, exactly where this screen shows them.</summary>
+    void FindBodies()
+    {
+        _bodies.Clear();
+        foreach (var p in _client!.Players.Values)
+        {
+            if (!p.Alive) continue;
+            if (p == _client.Me) { if (Kit is not null) _bodies.Add(new(p.Id, Pose.Of(_player, _gun, _yaw, _pitch), Kit)); }
+            else if (p.Track.Ready) _bodies.Add(new(p.Id, p.Track.At(_now), _client.Rules!.KitOrFirst(p.Loadout)));
+        }
+    }
+
+    void Launch(Round round, bool mine, int from)
     {
         var mesh = new MeshInstance3D
         {
@@ -234,39 +398,44 @@ public partial class Main : Node3D
             MaterialOverride = new StandardMaterial3D { AlbedoColor = new("ffd98a"), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded },
         };
         AddChild(mesh);
-        _shots.Add((shot, mesh));
+        _rounds.Add((round, mesh, mine, from));
     }
 
-    void FlyShots(float dt)
+    void FlyRounds(float dt)
     {
-        for (int i = _shots.Count - 1; i >= 0; i--)
+        for (int i = _rounds.Count - 1; i >= 0; i--)
         {
-            var (shot, mesh) = _shots[i];
-            var hit = shot.Step(_world, 9.81f, dt);
-            if (hit.Hit)
+            var (round, mesh, mine, from) = _rounds[i];
+            var others = _bodies.Where(b => b.Id != from).ToList();
+            // Only the shooter's own game reports hits; copies of other people's rounds are for show.
+            round.Step(_world, _client!.Rules!, others, Gravity, dt, w => HitWall(w, round, mine), b =>
             {
-                Mark(hit.Point.G(), hit.Normal.G());
-                var what = "surface";
-                if (_world.LastRayNode is Target target)
-                {
-                    target.Strike();
-                    TargetsStruck++;
-                    _sounds.Play("steel");
-                    what = "TARGET";
-                }
-                _hitText = $"{what} at {shot.Travelled:0} m, {shot.Velocity.Length():0} m/s";
-            }
-            if (shot.Done) { mesh.QueueFree(); _shots.RemoveAt(i); continue; }
-            if (shot.Travelled > 6)
+                if (mine && _client.Players.TryGetValue((byte)b.Id, out var victim)) _client.SendHit(victim.Id, victim.Life, b.Zone, b.Speed);
+            });
+            if (round.Done) { mesh.QueueFree(); _rounds.RemoveAt(i); continue; }
+            if (round.Travelled > 6)
             {
                 mesh.Visible = true;
-                mesh.LookAtFromPosition(shot.Position.G(), (shot.Position + shot.Velocity).G());
+                mesh.LookAtFromPosition(round.Position.G(), (round.Position + round.Velocity).G());
             }
-            _shots[i] = (shot, mesh);
         }
     }
 
-    void Mark(Vector3 at, Vector3 normal)
+    void HitWall(WallHit wall, Round round, bool mine)
+    {
+        var node = _world.LastRayNode;
+        Mark(wall.Point.G());
+        if (wall.SpeedOut > 0) Mark(wall.Exit.G());
+        if (node is Target target) { target.Strike(); _sounds.PlayAt("steel", wall.Point.G(), 12); }
+        else _sounds.PlayAt("thud", wall.Point.G(), 4);
+        if (!mine) return;
+        LastWall = wall;
+        if (node is Target) { TargetsStruck++; _hitText = $"plate at {Num.Vector3.Distance(Movement.Eye(_player, Kit.Movement, _yaw), wall.Point):0} m, {wall.SpeedIn:0} m/s"; return; }
+        var name = _client!.Rules!.Materials.TryGetValue(wall.Material, out var m) ? m.Name : "Surface";
+        _hitText = wall.SpeedOut > 0 ? $"through {name.ToLowerInvariant()}, {wall.SpeedIn:0} to {wall.SpeedOut:0} m/s" : $"stopped by {name.ToLowerInvariant()} at {wall.SpeedIn:0} m/s";
+    }
+
+    void Mark(Vector3 at)
     {
         var mark = new MeshInstance3D
         {
@@ -275,7 +444,7 @@ public partial class Main : Node3D
         };
         AddChild(mark);
         _marks.Enqueue(mark);
-        if (_marks.Count > 80) _marks.Dequeue().QueueFree();
+        if (_marks.Count > 120) _marks.Dequeue().QueueFree();
     }
 
     // ---- Drawing ----
@@ -283,6 +452,42 @@ public partial class Main : Node3D
     public override void _Process(double delta)
     {
         float dt = (float)delta;
+        _now += delta;
+        _server?.Tick(_now);
+        _client?.Poll(_now);
+        if (_client is not { Joined: true } || Kit is null) return;
+        ShowOthers(dt);
+        ShowSelf(dt);
+        bool scores = Script is null && Input.IsPhysicalKeyPressed(Key.Tab);
+        _hud.Scores = scores ? ScoreText() : null;
+        if (_hud.DetailsVisible) _hud.Details = DetailText();
+    }
+
+    void ShowOthers(float dt)
+    {
+        foreach (var p in _client!.Players.Values)
+        {
+            if (p == _client.Me || !p.Track.Ready) continue;
+            var kit = _client.Rules!.KitOrFirst(p.Loadout);
+            if (!_figures.TryGetValue(p.Id, out var entry))
+            {
+                entry = (new Figure(p.Id, kit), p.Loadout);
+                AddChild(entry.Figure);
+                _figures[p.Id] = entry;
+            }
+            var pose = p.Track.At(_now);
+            if (entry.Figure.Show(pose, p.Alive, kit, dt)) _sounds.PlayAt("step", pose.Position.G(), pose.Sprinting ? 7 : 4);
+        }
+    }
+
+    void RemoveFigure(byte id)
+    {
+        if (_figures.Remove(id, out var entry)) entry.Figure.QueueFree();
+    }
+
+    void ShowSelf(float dt)
+    {
+        var alive = _client!.Me!.Alive;
         // Spread recoil over a few frames so the view is pushed rather than teleported.
         var kick = _pendingKick * (1 - Mathf.Exp(-dt * 35));
         _pendingKick -= kick;
@@ -294,41 +499,33 @@ public partial class Main : Node3D
         shown.Position = Num.Vector3.Lerp(_before.Position, _player.Position, t);
         shown.Height = float.Lerp(_before.Height, _player.Height, t);
         shown.Lean = float.Lerp(_before.Lean, _player.Lean, t);
-        // Smooth out the pop of climbing a step.
         var eye = Movement.Eye(shown, Kit.Movement, _yaw).G();
-        _eyeY = Mathf.Abs(_eyeY - eye.Y) > 1 ? eye.Y : Mathf.Lerp(_eyeY, eye.Y, 1 - Mathf.Exp(-dt * 30));
+        if (!alive) eye.Y = shown.Position.Y + 0.25f;
+        // Smooth out the pop of climbing a step, and the fall when dying.
+        _eyeY = Mathf.Abs(_eyeY - eye.Y) > 2 ? eye.Y : Mathf.Lerp(_eyeY, eye.Y, 1 - Mathf.Exp(-dt * (alive ? 30 : 7)));
         eye.Y = _eyeY;
         _camera.Position = eye;
-        _camera.Rotation = new(_pitch, _yaw, -shown.Lean * Mathf.DegToRad(Kit.Movement.LeanDeg));
-        float zoom = float.Lerp(1, Kit.Weapon.Zoom, _gun.Aim);
+        _camera.Rotation = new(_pitch, _yaw, -shown.Lean * Mathf.DegToRad(Kit.Movement.LeanDeg) + (alive ? 0 : 0.5f));
+        float zoom = float.Lerp(1, Kit.Weapon.Zoom, alive ? _gun.Aim : 0);
         _camera.Fov = Mathf.RadToDeg(2 * Mathf.Atan(Mathf.Tan(Mathf.DegToRad(FieldOfView / 2)) / zoom));
 
+        _gunView.Visible = alive;
         _gunView.Show(_gun, _player, Kit, new(_yaw, _pitch), dt);
-        _hud.Show(_player, _gun, Kit, _stance, dt);
-        if (_hud.DetailsVisible) _hud.Details = DetailText();
-
-        if ((_configCheck += delta) > 0.4)
-        {
-            _configCheck = 0;
-            var stamp = Stamp();
-            if (stamp != _configStamp)
-            {
-                _configStamp = stamp;
-                if (LoadConfig()) _hud.Say("Config reloaded");
-            }
-        }
+        _hud.Show(_player, _gun, Kit, _stance, _client.Me.Health, dt);
+        if (!alive && _respawnAt > _now) _hud.Big = $"{_killedBy}\nBack in {Math.Ceiling(_respawnAt - _now):0}";
     }
 
-    float _eyeY;
+    public void ShowForShot(bool details) => _hud.DetailsVisible = details;
 
-    public void ShowForShot(bool help, bool details)
+    string ScoreText()
     {
-        _hud.HelpVisible = help;
-        _hud.DetailsVisible = details;
+        var rows = _client!.Players.Values.Where(p => p.Id < 200).OrderByDescending(p => p.Kills).ThenBy(p => p.Deaths);
+        return $"{"",-26}{"Kills",6}{"Deaths",8}\n" + string.Join("\n", rows.Select(p => $"{(p == _client.Me ? "> " : "  ") + p.Name,-26}{p.Kills,6}{p.Deaths,8}")) + $"\n\nPing {_client.PingMs} ms";
     }
 
     string DetailText() => new StringBuilder()
-        .AppendLine($"YOUR LAST MOVE\nTo full speed       {_startTime,6:0.00} s\nTo a stop           {_stopTime,6:0.00} s\nLast round: {_hitText}\n")
+        .AppendLine($"YOUR LAST MOVE\nTo full speed       {_startTime,6:0.00} s\nTo a stop           {_stopTime,6:0.00} s\n")
+        .AppendLine($"YOUR LAST ROUND\n{_hitText}\nMuzzle {Kit.Ammo.MuzzleSpeed(Kit.Weapon.BarrelMm):0} m/s   Ping {_client!.PingMs} ms\n")
         .AppendLine($"SCRIPTED TIMINGS\n{_feelText}\n")
         .Append($"WHERE NUMBERS COME FROM\n{_originText}")
         .ToString();

@@ -1,0 +1,144 @@
+using Godot;
+using Resurgency.Net;
+
+namespace Resurgency.Game;
+
+/// <summary>Start, host, join and pause. Remembers what was typed.</summary>
+public partial class Menu : CanvasLayer
+{
+    const string Saved = "user://settings.cfg";
+    readonly LineEdit _name = new(), _address = new(), _password = new() { Secret = true };
+    readonly Label _note = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new(560, 0) };
+    readonly Button _resume = new() { Text = "Resume" }, _leave = new() { Text = "Leave match" };
+    readonly VBoxContainer _start = new();
+    readonly HBoxContainer _loadouts = new();
+
+    public event Action? Solo, Host, Join, Resume, Leave;
+    public event Action<string>? Deploy;
+
+    public string PlayerName => _name.Text.Trim() is { Length: > 0 } n ? n : "Player";
+    public string Password => _password.Text;
+
+    /// <summary>Host and port from what was typed, such as 203.0.113.5 or home.example.com:7000.</summary>
+    public (string Host, int Port) Address
+    {
+        get
+        {
+            var text = _address.Text.Trim();
+            var colon = text.LastIndexOf(':');
+            // More than one colon means a bare IPv6 address, which has no port on the end.
+            if (colon > 0 && text.IndexOf(':') == colon && int.TryParse(text[(colon + 1)..], out var port)) return (text[..colon], port);
+            return (text.Length == 0 ? "127.0.0.1" : text, Protocol.DefaultPort);
+        }
+    }
+
+    public override void _Ready()
+    {
+        Layer = 5;
+        var panel = new PanelContainer();
+        panel.AddThemeStyleboxOverride("panel", new StyleBoxFlat
+        {
+            BgColor = new(0.1f, 0.11f, 0.12f, 0.9f), ContentMarginLeft = 32, ContentMarginRight = 32, ContentMarginTop = 26, ContentMarginBottom = 26,
+        });
+        AddChild(panel);
+        panel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.Center);
+        panel.GrowHorizontal = panel.GrowVertical = Control.GrowDirection.Both;
+        var all = new VBoxContainer();
+        all.AddThemeConstantOverride("separation", 12);
+        panel.AddChild(all);
+
+        var title = new Label { Text = "RESURGENCY" };
+        title.AddThemeFontSizeOverride("font_size", 34);
+        all.AddChild(title);
+        _note.AddThemeColorOverride("font_color", new("ffb59f"));
+        all.AddChild(_note);
+
+        _start.AddThemeConstantOverride("separation", 10);
+        all.AddChild(_start);
+        Row("Your name", _name);
+        Row("Server address", _address);
+        Row("Password", _password);
+        _address.PlaceholderText = "for example 203.0.113.5 or 203.0.113.5:7777";
+        _name.MaxLength = Protocol.MaxName;
+        var buttons = new HBoxContainer();
+        buttons.AddThemeConstantOverride("separation", 10);
+        _start.AddChild(buttons);
+        Press(buttons, "Practice alone", () => Solo?.Invoke());
+        Press(buttons, "Join server", () => Join?.Invoke());
+        Press(buttons, "Host from this PC", () => Host?.Invoke());
+
+        _loadouts.AddThemeConstantOverride("separation", 10);
+        all.AddChild(_loadouts);
+        var playing = new HBoxContainer();
+        playing.AddThemeConstantOverride("separation", 10);
+        all.AddChild(playing);
+        _resume.Pressed += () => Resume?.Invoke();
+        _leave.Pressed += () => Leave?.Invoke();
+        playing.AddChild(_resume);
+        playing.AddChild(_leave);
+
+        var help = new Label
+        {
+            Text = """
+                W A S D  move      Shift  sprint      Space  jump      C or Ctrl  crouch      Z  prone
+                Q / E  lean      Right mouse  aim      Left mouse  fire      R  reload
+                1 to 4  change loadout      T  redeploy      Tab  scores      F1  details      Esc  menu
+                """,
+        };
+        help.AddThemeFontSizeOverride("font_size", 15);
+        help.AddThemeColorOverride("font_color", new("c9ccc6"));
+        all.AddChild(help);
+
+        var file = new ConfigFile();
+        file.Load(Saved);
+        _name.Text = file.GetValue("player", "name", "").AsString();
+        _address.Text = file.GetValue("server", "address", "").AsString();
+        Open(false);
+    }
+
+    void Row(string text, LineEdit edit)
+    {
+        var row = new HBoxContainer();
+        row.AddChild(new Label { Text = text, CustomMinimumSize = new(150, 0) });
+        edit.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        row.AddChild(edit);
+        _start.AddChild(row);
+    }
+
+    void Press(Container into, string text, Action action)
+    {
+        var button = new Button { Text = text };
+        button.Pressed += () => { Save(); action(); };
+        into.AddChild(button);
+    }
+
+    void Save()
+    {
+        var file = new ConfigFile();
+        file.SetValue("player", "name", _name.Text);
+        file.SetValue("server", "address", _address.Text);
+        file.Save(Saved);
+    }
+
+    public string Note { set { _note.Text = value; _note.Visible = value != ""; } }
+
+    public void SetLoadouts(IEnumerable<(string Id, string Name)> loadouts)
+    {
+        foreach (var old in _loadouts.GetChildren()) { _loadouts.RemoveChild(old); old.QueueFree(); }
+        int n = 1;
+        foreach (var (id, name) in loadouts)
+        {
+            var button = new Button { Text = $"{n++}  {name}" };
+            button.Pressed += () => Deploy?.Invoke(id);
+            _loadouts.AddChild(button);
+        }
+    }
+
+    public void Open(bool playing, string note = "")
+    {
+        Visible = true;
+        Note = note;
+        _start.Visible = !playing;
+        _loadouts.Visible = _resume.Visible = _leave.Visible = playing;
+    }
+}

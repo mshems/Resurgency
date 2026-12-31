@@ -71,12 +71,34 @@ public sealed class GodotWorld : IWorld, IDisposable
         return _world.DirectSpaceState.IntersectShape(query, 1).Count == 0;
     }
 
+    const float DeepestLook = 2;
+
     public RayHit Ray(Num.Vector3 from, Num.Vector3 to)
     {
-        var hit = _world.DirectSpaceState.IntersectRay(PhysicsRayQueryParameters3D.Create(from.G(), to.G(), 1));
+        var hit = Cast(from.G(), to.G(), []);
         if (hit.Count == 0) return default;
-        LastRayNode = hit["collider"].As<Node>();
-        return new(true, hit["position"].AsVector3().N(), hit["normal"].AsVector3().N());
+        var node = LastRayNode = hit["collider"].As<Node>();
+        var material = node.HasMeta("material") ? node.GetMeta("material").AsString() : "";
+        var point = hit["position"].AsVector3();
+        return new(true, point.N(), hit["normal"].AsVector3().N(), material,
+            material == "" ? float.PositiveInfinity : Thickness(point, (to - from).G().Normalized(), hit["rid"].AsRid()));
+    }
+
+    Godot.Collections.Dictionary Cast(Vector3 from, Vector3 to, Godot.Collections.Array<Rid> skip) =>
+        _world.DirectSpaceState.IntersectRay(PhysicsRayQueryParameters3D.Create(from, to, 1, skip));
+
+    /// <summary>Looks back from beyond the surface to find where the same object ends.</summary>
+    float Thickness(Vector3 point, Vector3 along, Rid target)
+    {
+        var skip = new Godot.Collections.Array<Rid>();
+        for (int i = 0; i < 8; i++)
+        {
+            var back = Cast(point + along * DeepestLook, point, skip);
+            if (back.Count == 0) break;
+            if (back["rid"].AsRid() == target) return point.DistanceTo(back["position"].AsVector3());
+            skip.Add(back["rid"].AsRid());
+        }
+        return float.PositiveInfinity;
     }
 
     public void Dispose() => PhysicsServer3D.FreeRid(_body);

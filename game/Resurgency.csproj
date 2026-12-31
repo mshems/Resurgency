@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../sim/Resurgency.Sim.csproj" />
+    <ProjectReference Include="../net/Resurgency.Net.csproj" />
   </ItemGroup>
 </Project>

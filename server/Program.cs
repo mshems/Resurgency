@@ -18,6 +18,7 @@ if (args.Contains("--help"))
           --max-players 16
           --config folder      settings; the default is the config folder beside this program
           --no-dummies         leave out the practice targets
+          --bad-line 50,2      for testing: add 50 ms each way and lose 2% of packets
         """);
     return 0;
 }
@@ -28,12 +29,16 @@ try
         throw new ConfigException("--port and --max-players must be whole numbers");
     var password = Option("--password", "");
     void Log(string line) => Console.WriteLine($"{DateTime.Now:HH:mm:ss} {line}");
+    var bad = Option("--bad-line", "") is { Length: > 0 } text ? text.Split(',').Select(double.Parse).ToArray() : null;
+    if (bad is not null && bad.Length != 2) throw new ConfigException("--bad-line needs two numbers, such as 50,2");
     using var server = new GameServer(new()
     {
-        Port = port, Password = password, MaxPlayers = Math.Clamp(most, 1, 32), Dummies = !args.Contains("--no-dummies"),
+        Port = bad is null ? port : 0, Password = password, MaxPlayers = Math.Clamp(most, 1, 32), Dummies = !args.Contains("--no-dummies"),
         ConfigFolder = Option("--config", Path.Combine(AppContext.BaseDirectory, "config")), Log = Log,
     });
-    Log($"Resurgency server, version {Protocol.Version}: {server.Rules.Match.Name}, UDP port {server.Port}, {(password == "" ? "no password" : "password set")}");
+    using var line = bad is null ? null : new BadLine(server.Port, (int)bad[0], (int)(bad[0] / 5), bad[1] / 100, new(System.Net.IPAddress.Any, port));
+    if (line is not null) Log($"Bad line for testing: {bad![0]} ms each way, {bad[1]}% loss");
+    Log($"Resurgency server, version {Protocol.Version}: {server.Rules.Match.Name}, UDP port {port}, {(password == "" ? "no password" : "password set")}");
 
     var stop = false;
     using var interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, c => { c.Cancel = true; stop = true; });

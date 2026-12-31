@@ -13,6 +13,7 @@ public partial class SelfTest(Main game, bool shots) : Node
 
     public override async void _Ready()
     {
+        for (int i = 0; i < 300 && !game.Playing; i++) await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
         try { await (shots ? Pictures() : Checks()); }
         catch (Exception e) { GD.PrintErr(e); _failed++; }
         GetTree().Quit(_failed == 0 ? 0 : 1);
@@ -94,7 +95,51 @@ public partial class SelfTest(Main game, bool shots) : Node
             await Play(0.4f, new() { Aim = true, Pitch = pitch });
             Expect($"an aimed shot hits the {metres} m plate", game.TargetsStruck > before);
         }
+        // Ball from a carbine, against each cover panel. The plate behind only rings if the round got through.
+        foreach (var (i, name, through) in new[] { (0, "plasterboard", true), (1, "10 cm timber", true), (2, "20 cm timber", true), (3, "sandbags", false), (4, "thin steel", true), (5, "concrete", false) })
+        {
+            game.Teleport(new(-30 - i * 2.8f, 0, 0), 0);
+            var aim = new Command { Aim = true, Pitch = Mathf.Atan2(1.35f - 1.63f, 13) };
+            await Play(0.6f, aim);
+            int before = game.TargetsStruck;
+            await Play(0.05f, aim with { Fire = true });
+            await Play(0.3f, aim);
+            Expect($"{name} {(through ? "lets a round through" : "stops a round")}", game.TargetsStruck > before == through);
+        }
+
+        // The practice dummies, one per armor level, with armor-piercing and hollow-point.
+        await Dummies("loadout.breacher", ["Dummy (none)", "Dummy (soft)", "Dummy (plate)"], hurt: true);
+        await Dummies("loadout.scout", ["Dummy (soft)", "Dummy (plate)", "Dummy (heavy)"], hurt: false);
         GD.Print(_failed == 0 ? "SELFTEST PASSED" : $"SELFTEST FAILED: {_failed}");
+    }
+
+    /// <summary>Waits for the server in real time, because this test runs the game faster than that.</summary>
+    async Task Hear(Func<bool> news)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (!news() && clock.ElapsedMilliseconds < 1500) await Play(0.02f, new() { Aim = true });
+    }
+
+    async Task Dummies(string loadout, string[] names, bool hurt)
+    {
+        var client = game.Client!;
+        byte life = client.Me!.Life;
+        client.Deploy(loadout);
+        await Hear(() => client.Me.Life != life);
+        foreach (var name in names)
+        {
+            var dummy = client.Players.Values.First(p => p.Name == name);
+            var chest = Hitbox.Parts(dummy.Track.At(game.Now), game.Kit.Movement)[1].Centre.G();
+            game.Teleport(new(chest.X, 0, -3), 0);
+            var aim = new Command { Aim = true, Pitch = Mathf.Atan2(chest.Y - 1.63f, 12) };
+            await Play(0.6f, aim);
+            float before = dummy.Health;
+            await Play(0.05f, aim with { Fire = true });
+            await Play(0.3f, aim);
+            await Hear(() => dummy.Health < before);
+            float lost = before - dummy.Health;
+            Expect($"{game.Kit.Name} hits {name} for {lost:0}", hurt ? lost > 20 : lost is > 1 and < 15);
+        }
     }
 
     async Task Pictures()
@@ -108,7 +153,7 @@ public partial class SelfTest(Main game, bool shots) : Node
         }
         await Play(0.3f, default);
         await Snap("1_start");
-        game.ShowForShot(false, false);
+        game.ShowForShot(false);
         game.Teleport(new(0, 0, 9), 0);
         await Play(0.3f, new() { Pitch = -0.05f });
         await Snap("2_yard");
@@ -120,12 +165,17 @@ public partial class SelfTest(Main game, bool shots) : Node
         await Snap("4_aim");
         await Play(0.1f, new() { Aim = true, Fire = true, Pitch = -0.01f, Yaw = -0.02f });
         await Snap("5_fire");
-        game.Teleport(new(9.6f, 0, -18.6f), 0);
-        await Play(0.6f, new() { Lean = 1 });
-        await Snap("6_lean");
-        game.ShowForShot(false, true);
-        game.Teleport(new(-11, 0, -1), 0.05f);
-        await Play(0.4f, new() { Yaw = 0.05f });
-        await Snap("7_details");
+        game.Teleport(new(-36, 0, -4), 0);
+        await Play(0.4f, default);
+        await Snap("6_cover");
+        game.Teleport(new(43, 0, -9), 0);
+        await Play(0.4f, new() { Pitch = -0.08f });
+        await Snap("7_dummies");
+        game.ShowForShot(true);
+        game.Teleport(new(43.8f, 0, -11.5f), 0);
+        await Play(0.4f, new() { Aim = true, Pitch = -0.06f });
+        await Play(0.1f, new() { Aim = true, Fire = true, Pitch = -0.06f });
+        await Play(0.1f, new() { Aim = true, Pitch = -0.06f });
+        await Snap("8_details");
     }
 }

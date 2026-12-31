@@ -26,7 +26,7 @@ public partial class GunView : Node3D
 
     public void Rebuild(Kit kit)
     {
-        foreach (var child in _gun.GetChildren()) child.QueueFree();
+        foreach (var child in _gun.GetChildren()) { _gun.RemoveChild(child); child.QueueFree(); }
         var w = kit.Weapon;
         float barrel = w.BarrelMm / 1000;
         // Heights are measured down from the sight line. The muzzle points along -Z.
@@ -69,7 +69,7 @@ public partial class GunView : Node3D
     public void Fired(Kit kit)
     {
         _kick = kit.Weapon.Recoil.KickBackM;
-        _flashLeft = 0.03f;
+        _flashLeft = kit.Weapon.Loudness < 0.6f ? 0 : 0.03f;
     }
 
     public void Show(in GunState g, in PlayerState p, Kit kit, Vector2 look, float dt)

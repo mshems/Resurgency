@@ -11,6 +11,10 @@ public partial class Sounds : Node
     public override void _Ready()
     {
         Make("shot", 0.28f, -8, t => Noise() * Mathf.Exp(-t * 26) * 0.8f + Mathf.Sin(t * 520 * Mathf.Exp(-t * 9)) * Mathf.Exp(-t * 18) * 0.7f);
+        Make("muffled", 0.16f, -14, t => Noise() * Mathf.Exp(-t * 48) * 0.5f + Mathf.Sin(t * 300) * Mathf.Exp(-t * 40) * 0.5f);
+        Make("hit", 0.07f, -12, t => Mathf.Sin(t * 5200) * Mathf.Exp(-t * 70) * 0.6f);
+        Make("hurt", 0.16f, -8, t => Noise() * Mathf.Exp(-t * 45) * 0.4f + Mathf.Sin(t * 520) * Mathf.Exp(-t * 28) * 0.8f);
+        Make("thud", 0.1f, -14, t => Noise() * Mathf.Exp(-t * 70) * 0.7f);
         Make("step", 0.09f, -24, t => Noise() * Mathf.Exp(-t * 60) * 0.5f + Mathf.Sin(t * 420) * Mathf.Exp(-t * 55) * 0.6f);
         Make("land", 0.2f, -14, t => Noise() * Mathf.Exp(-t * 30) * 0.4f + Mathf.Sin(t * 330) * Mathf.Exp(-t * 24) * 0.8f);
         Make("click", 0.04f, -16, t => Noise() * Mathf.Exp(-t * 160));
@@ -29,6 +33,20 @@ public partial class Sounds : Node
         var player = new AudioStreamPlayer { Stream = stream, VolumeDb = volume, MaxPolyphony = 6 };
         AddChild(player);
         _players[name] = (player, volume);
+    }
+
+    /// <summary>Plays from a place in the world. Reach is roughly how far it stays clear, in metres.</summary>
+    public void PlayAt(string name, Vector3 at, float reach)
+    {
+        var (source, volume) = _players[name];
+        var player = new AudioStreamPlayer3D
+        {
+            Stream = source.Stream, VolumeDb = volume + 6, UnitSize = reach, MaxDb = volume + 8, PitchScale = 0.95f + (float)_random.NextDouble() * 0.1f,
+        };
+        AddChild(player);
+        player.GlobalPosition = at;
+        player.Finished += player.QueueFree;
+        player.Play();
     }
 
     public void Play(string name)

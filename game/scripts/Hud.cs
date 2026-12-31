@@ -6,7 +6,7 @@ namespace Resurgency.Game;
 public partial class Hud : CanvasLayer
 {
     static readonly Color Ink = new("f6f3ea"), Shade = new(0.1f, 0.11f, 0.12f, 0.78f);
-    Label _status = null!, _ammo = null!, _message = null!, _details = null!, _help = null!, _caption = null!;
+    Label _status = null!, _ammo = null!, _message = null!, _details = null!, _caption = null!;
     ColorRect _stamina = null!, _dot = null!;
     PanelContainer _panel = null!;
     float _messageLeft;
@@ -14,7 +14,9 @@ public partial class Hud : CanvasLayer
     public override void _Ready()
     {
         _status = Text(18, Control.LayoutPreset.BottomLeft, new(28, -86));
-        _ammo = Text(30, Control.LayoutPreset.BottomRight, new(-150, -74));
+        _ammo = Text(30, Control.LayoutPreset.BottomRight, new(-330, -74));
+        _ammo.OffsetRight = -28;
+        _ammo.HorizontalAlignment = HorizontalAlignment.Right;
         _message = Text(18, Control.LayoutPreset.TopLeft, new(28, 24));
         _message.CustomMinimumSize = new(900, 0);
         _message.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -32,27 +34,53 @@ public partial class Hud : CanvasLayer
         _panel.OffsetRight = -24; _panel.OffsetTop = 24;
         _panel.Visible = false;
 
-        var help = Panel(out _help, 18);
-        help.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.Center);
-        help.GrowHorizontal = help.GrowVertical = Control.GrowDirection.Both;
-        _help.Text = """
-            RESURGENCY  feel lab
-
-            Click to start.  Esc frees the mouse.
-
-            W A S D   move              Mouse   look
-            Shift     sprint            Right   aim (hold)
-            C or Ctrl crouch            Left    fire
-            Z         prone             R       reload
-            Q / E     lean (hold)       T       back to start
-            Space     jump              F1      timings and stats
-
-            Edit any file in the config folder and save: it applies at once.
-            """;
+        _health = Text(30, Control.LayoutPreset.BottomLeft, new(28, -130));
+        _feed = Text(17, Control.LayoutPreset.CenterRight, new(-430, -120));
+        _feed.OffsetRight = -28;
+        _feed.HorizontalAlignment = HorizontalAlignment.Right;
+        _big = Text(26, Control.LayoutPreset.CenterTop, new(-300, 210));
+        _big.CustomMinimumSize = new(600, 0);
+        _big.HorizontalAlignment = HorizontalAlignment.Center;
+        _hit = Text(26, Control.LayoutPreset.Center, new(-30, -20));
+        _hit.CustomMinimumSize = new(60, 40);
+        (_hit.HorizontalAlignment, _hit.VerticalAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Center);
+        _pain = new ColorRect { Color = new(0.55f, 0.06f, 0.04f, 0), MouseFilter = Control.MouseFilterEnum.Ignore };
+        _pain.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        AddChild(_pain);
+        MoveChild(_pain, 0);
+        var scores = Panel(out _scores, 18);
+        scores.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.Center);
+        scores.GrowHorizontal = scores.GrowVertical = Control.GrowDirection.Both;
+        scores.Visible = false;
+        _scorePanel = scores;
     }
 
+    Label _health = null!, _feed = null!, _big = null!, _hit = null!, _scores = null!;
+    PanelContainer _scorePanel = null!;
+    ColorRect _pain = null!;
+    readonly List<(string Text, float Left)> _lines = [];
+    float _hitLeft;
+
+    public string Big { set => _big.Text = value; }
+    public string? Scores { set { _scorePanel.Visible = value is not null; if (value is not null) _scores.Text = value; } }
+
+    public void Feed(string line)
+    {
+        _lines.Add((line, 6));
+        if (_lines.Count > 6) _lines.RemoveAt(0);
+    }
+
+    /// <summary>A small mark when a round of yours connects: x for a wound, o when armor stopped it.</summary>
+    public void Connected(bool stopped, bool died)
+    {
+        _hit.Text = stopped ? "o" : "x";
+        _hit.AddThemeColorOverride("font_color", died ? new("ff7a5c") : Ink);
+        _hitLeft = died ? 0.5f : 0.18f;
+    }
+
+    public void Hurt(float amount) => _pain.Color = _pain.Color with { A = Mathf.Min(0.5f, _pain.Color.A + 0.12f + amount / 150) };
+
     public string Caption { set => _caption.Text = value; }
-    public bool HelpVisible { set => _help.GetParent().GetParent<Control>().Visible = value; }
     public bool DetailsVisible { get => _panel.Visible; set { _panel.Visible = value; _dot.Visible = value; } }
     public string Details { set => _details.Text = value; }
 
@@ -107,12 +135,21 @@ public partial class Hud : CanvasLayer
         _messageLeft = problem ? float.PositiveInfinity : 4;
     }
 
-    public void Show(in PlayerState p, in GunState g, Kit kit, Stance stance, float dt)
+    public void Show(in PlayerState p, in GunState g, Kit kit, Stance stance, float health, float dt)
     {
+        _health.Text = $"{Mathf.Ceil(health):0}   {kit.Armor.Name}";
+        _pain.Color = _pain.Color with { A = Mathf.Max(0, _pain.Color.A - dt * 0.5f) };
+        if ((_hitLeft -= dt) <= 0) _hit.Text = "";
+        for (int i = _lines.Count - 1; i >= 0; i--)
+        {
+            _lines[i] = (_lines[i].Text, _lines[i].Left - dt);
+            if (_lines[i].Left <= 0) _lines.RemoveAt(i);
+        }
+        _feed.Text = string.Join("\n", _lines.Select(l => l.Text));
         if ((_messageLeft -= dt) <= 0) _message.Text = "";
         var doing = !p.Grounded ? "Airborne" : p.Sprinting ? "Sprint" : stance.ToString();
         _status.Text = $"{doing}   {p.Speed:0.0} m/s   {kit.CarriedKg:0.0} kg";
-        _ammo.Text = g.ReloadLeft > 0 ? "Reloading" : $"{g.Rounds} / {kit.Weapon.MagazineRounds:0}";
+        _ammo.Text = g.ReloadLeft > 0 ? "Reloading" : $"{g.Rounds} / {kit.Weapon.MagazineRounds:0}  {kit.Ammo.Name}";
         _stamina.OffsetRight = _stamina.OffsetLeft + 220 * p.Stamina;
         _stamina.Color = p.Winded ? new("d9674a") : new("8fc7a8");
     }

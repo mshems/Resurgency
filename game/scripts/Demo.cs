@@ -14,7 +14,8 @@ public partial class Demo(Main game) : Node
 
     public override async void _Ready()
     {
-        game.ShowForShot(false, false);
+        for (int i = 0; i < 300 && !game.Playing; i++) await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        game.ShowForShot(false);
         game.Script = Steer;
         try { await Run(); }
         catch (Exception e) { GD.PrintErr(e); GetTree().Quit(1); return; }
@@ -134,7 +135,7 @@ public partial class Demo(Main game) : Node
         await Do(3.2f, default);
 
         Cut("Live timings (F1)", new(0, 0, 9));
-        game.ShowForShot(false, true);
+        game.ShowForShot(true);
         await Do(1.2f, go);
         await Do(1.8f, default);
     }

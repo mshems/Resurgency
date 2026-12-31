@@ -8,7 +8,7 @@ namespace Resurgency.Net;
 /// </summary>
 public sealed class BadLine : IDisposable
 {
-    readonly UdpClient _front = new(new IPEndPoint(IPAddress.Loopback, 0));
+    readonly UdpClient _front;
     readonly Dictionary<IPEndPoint, UdpClient> _backs = [];
     readonly IPEndPoint _server;
     readonly CancellationTokenSource _stop = new();
@@ -19,8 +19,9 @@ public sealed class BadLine : IDisposable
     public int Port => ((IPEndPoint)_front.Client.LocalEndPoint!).Port;
     public int Passed, Lost;
 
-    public BadLine(int serverPort, int oneWayMs, int jitterMs, double loss)
+    public BadLine(int serverPort, int oneWayMs, int jitterMs, double loss, IPEndPoint? listen = null)
     {
+        _front = new(listen ?? new IPEndPoint(IPAddress.Loopback, 0));
         (_server, _oneWayMs, _jitterMs, _loss) = (new(IPAddress.Loopback, serverPort), oneWayMs, jitterMs, loss);
         _ = Forward(_front, async (data, from) =>
         {

@@ -2,11 +2,15 @@
 
 An original tactical FPS prototype with its own maps, weapons, art and audio. Its movement aims for the weighty, Source-like feel of Insurgency (2014).
 
-This is milestone 1, the feel lab: a grey-box yard, the full movement set and one rifle.
+Milestones 1 to 3 are in: movement, online play and gunplay, in a grey-box test yard. Attachments and loadouts have files already; a proper loadout screen, bots and real art come later.
 
 ## Play
 
 **Windows:** unzip the build and run `Resurgency.exe`. Windows may warn that the program is unsigned; choose More info, then Run anyway.
+
+**Alone:** choose Practice alone. The COVER lane shows what each material stops, and the ARMOR lane has a dummy for each armor level.
+
+**With friends:** one person runs the server or chooses Host from this PC. Everyone else types that address, and the password if there is one, and chooses Join server. All copies must be the same version.
 
 **From source:** install [Godot 4.8 (.NET)](https://godotengine.org/download) and the .NET 10 SDK, open `game/project.godot`, and press F5.
 
@@ -16,8 +20,22 @@ This is milestone 1, the feel lab: a grey-box yard, the full movement set and on
 | Shift | Sprint | Right button | Aim (hold) |
 | C or Ctrl | Crouch | Left button | Fire |
 | Z | Prone | R | Reload |
-| Q / E | Lean (hold) | T | Back to start |
+| Q / E | Lean (hold) | T | Redeploy |
 | Space | Jump | F1 | Timings and stats |
+| 1 to 4 | Change loadout | Tab | Scores |
+| Esc | Menu | | |
+
+## Run a server on Linux
+
+Unpack `Resurgency-server-linux.tar.gz` on any 64-bit Linux machine. Nothing else needs installing.
+
+```sh
+RESURGENCY_PASSWORD=pick-one ./resurgency-server --port 7777
+```
+
+Open UDP port 7777 in the machine's firewall, and forward it on the router if the server is at home. `resurgency.service` is a ready-made systemd unit with setup steps inside. `--help` lists the options.
+
+The server's `config` folder decides everything for everyone who joins: movement, weapons, ammo, armor and spawn points. Edits apply to a running match.
 
 ## Tune
 
@@ -26,20 +44,30 @@ Edit and save any file in `config` (`game/config` in the source). The running ga
 - `movement/infantry.json`: speeds, acceleration, friction, stances, lean, stamina, weight
 - `base/` and `weapons/`: rifle handling. A weapon lists what it `extends` and only what it changes.
 - `attachments/`: changes to weapon stats, applied as every `set`, then `add`, then `mul`
-- `loadouts/rifleman.json`: what you carry. Add attachment ids here to try them.
+- `ammo/`: speed, drag, penetration and damage
+- `armor/`, `materials/`, `body/human.json`: what stops rounds, and how much each body zone hurts
+- `loadouts/`: what each class carries. A new file here appears in the game.
+- `match/yard.json`: respawn time, spawn points and practice dummies
 
 All movement numbers are starting guesses until they are measured against recordings of the reference game.
 
+## How damage works
+
+1. Muzzle speed = ammo reference speed, adjusted for barrel length. Drag slows the round in flight.
+2. Penetration = ammo penetration x (speed / reference speed) squared.
+3. A barrier with a rating below that lets the round through at speed x sqrt(1 - rating / penetration). Otherwise it stops. Walls, armor and bodies all use this rule.
+4. Damage = ammo damage x (speed left / reference speed) x body zone multiplier. Armor that stops a round still lets a small blunt hit through.
+
 ## Code
 
-- `sim/`: movement, gun handling, projectiles and config loading. Plain .NET with no engine code, so a Linux server can run it.
+- `sim/`: movement, gun handling, ballistics, hit zones and config loading. Plain .NET with no engine code.
+- `net/`: server and client networking, also engine-free. Clients are trusted: each moves itself and reports its own hits.
+- `server/`: the Linux server program.
 - `game/`: the Godot project that reads input, answers collision questions and draws.
 - `tests/`: tests for `sim/`.
 
 ```sh
-dotnet test tests                                                 # rules and config
-godot --headless --path game --fixed-fps 60 -- --selftest         # plays the course in the engine
-./build.sh windows                                                # makes build/Resurgency-windows.zip
+./check.sh             # every test, the scripted course, and a two-player match at 100 ms delay with 2% loss
+./build.sh windows     # makes build/Resurgency-windows.zip
+./build.sh server      # makes build/Resurgency-server-linux.tar.gz
 ```
-
-On a fresh clone, run `godot --headless --path game --import` and `dotnet build game` once before the self-test.
