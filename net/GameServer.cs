@@ -52,6 +52,7 @@ public sealed partial class GameServer : IDisposable
         public int Deaths { get; set; }
         /// <summary>Points this player stood in when they were taken.</summary>
         public int Taken { get; set; }
+        public double ChangedSide { get; set; } = -100;
         public string Vote { get; set; } = "";
         public string LevelVote { get; set; } = "";
         public Pose Pose { get; set; }
@@ -153,7 +154,7 @@ public sealed partial class GameServer : IDisposable
             if (_players.Values.Count(p => p.Peer is not null) >= _options.MaxPlayers) { Refuse("The server is full."); return; }
             var peer = request.Accept();
             if (peer is null) return;
-            Join(new Player { Id = (byte)id, Name = name, Peer = peer, Loadout = Rules.KitOrFirst(loadout).Id, Team = (byte)(_round is null ? 0 : 1) });
+            Join(new Player { Id = (byte)id, Name = name, Peer = peer, Loadout = Rules.KitOrFirst(loadout).Id, Team = SideFor() });
         }
         catch (Exception e) when (e is not ConfigException) { request.RejectForce(); }
 
@@ -198,6 +199,7 @@ public sealed partial class GameServer : IDisposable
         SendRound(player.Peer);
         SendVotes();
         Spawn(player);
+        Balance();
     }
 
     void Leave(NetPeer peer, string why)
@@ -208,6 +210,7 @@ public sealed partial class GameServer : IDisposable
         SendAll();
         _options.Log($"{player.Name} left ({why})");
         SendVotes();
+        if (Humans.Any()) Balance();
     }
 
     // ---- Messages ----
@@ -277,6 +280,9 @@ public sealed partial class GameServer : IDisposable
             case ToServer.Vote:
                 Voted(from, r.GetString(MaxId));
                 break;
+            case ToServer.Side:
+                ChangeSide(from);
+                break;
             case ToServer.Say:
             {
                 bool team = r.GetBool();
@@ -333,7 +339,7 @@ public sealed partial class GameServer : IDisposable
             _smokeIds[_smoke.Add(smoke, at, _now)] = id;
         }
         if (stats.Blast is not { } blast) return;
-        foreach (var b in Bots) b.Bot!.Nerves.Blast(Rules.Body.Suppression, Vector3.Distance(b.Pose.Position, at), blast.RadiusM);
+        foreach (var b in Bots.Where(b => b.Team != from.Team)) b.Bot!.Nerves.Blast(Rules.Body.Suppression, Vector3.Distance(b.Pose.Position, at), blast.RadiusM);
         foreach (var hit in hits)
             if (_players.TryGetValue(hit.Id, out var victim) && victim.Alive && victim.Life == hit.Life)
                 Hurt(victim, from, Zone.Chest, Blast.Wound(blast, Rules.KitOrFirst(victim.Loadout).Armor, hit.Share), blast: true);
@@ -436,7 +442,7 @@ public sealed partial class GameServer : IDisposable
         {
             var next = Rules.Build(ConfigStore.Load(_options.ConfigFolder), _match);
             static string Text(object? o) => System.Text.Json.JsonSerializer.Serialize(o);
-            bool roundChanged = Text(next.Match.Assault) != Text(Rules.Match.Assault) || Text(next.Map) != Text(Rules.Map) || Text(Chosen(next)) != Text(BotStats);
+            bool roundChanged = Text(next.Match.Assault) + Text(next.Match.Skirmish) != Text(Rules.Match.Assault) + Text(Rules.Match.Skirmish) || Text(next.Map) != Text(Rules.Map) || Text(Chosen(next)) != Text(BotStats);
             var dummiesChanged = System.Text.Json.JsonSerializer.Serialize(next.Match.Dummies) != System.Text.Json.JsonSerializer.Serialize(Rules.Match.Dummies);
             Rules = next;
             Problem = "";

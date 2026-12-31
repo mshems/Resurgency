@@ -178,6 +178,13 @@ public sealed class GameClient : IDisposable
         Send();
     }
 
+    /// <summary>In a round between two sides, go over to the other one.</summary>
+    public void ChangeSide()
+    {
+        Begin(ToServer.Side);
+        Send();
+    }
+
     /// <summary>Respawn now with this loadout.</summary>
     public void Deploy(string loadout)
     {
@@ -256,6 +263,12 @@ public sealed class GameClient : IDisposable
             {
                 var before = Round;
                 Round = new((Phase)r.GetByte(), r.GetByte(), r.GetFloat(), r.GetBool(), r.GetFloat(), r.GetUShort(), r.GetByte(), r.GetFloat());
+                if (r.GetByte() is > 0 and var points)
+                {
+                    var held = new PointState[points];
+                    for (int i = 0; i < points; i++) held[i] = new(r.GetByte(), r.GetByte(), r.GetFloat(), r.GetBool());
+                    Round = Round with { Skirmish = new(held, r.GetByte(), r.GetByte(), r.GetFloat(), r.GetFloat()) };
+                }
                 RoundChanged?.Invoke(before, Round);
                 break;
             }

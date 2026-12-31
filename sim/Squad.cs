@@ -22,12 +22,13 @@ public sealed class Squad(BotStats stats, NavGrid nav, IWorld world, Random rand
     Vector3 _centre;
 
     /// <summary>Someone standing in the ring brings everyone back to it.</summary>
-    public void Step(double now, IReadOnlyList<Member> members, Vector3 centre, float radius, Vector3 threatFrom, bool pressed)
+    /// <param name="inside">How many stand in the ring; the rest cover it from around. More of them take a point sooner.</param>
+    public void Step(double now, IReadOnlyList<Member> members, Vector3 centre, float radius, Vector3 threatFrom, bool pressed, int inside = 1)
     {
         if (now < _next || members.Count == 0) return;
         _next = now + Every;
         _size = members.Count;
-        Share(members, centre, radius, threatFrom, pressed);
+        Share(members, centre, radius, threatFrom, pressed, inside);
         foreach (var id in _seen.Where(s => now - s.Value.Last > 15).Select(s => s.Key).ToList()) _seen.Remove(id);
         foreach (var m in members)
             if (m.Brain.Sees is { } it)
@@ -65,13 +66,16 @@ public sealed class Squad(BotStats stats, NavGrid nav, IWorld world, Random rand
     Vector3 Fuzz(float size) => new((random.NextSingle() - 0.5f) * 2 * size, 0, (random.NextSingle() - 0.5f) * 2 * size);
 
     /// <summary>Gives everyone their own piece of ground: the first inside the ring, the rest apart from each other and able to see something.</summary>
-    void Share(IReadOnlyList<Member> members, Vector3 centre, float radius, Vector3 threatFrom, bool pressed)
+    void Share(IReadOnlyList<Member> members, Vector3 centre, float radius, Vector3 threatFrom, bool pressed, int inside)
     {
         if (Vector3.Distance(centre, _centre) > 0.5f) { _posts.Clear(); _centre = centre; }
         foreach (var id in _posts.Keys.Where(id => members.All(m => m.Id != id)).ToList()) _posts.Remove(id);
+        // When whoever stood in the ring has fallen, the nearest of the others steps in.
+        for (int missing = Math.Min(inside, _posts.Count) - _posts.Values.Count(p => p == centre); missing > 0; missing--)
+            _posts[members.Where(m => _posts.TryGetValue(m.Id, out var p) && p != centre).MinBy(m => Vector3.Distance(m.At, centre)).Id] = centre;
         foreach (var m in members)
         {
-            if (!_posts.TryGetValue(m.Id, out var post)) _posts[m.Id] = post = _posts.Values.Any(p => p == centre) ? Pick(centre, radius, threatFrom) : centre;
+            if (!_posts.TryGetValue(m.Id, out var post)) _posts[m.Id] = post = _posts.Values.Count(p => p == centre) >= inside ? Pick(centre, radius, threatFrom) : centre;
             (m.Brain.Post, m.Brain.PostRadius) = pressed ? (centre, MathF.Max(0.5f, radius - 3)) : post == centre ? (centre, radius) : (post, 3);
         }
     }

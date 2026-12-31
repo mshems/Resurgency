@@ -19,9 +19,9 @@ public sealed class Rules
 
     /// <param name="match">Which match file to play; empty picks the test yard.</param>
     (string Id, string Name)[]? _rounds;
-    /// <summary>The co-op matches that can be played next, in a fixed order.</summary>
+    /// <summary>The matches with rounds that can be played next, in a fixed order.</summary>
     public IReadOnlyList<(string Id, string Name)> Rounds => _rounds ??=
-        Store.Ids("match").Select(id => (Id: id, Stats: Store.Build<MatchStats>(id))).Where(m => m.Stats.Assault is not null).Select(m => (m.Id, m.Stats.Name)).ToArray();
+        Store.Ids("match").Select(id => (Id: id, Stats: Store.Build<MatchStats>(id))).Where(m => m.Stats.HasRounds).Select(m => (m.Id, m.Stats.Name)).ToArray();
 
     /// <summary>The bot difficulties on offer, easiest first.</summary>
     public static IReadOnlyList<(string Id, string Name)> Levels(ConfigStore store) =>
@@ -42,7 +42,7 @@ public sealed class Rules
             MatchId = match,
             Match = chosen,
             Map = chosen.Map == "" ? null : store.Build<MapStats>(chosen.Map),
-            Bot = chosen.Assault is null ? null : store.Build<BotStats>(chosen.Assault.Bot),
+            Bot = (chosen.Assault?.Bot ?? chosen.Skirmish?.Bot) is { } bot ? store.Build<BotStats>(bot) : null,
         };
         if (rules.Kits.Count == 0) throw new ConfigException("no loadout files found");
         foreach (var zone in Enum.GetValues<Zone>())
@@ -53,14 +53,24 @@ public sealed class Rules
             if (!rules.Kits.ContainsKey(dummy.Loadout)) throw new ConfigException($"match: {dummy.Name} uses unknown loadout \"{dummy.Loadout}\"");
         if (rules.Match.Assault is { } assault)
         {
-            if (rules.Map is null) throw new ConfigException($"{match}: an assault needs a map file, because bots have to know the walls");
             if (assault.Points.Length == 0) throw new ConfigException($"{match}: an assault needs at least one point");
             foreach (var p in assault.Points)
                 if (p.At.Length != 3 || p.From.Length == 0 || p.Spawn.Length == 0 || p.From.Concat(p.Spawn).Any(a => a.Length != 4))
                     throw new ConfigException($"{match}: point {p.Name} needs \"at\" with three numbers, and \"from\" and \"spawn\" lists with four each");
-            if (rules.Bot!.Loadouts.Length == 0) throw new ConfigException($"{assault.Bot}: needs at least one loadout");
+        }
+        if (rules.Match.Skirmish is { } skirmish)
+        {
+            if (rules.Match.Assault is not null) throw new ConfigException($"{match}: a match is an assault or a skirmish, not both");
+            if (skirmish.Points.Length == 0 || skirmish.Points.Any(p => p.At.Length != 3)) throw new ConfigException($"{match}: a skirmish needs points, each with three numbers in \"at\"");
+            if (skirmish.Sides.Length != 2 || skirmish.Sides.Any(s => s.Spawn.Length == 0 || s.Spawn.Any(a => a.Length != 4)))
+                throw new ConfigException($"{match}: a skirmish needs two sides, each with a \"spawn\" list of four numbers each");
+        }
+        if (rules.Match.HasRounds)
+        {
+            if (rules.Map is null) throw new ConfigException($"{match}: rounds need a map file, because bots have to know the walls");
+            if (rules.Bot!.Loadouts.Length == 0) throw new ConfigException($"{rules.Bot.Name}: needs at least one loadout");
             foreach (var id in rules.Bot.Loadouts)
-                if (!rules.Kits.ContainsKey(id)) throw new ConfigException($"{assault.Bot}: unknown loadout \"{id}\"");
+                if (!rules.Kits.ContainsKey(id)) throw new ConfigException($"{rules.Bot.Name}: unknown loadout \"{id}\"");
         }
         foreach (var box in rules.Map?.Boxes ?? [])
             if (box.From.Length != 3 || box.To.Length != 3 || !rules.Materials.ContainsKey(box.Material))

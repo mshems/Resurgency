@@ -1,0 +1,34 @@
+// Two sides, players and bots mixed, fight over the same three points at once.
+{
+  "id": "match.depot_skirmish",
+  "name": "Depot skirmish, two sides",
+  "map": "map.depot",
+  "respawn_s": 6,
+  "custom_from": "loadout.rifleman",
+  "spawn_points": [ [0, 0, 41, 0] ],
+  "skirmish": {
+    "time_limit_s": 900,
+    "start_s": 8,
+    "restart_s": 25,
+    // People on each side. Bots fill the places that players do not take.
+    "side_size": 6,
+    // The fallen come back together, this long after the first of them fell. Each return uses up a wave.
+    "waves": 8,
+    "waves_per_point": 1,
+    "wave_s": 14,
+    // The middle has to be held before the point at the far end can be taken.
+    "in_order": true,
+    "bot": "bot.regular",
+    "group_size": 3,
+    "sides": [
+      { "name": "Wardens", "color": "4a6f8a", "spawn": [ [0, 0, 41, 0], [-5, 0, 41, 0], [5, 0, 41, 0], [-10, 0, 40, 0], [10, 0, 40, 0], [-15, 0, 41, 0], [15, 0, 41, 0], [-2.5, 0, 43, 0], [2.5, 0, 43, 0], [-7.5, 0, 43, 0], [7.5, 0, 43, 0] ] },
+      { "name": "Drifters", "color": "8a4a3a", "spawn": [ [0, 0, -49, 180], [-5, 0, -49, 180], [5, 0, -49, 180], [-10, 0, -49, 180], [10, 0, -49, 180], [-15, 0, -49, 180], [15, 0, -49, 180], [-20, 0, -48, 180], [20, 0, -48, 180], [-25, 0, -48, 180], [25, 0, -48, 180] ] }
+    ],
+    // "owner" is the side that holds a point at the start: 1, 2, or 0 for nobody.
+    "points": [
+      { "name": "A", "title": "South yard", "at": [0, 0, 25], "radius_m": 5, "take_s": 16, "owner": 1 },
+      { "name": "B", "title": "Containers", "at": [8, 0, -5], "radius_m": 5, "take_s": 10 },
+      { "name": "C", "title": "Workshop", "at": [0, 0, -36.5], "radius_m": 5.5, "take_s": 16, "owner": 2 }
+    ]
+  }
+}

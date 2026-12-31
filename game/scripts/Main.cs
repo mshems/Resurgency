@@ -22,7 +22,7 @@ public partial class Main : Node3D
     readonly Menu _menu = new();
     readonly Sounds _sounds = new();
     readonly Trails _trails = new();
-    readonly Objective _objective = new();
+    readonly Objective[] _objectives = [.. Enumerable.Range(0, 8).Select(_ => new Objective())];
     readonly Thrown _thrown = new();
     Node3D _place = new();
     string? _built;
@@ -109,7 +109,7 @@ public partial class Main : Node3D
         AddChild(_menu);
         AddChild(_sounds);
         AddChild(_trails);
-        AddChild(_objective);
+        foreach (var o in _objectives) AddChild(o);
         AddChild(_thrown);
         _thrown.Heard += _sounds.PlayAt;
         _thrown.Shook += Shake;
@@ -273,7 +273,7 @@ public partial class Main : Node3D
     void Choose(string loadout)
     {
         _wanted = loadout;
-        if (_client?.Rules?.Match.Assault is not null) _hud.Say("You get this kit now if you have just arrived, or otherwise when you come back");
+        if (_client?.Rules?.Match.HasRounds == true) _hud.Say("You get this kit now if you have just arrived, or otherwise when you come back");
         if (Script is null) _menu.SavedKit = loadout;
         _client?.Deploy(loadout);
     }
@@ -312,7 +312,7 @@ public partial class Main : Node3D
     void ShowWeapon()
     {
         _shownWeapon = _arms.Held;
-        _gunView.Rebuild(Kit, Figure.Cloth(_client!.Me!.Id));
+        _gunView.Rebuild(Kit, Uniform(_client!.Me!.Team) is { } color ? new Color(color) : Figure.Cloth(_client.Me.Id));
     }
 
     void OnSpawned(Net.Peer who, Pose at)
@@ -335,8 +335,12 @@ public partial class Main : Node3D
         Launch(new Round(shot.At, shot.Direction, kit), mine: false, shot.From);
     }
 
+    /// <summary>What a side wears in a skirmish. Otherwise null.</summary>
+    string? Uniform(int side) => _client?.Rules?.Match.Skirmish is { } s && side is 1 or 2 ? s.Sides[side - 1].Color : null;
+
     void OnRound(RoundState before, RoundState now)
     {
+        if (_client!.Rules!.Match.Skirmish is { } skirmish) { OnSkirmish(skirmish, before, now); return; }
         var points = _client!.Rules!.Match.Assault!.Points;
         if (now.Phase == Phase.Ready && before.Phase != Phase.Ready) { ClearRounds(); _hud.Announce("", 0); }
         // One beep for each of the last three seconds.
@@ -350,6 +354,23 @@ public partial class Main : Node3D
             if (Playing) { _arms.Resupply(_kit); _hud.Say("Magazines and grenades restocked"); }
         }
         else if (now.Phase is Phase.Won or Phase.Lost && before.Phase == Phase.Live) { _hud.Announce("", 0); _hud.Big = ""; _sounds.Play("steel"); }
+    }
+
+    void OnSkirmish(SkirmishStats stats, RoundState before, RoundState now)
+    {
+        if (now.Phase == Phase.Ready && before.Phase != Phase.Ready) { ClearRounds(); _hud.Announce("", 0); }
+        if (now.Phase == Phase.Ready && now.NextIn <= 3 && Math.Ceiling(now.NextIn) < Math.Ceiling(before.NextIn)) _sounds.Play("click");
+        if (now.Phase == Phase.Live && before.Phase == Phase.Ready) { _sounds.Play("steel"); _hud.Announce("Hold every point, or outlast the other side"); }
+        if (now.Over && before.Phase == Phase.Live) { _hud.Announce("", 0); _hud.Big = ""; _sounds.Play("steel"); }
+        if (now.Phase != Phase.Live || before.Skirmish is not { } old || now.Skirmish is not { } s || old.Points.Length != s.Points.Length) return;
+        for (int i = 0; i < s.Points.Length; i++)
+        {
+            if (s.Points[i].Owner == old.Points[i].Owner || before.Phase != Phase.Live) continue;
+            bool ours = s.Points[i].Owner == _client!.Me?.Team;
+            _hud.Announce($"{(ours ? "Your side has" : $"The {stats.Sides[s.Points[i].Owner - 1].Name} have")} taken {stats.Points[i].Name}: {stats.Points[i].Title}");
+            _sounds.Play("steel");
+            if (ours && Playing) { _arms.Resupply(_kit); _hud.Say("Magazines and grenades restocked"); }
+        }
     }
 
     void Shake(Vector3 at, BlastStats blast)
@@ -440,6 +461,7 @@ public partial class Main : Node3D
                     case >= Key.Key1 and <= Key.Key9 when Over: Vote(key.PhysicalKeycode - Key.Key1); break;
                     case Key.Key1: _weaponPressed = 1; break;
                     case Key.Key2: _weaponPressed = 2; break;
+                    case Key.J when playing: _client.ChangeSide(); break;
                     case Key.L when playing: Input.MouseMode = Input.MouseModeEnum.Visible; _menu.Open(true); break;
                 }
                 break;
@@ -511,7 +533,7 @@ public partial class Main : Node3D
 
         _before = _player;
         // Practice does not run out of magazines.
-        if (_client.Rules!.Match.Assault is null && Gun.Spare.Count == 0) _arms.Resupply(_kit);
+        if (_client.Rules!.Match.HasRounds == false && Gun.Spare.Count == 0) _arms.Resupply(_kit);
         _nerves.Step(_client.Rules!.Body.Suppression, ref _player, dt);
         Movement.Step(ref _player, c, Kit.Movement, Kit.CarriedKg, _world, dt);
         if (_player.LandingPenalty == 1 && _before.LandingPenalty < 1) _sounds.Play("land");
@@ -676,24 +698,34 @@ public partial class Main : Node3D
         if (_client is not { Joined: true } || Kit is null) return;
         ShowOthers(dt);
         ShowSelf(dt);
-        var assault = _client.Rules!.Match.Assault;
-        _objective.Show(_client.Round, assault, _camera.GlobalPosition);
-        _hud.Round = assault is null ? "" : RoundText(_client.Round, assault);
-        _hud.Results = assault is not null && Over ? ResultText(_client.Round, assault) : null;
+        var match = _client.Rules!.Match;
+        var skirmish = _client.Round is { Phase: Phase.Live or Phase.Ready } && _client.Round.Skirmish is { } sk && match.Skirmish?.Points.Length == sk.Points.Length ? sk : null;
+        for (int i = 0; i < _objectives.Length; i++)
+        {
+            if (skirmish is null) _objectives[i].Show(_client.Round, i == 0 ? match.Assault : null, _camera.GlobalPosition);
+            else if (i < skirmish.Points.Length) _objectives[i].Show(match.Skirmish!.Points[i], skirmish.Points[i], _client.Me!.Team, skirmish.Points[i].Owner != _client.Me.Team && !Skirmish.Open(match.Skirmish, skirmish.Points, i, _client.Me.Team), _camera.GlobalPosition);
+            else _objectives[i].Visible = false;
+        }
+        _hud.Round = match.Assault is { } assault ? RoundText(_client.Round, assault) : skirmish is not null && _client.Round.Phase == Phase.Live ? SkirmishText(_client.Round, skirmish, match.Skirmish!) : "";
+        _hud.Results = match.HasRounds && Over ? ResultText(_client.Round, match) : null;
         bool scores = !Over && Script is null && Input.IsPhysicalKeyPressed(Key.Tab);
         _hud.Scores = scores ? ScoreText() : null;
         if (_hud.DetailsVisible) _hud.Details = DetailText();
     }
 
+    int _shownTeam;
+
     void ShowOthers(float dt)
     {
+        // Friend and foe look different, so changing sides dresses everyone again.
+        if (_shownTeam != _client!.Me!.Team) { _shownTeam = _client.Me.Team; foreach (var id in _figures.Keys.ToList()) RemoveFigure(id); }
         foreach (var p in _client!.Players.Values)
         {
             if (p == _client.Me || !p.Track.Ready) continue;
             var kit = _client.Rules!.KitOrFirst(p.Loadout);
             if (!_figures.TryGetValue(p.Id, out var entry))
             {
-                entry = (new Figure(p.Id, kit, p.Team, p.Team != 0 && p.Team == _client.Me!.Team ? p.Name : ""), p.Loadout);
+                entry = (new Figure(p.Id, kit, p.Team, p.Team != 0 && p.Team == _client.Me!.Team ? p.Name : "", Uniform(p.Team)), p.Loadout);
                 AddChild(entry.Figure);
                 _figures[p.Id] = entry;
             }
@@ -742,11 +774,17 @@ public partial class Main : Node3D
         string Kind(bool blast, string key) => Left(blast) is > 0 and var n ? $"{key}  {n} {(blast ? "frag" : "smoke")}     " : "";
         _hud.Grenades = _inHand is null ? (Kind(true, "G") + Kind(false, "F")).TrimEnd() : $"{_inHand.Stats.Name}: let go to throw";
         _hud.Show(_player, Gun, Kit, _stance, _client.Me.Health, dt);
-        if (_client.Round is { Phase: Phase.Ready } r) _hud.Big = $"{_client.Rules!.Match.Name}\n{_client.Level} bots, {_client.Round.BotsLeft} to beat at the first point\nStarts in {Math.Ceiling(r.NextIn):0}\n\nL  change your loadout";
+        if (_client.Round is { Phase: Phase.Ready } r) _hud.Big = $"{_client.Rules!.Match.Name}\n" + (_client.Rules.Match.Skirmish is { } sides ? $"You are with the {sides.Sides[_client.Me.Team == 2 ? 1 : 0].Name}. {_client.Level} bots fill both sides" : $"{_client.Level} bots, {_client.Round.BotsLeft} to beat at the first point")
+            + $"\nStarts in {Math.Ceiling(r.NextIn):0}\n\nL  change your loadout" + (r.Skirmish is null ? "" : "     J  change sides");
         else if (_client.Round.Phase == Phase.Live && alive) _hud.Big = "";
         if (_client.Round.Phase is not (Phase.Live or Phase.None)) return;
         var watching = watched is null ? "" : $"\nWatching {watched.Name}" + (Mates.Count() > 1 ? ", click for the next" : "");
-        if (!alive && _out) _hud.Big = $"{_killedBy}\nNo respawns left. You return when a point is taken{watching}";
+        if (!alive && _client.Round.Skirmish is { } s)
+        {
+            var back = s.WaveIn(_client.Me.Team);
+            _hud.Big = $"{_killedBy}\n{(back > 0 ? $"Your side returns in {Math.Ceiling(back):0}" : s.Waves(_client.Me.Team) > 0 ? "Your side returns soon" : "No waves left for your side")}{watching}";
+        }
+        else if (!alive && _out) _hud.Big = $"{_killedBy}\nNo respawns left. You return when a point is taken{watching}";
         else if (!alive && _respawnAt > _now) _hud.Big = $"{_killedBy}\nBack in {Math.Ceiling(_respawnAt - _now):0}{watching}";
     }
 
@@ -796,15 +834,27 @@ public partial class Main : Node3D
         return $"{point.Name}  {point.Title}: {state}\n{(int)round.TimeLeft / 60}:{(int)round.TimeLeft % 60:00}     Respawns {round.Respawns}     Bots {round.BotsLeft}";
     }
 
-    /// <summary>How the round went, who did what, and the matches to choose from.</summary>
-    string ResultText(RoundState round, AssaultStats assault)
+    string SkirmishText(RoundState round, SkirmishState s, SkirmishStats stats)
     {
-        var why = round.Phase == Phase.Won ? "Every point taken" : round.TimeLeft <= 0 ? "Out of time" : "Everyone was down with no respawns left";
-        var took = (int)(assault.TimeLimitS - round.TimeLeft);
+        int us = _client!.Me!.Team == 2 ? 2 : 1, them = 3 - us;
+        var points = stats.Points.Select((p, i) => $"{p.Name} {(s.Points[i].Owner == 0 ? "open" : s.Points[i].Owner == us ? "yours" : "theirs")}{(s.Points[i].Contested ? " (contested)" : s.Points[i].Taking != 0 ? $" ({s.Points[i].Progress * 100:0}% {(s.Points[i].Taking == us ? "yours" : "theirs")})" : "")}");
+        return $"{string.Join("     ", points)}\n{(int)round.TimeLeft / 60}:{(int)round.TimeLeft % 60:00}     {stats.Sides[us - 1].Name} (you) waves {s.Waves(us)}     {stats.Sides[them - 1].Name} waves {s.Waves(them)}";
+    }
+
+    /// <summary>How the round went, who did what, and the matches to choose from.</summary>
+    string ResultText(RoundState round, MatchStats played)
+    {
+        int us = _client!.Me!.Team == 2 ? 2 : 1;
+        bool won = round.WonBy(us);
+        var why = round.Skirmish is { } s
+            ? s.Points.All(p => p.Owner == s.Points[0].Owner) ? $"The {played.Skirmish!.Sides[won ? us - 1 : 2 - us].Name} held every point" : round.TimeLeft <= 0 ? "Decided when time ran out" : $"The {played.Skirmish!.Sides[won ? 2 - us : us - 1].Name} had nobody left"
+            : won ? "Every point taken" : round.TimeLeft <= 0 ? "Out of time" : "Everyone was down with no respawns left";
+        var took = (int)((played.Assault?.TimeLimitS ?? played.Skirmish!.TimeLimitS) - round.TimeLeft);
+        var count = round.Skirmish is { } k ? $"Points {k.Points.Count(p => p.Owner == us)} of {k.Points.Length}     Waves left {k.Waves(us)}, theirs {k.Waves(3 - us)}" : $"Points {round.Point} of {played.Points.Length}     Respawns left {round.Respawns}";
         var text = new StringBuilder()
-            .AppendLine($"{(round.Phase == Phase.Won ? "ROUND WON" : "ROUND LOST")}   {_client!.Rules!.Match.Name}")
+            .AppendLine($"{(won ? "ROUND WON" : "ROUND LOST")}   {_client!.Rules!.Match.Name}")
             .AppendLine($"{why}\n")
-            .AppendLine($"Time {took / 60}:{took % 60:00}     Points {round.Point} of {assault.Points.Length}     Respawns left {round.Respawns}\n")
+            .AppendLine($"Time {took / 60}:{took % 60:00}     {count}\n")
             .AppendLine(Table())
             .AppendLine("\nNEXT MATCH   press a number to vote");
         var rounds = _client.Rules.Rounds;
@@ -828,9 +878,21 @@ public partial class Main : Node3D
 
     string Table()
     {
-        var rows = _client!.Players.Values.Where(p => p.Id < 200 && !p.IsBot).OrderByDescending(p => p.Kills).ThenBy(p => p.Deaths).ToList();
-        bool points = _client.Rules!.Match.Assault is not null;
-        return $"{"",-26}{"Kills",6}{"Deaths",8}{(points ? $"{"Points",8}" : "")}\n" + string.Join("\n", rows.Select(p => $"{(p == _client.Me ? "> " : "  ") + p.Name,-26}{p.Kills,6}{p.Deaths,8}{(points ? $"{p.Taken,8}" : "")}"));
+        bool points = _client!.Rules!.Match.HasRounds;
+        if (_client.Rules.Match.Skirmish is not { } sides) return Rows("", _client.Players.Values.Where(p => p.Id < 200 && !p.IsBot), points);
+        // Two lists, yours first. Bots are named while there is room, and otherwise only count in the total.
+        return string.Join("\n\n", new[] { _client.Me!.Team, 3 - _client.Me.Team }.Select(side =>
+        {
+            var all = _client.Players.Values.Where(p => p.Team == side).ToList();
+            var list = Rows(sides.Sides[side - 1].Name.ToUpperInvariant(), all.Where(p => !p.IsBot || all.Count <= 8), points);
+            return list + $"\n{$"  All {all.Count}",-26}{all.Sum(p => p.Kills),6}{all.Sum(p => p.Deaths),8}";
+        }));
+    }
+
+    string Rows(string title, IEnumerable<Net.Peer> who, bool points)
+    {
+        var rows = who.OrderByDescending(p => p.Kills).ThenBy(p => p.Deaths).ToList();
+        return $"{title,-26}{"Kills",6}{"Deaths",8}{(points ? $"{"Points",8}" : "")}\n" + string.Join("\n", rows.Select(p => $"{(p == _client!.Me ? "> " : "  ") + p.Name,-26}{p.Kills,6}{p.Deaths,8}{(points ? $"{p.Taken,8}" : "")}"));
     }
 
     string DetailText() => new StringBuilder()
