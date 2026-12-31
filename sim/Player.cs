@@ -24,6 +24,7 @@ public struct PlayerState
     public float RegenWait;
     public float SprintBlend;         // 0 run, 1 full sprint
     public float LandingPenalty;      // 1 just landed, 0 recovered
+    public float Stride;              // walk cycle, radians; a foot lands at every multiple of pi
     public float FallSpeed;           // downward speed just before the last airborne move
     public bool Grounded, Sprinting, Winded, JumpHeld;
 
@@ -110,7 +111,11 @@ public static class Movement
             s.Velocity.Y -= m.Gravity * dt / 2;
         }
         MoveLean(ref s, c, m, world, dt);
+        if (s.Grounded) s.Stride = (s.Stride + StrideRate(s.Speed) * dt) % MathF.Tau;
     }
+
+    /// <summary>How fast the walk cycle turns, radians a second. Steps get longer with speed.</summary>
+    public static float StrideRate(float speed) => MathF.PI * speed / (0.45f + 0.25f * speed);
 
     static float TopSpeed(in PlayerState s, in Command c, MovementStats m)
     {

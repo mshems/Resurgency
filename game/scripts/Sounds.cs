@@ -18,6 +18,9 @@ public partial class Sounds : Node
         Make("step", 0.09f, -24, t => Noise() * Mathf.Exp(-t * 60) * 0.5f + Mathf.Sin(t * 420) * Mathf.Exp(-t * 55) * 0.6f);
         Make("land", 0.2f, -14, t => Noise() * Mathf.Exp(-t * 30) * 0.4f + Mathf.Sin(t * 330) * Mathf.Exp(-t * 24) * 0.8f);
         Make("click", 0.04f, -16, t => Noise() * Mathf.Exp(-t * 160));
+        Make("magout", 0.09f, -15, t => Noise() * Mathf.Exp(-t * 70) * 0.7f + Mathf.Sin(t * 2600) * Mathf.Exp(-t * 80) * 0.3f);
+        Make("magin", 0.12f, -11, t => Noise() * Mathf.Exp(-t * 90) * 0.8f + Mathf.Sin(t * 900) * Mathf.Exp(-t * 50) * 0.6f);
+        Make("bolt", 0.12f, -12, t => (Noise() * 0.8f + Mathf.Sin(t * 3400) * 0.4f) * (Mathf.Exp(-t * 120) + (t > 0.045f ? Mathf.Exp(-(t - 0.045f) * 90) : 0)));
         Make("steel", 0.5f, -16, t => (Mathf.Sin(t * 8200) + Mathf.Sin(t * 12900) * 0.6f) * Mathf.Exp(-t * 11) * 0.5f);
     }
 

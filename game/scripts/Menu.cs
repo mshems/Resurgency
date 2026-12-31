@@ -82,7 +82,7 @@ public partial class Menu : CanvasLayer
             Text = """
                 W A S D  move      Shift  sprint      Space  jump      C or Ctrl  crouch      Z  prone
                 Q / E  lean      Right mouse  aim      Left mouse  fire      R  reload
-                1 to 4  change loadout      T  redeploy      Tab  scores      F1  details      Esc  menu
+                1 to 4  change loadout      T  redeploy      Tab  scores      F1  details and bullet trails      F2  trails only      Esc  menu
                 """,
         };
         help.AddThemeFontSizeOverride("font_size", 15);

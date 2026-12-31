@@ -143,7 +143,7 @@ public class BallisticsTests
     [InlineData(1.62f, 0, Zone.Head)]
     [InlineData(1.31f, 0, Zone.Chest)]
     [InlineData(0.98f, 0, Zone.Stomach)]
-    [InlineData(1.2f, 0.26f, Zone.Arms)]
+    [InlineData(1.3f, -0.26f, Zone.Arms)]
     [InlineData(0.4f, 0.1f, Zone.Legs)]
     public void ZonesAreWhereTheyLook(float height, float x, Zone zone)
     {
@@ -161,6 +161,43 @@ public class BallisticsTests
             var s = PlayerState.Spawn(new(3, 0, 2), m) with { Height = height, Lean = lean };
             var head = Hitbox.Parts(Pose.Of(s, default, 0.7f, 0), m).First(p => p.Zone == Zone.Head);
             Assert.True(Vector3.Distance(head.Centre, Movement.Eye(s, m, 0.7f)) < 0.13f, $"height {height}, lean {lean}");
+        }
+    }
+
+    /// <summary>Legs swing with the steps, and rounds are tested against them where they are drawn.</summary>
+    [Fact]
+    public void SwingingLegsAreHitWhereTheyAre()
+    {
+        var m = Rifleman.Movement;
+        var pose = new Pose { Height = m.StandHeight, Grounded = true, Velocity = new(0, 0, -4.6f), Stride = MathF.PI / 2 };
+        var boots = Hitbox.Parts(pose, m).Where(p => p.Zone == Zone.Legs && p.Half.Y < 0.05f).ToArray();
+        Assert.True(boots[0].Centre.Z < -0.25f && boots[1].Centre.Z > 0.15f, "one foot ahead, one behind");
+        foreach (var boot in boots)
+            Assert.Equal(Zone.Legs, Hitbox.Ray(pose, m, boot.Centre + new Vector3(3, 0, 0), boot.Centre - new Vector3(3, 0, 0), Rules.Body)!.Value.Zone);
+        // Head, chest and stomach stay put, so aiming at the middle of a runner is unchanged.
+        var still = Hitbox.Parts(pose with { Velocity = default }, m);
+        for (int i = 0; i < 3; i++) Assert.Equal(still[i], Hitbox.Parts(pose, m)[i]);
+    }
+
+    [Fact]
+    public void EveryPoseIsWholeAndAboveTheGround()
+    {
+        var m = Rifleman.Movement;
+        var random = new Random(5);
+        float Any() => (float)random.NextDouble();
+        for (int i = 0; i < 3000; i++)
+        {
+            var pose = new Pose
+            {
+                Height = float.Lerp(m.ProneHeight, m.StandHeight, Any()), Lean = Any() * 2 - 1, Pitch = Any() * 3 - 1.5f, Yaw = Any() * 6, Aim = Any(), Lowered = Any(),
+                Reload = Any() < 0.5f ? 0 : Any(), Stride = Any() * MathF.Tau, Limp = Any() < 0.8f ? 0 : Any(), Grounded = Any() < 0.8f,
+                Velocity = new Vector3(Any() - 0.5f, 0, Any() - 0.5f) * 12,
+            };
+            foreach (var part in Hitbox.Parts(pose, m))
+            {
+                Assert.True(float.IsFinite(part.Centre.LengthSquared()) && MathF.Abs(part.Turn.Length() - 1) < 0.01f);
+                Assert.True(part.Centre.Y > 0.02f && part.Centre.Length() < 2.3f, $"{part.Zone} at {part.Centre}");
+            }
         }
     }
 

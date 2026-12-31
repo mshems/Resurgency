@@ -8,6 +8,7 @@ public struct GunState
     public float Lowered;             // 1 while sprinting or pressed against a wall
     public float Blocked;             // how far a wall pushes the muzzle back, 0 to 1
     public float Cooldown, ReloadLeft, ReturnPitch;
+    public float Reload;              // progress of a reload, 0 when not reloading
     public Vector2 FreeAim;           // gun direction relative to the view, radians (yaw, pitch)
     public Vector2 Sway;
     public Vector2 LastLook;
@@ -69,6 +70,7 @@ public static class Gun
             result.ReloadStarted = true;
             ready = false;
         }
+        g.Reload = g.ReloadLeft > 0 ? Math.Clamp(1 - g.ReloadLeft / w.ReloadTimeS, 0.004f, 1) : 0;
 
         // Part of each shot's climb settles back by itself.
         if (g.ReturnPitch > 0)

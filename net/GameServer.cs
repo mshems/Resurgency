@@ -277,6 +277,7 @@ public sealed class GameServer : IDisposable
         var side = Movement.Right(yaw);
         pose.Position = new Vector3(d.At[0], d.At[1], d.At[2]) + side * (d.WalkM * MathF.Sin((float)(_now * pace % Math.Tau)));
         pose.Velocity = side * (d.WalkM * pace * MathF.Cos((float)(_now * pace % Math.Tau)));
+        if (pace > 0) pose.Stride = (float)(_now * Movement.StrideRate(1.3f) % Math.Tau);
         (p.Pose, p.PoseTime, p.PoseFresh) = (pose, (uint)(_now * 1000), true);
     }
 

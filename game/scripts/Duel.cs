@@ -148,8 +148,164 @@ public partial class Duel(Main game) : Node
 
     async Task Run()
     {
-        if (!OS.GetCmdlineUserArgs().Contains("--second-half")) await Range();
-        if (!OS.GetCmdlineUserArgs().Contains("--first-half")) await Fight();
+        var args = OS.GetCmdlineUserArgs();
+        var part = Array.IndexOf(args, "--part") is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : "all";
+        if (part is "self" or "all") await OwnHands();
+        if (part is "others" or "all") await OthersMoving();
+        if (part is "trails" or "all") await BulletTrails();
+        if (part is "range") await Range();
+        if (part is "fight" or "all") await Fight();
+    }
+
+    /// <summary>First-person animation: carrying, running, aiming, stances, lean and both reloads.</summary>
+    async Task OwnHands()
+    {
+        Command walk = new() { Forward = 1 }, run = new() { Forward = 1, Sprint = true }, aim = new() { Aim = true };
+        Cut("Walk, sprint, then straight to the sights", new(0, 0, 9));
+        await Do(1.4f, walk);
+        await Do(2.2f, run);
+        await Do(0.8f, aim with { Forward = 1 });
+        for (int n = 0; n < 3; n++) { await Do(0.05f, aim with { Fire = true }); await Do(0.3f, aim); }
+        await Do(0.4f, default);
+        Cut("Crouch, prone, stand, jump and land", new(0, 0, 6));
+        await Do(0.3f, default);
+        await Do(0.7f, new() { Stance = Stance.Crouch });
+        await Do(1.0f, new() { Stance = Stance.Prone });
+        await Do(1.2f, default);
+        await Do(0.05f, new() { Jump = true });
+        await Do(1.1f, default);
+        Cut("Lean, at the hip and aimed", new(0, 0, 6));
+        await Do(0.3f, default);
+        await Do(0.7f, new() { Lean = -1 });
+        await Do(0.8f, new() { Lean = 1 });
+        await Do(0.8f, aim with { Lean = 1 });
+        await Do(0.7f, aim with { Lean = -1 });
+        await Do(0.4f, default);
+        Cut("Firing from the hip, then reloading with rounds left", new(0, 0, 6));
+        await Do(0.4f, default);
+        await Do(0.75f, new() { Fire = true });
+        await Do(0.4f, default);
+        await Do(0.05f, new() { Reload = true });
+        await Do(game.Kit.Weapon.ReloadTimeS + 0.4f, default);
+        Cut("Emptying it, then a reload with the bolt", new(0, 0, 6));
+        await Do(0.4f, aim);
+        await Do(2.7f, aim with { Fire = true });
+        await Do(0.3f, default);
+        await Do(0.05f, new() { Reload = true });
+        await Do(game.Kit.Weapon.ReloadTimeS + 0.4f, default);
+    }
+
+    async Task<Net.Peer> Partner(string loadout)
+    {
+        _other ??= new Sparring(game, "Sparring partner", loadout);
+        for (int i = 0; i < 300 && !(_other.Alive && game.Client!.Players.Values.Any(p => p.Name == "Sparring partner" && p.Track.Ready)); i++) await Tick();
+        return game.Client!.Players.Values.First(p => p.Name == "Sparring partner");
+    }
+
+    /// <summary>The other player up close, doing everything a player can do.</summary>
+    async Task OthersMoving()
+    {
+        var them = await Partner("loadout.rifleman");
+        float left = Mathf.Pi / 2, right = -Mathf.Pi / 2;
+        Vector3 Waist() { var c = Chest(them); return c with { Y = game.Player.Position.Y + (c.Y - game.Player.Position.Y) * 0.72f }; }
+        Cut("Another player: walking, running", new(0, 0, 1));
+        _other!.Place(new(-4.5f, 0, -3.6f));
+        _other.Keys = new() { Yaw = right, Forward = 1 };
+        _follow = Waist;
+        await Do(2.0f, default);
+        _other.Keys = new() { Yaw = left, Forward = 1, Sprint = true };
+        await Do(1.7f, default);
+        game.Caption = "Aiming, firing, reloading";
+        _other.Place(new(0.2f, 0, -2.4f));
+        _other.Keys = new() { Yaw = left - 0.5f };
+        await Do(0.4f, default);
+        _other.Keys.Aim = true;
+        await Do(0.6f, default);
+        for (int n = 0; n < 4; n++) { _other.Keys.Fire = true; await Do(0.05f, default); _other.Keys.Fire = false; await Do(0.2f, default); }
+        _other.Keys.Aim = false;
+        await Do(0.2f, default);
+        _other.Keys.Reload = true;
+        await Do(0.05f, default);
+        _other.Keys.Reload = false;
+        await Do(game.Kit.Weapon.ReloadTimeS + 0.2f, default);
+        game.Caption = "Crouching, crawling, leaning, jumping";
+        _other.Keys = new() { Yaw = right + 0.3f, Stance = Stance.Crouch };
+        await Do(0.5f, default);
+        _other.Keys.Forward = 1;
+        await Do(0.9f, default);
+        _other.Keys = new() { Yaw = left, Stance = Stance.Prone };
+        await Do(0.9f, default);
+        _other.Keys.Forward = 1;
+        await Do(1.8f, default);
+        _other.Keys = new() { Yaw = Mathf.Pi };
+        await Do(1.0f, default);
+        _other.Keys.Lean = 1;
+        await Do(0.5f, default);
+        _other.Keys.Lean = -1;
+        await Do(0.6f, default);
+        _other.Keys = new() { Yaw = Mathf.Pi, Jump = true };
+        await Do(0.05f, default);
+        _other.Keys.Jump = false;
+        await Do(0.9f, default);
+        game.Caption = "Hit while running";
+        _other.Place(new(-7, 0, -5.5f));
+        _other.Keys = new() { Yaw = right, Forward = 1, Sprint = true };
+        _follow = () => Chest(them) + them.Track.Latest.Velocity.G() * 0.03f;
+        var aim = new Command { Aim = true };
+        await Do(0.9f, aim);
+        for (int n = 0; n < 10 && them.Alive; n++) { await Do(0.05f, aim with { Fire = true }); await Do(0.1f, aim); }
+        _follow = Waist;
+        await Do(1.8f, default);
+        GD.Print($"Others: partner deaths {them.Deaths}");
+    }
+
+    /// <summary>The testing view that draws each round's real path.</summary>
+    async Task BulletTrails()
+    {
+        var aim = new Command { Aim = true };
+        await Loadout("loadout.rifleman");
+        game.DrawTrails = true;
+        Cut("Bullet trails (F2): green is full speed, red is nearly spent", new(-37, 0, -3));
+        await Do(0.4f, default);
+        for (int i = 0; i < 6; i++)
+        {
+            Aim(new(-30 - i * 2.8f, 1.35f, -12));
+            await Do(0.45f, aim);
+            await Do(0.05f, aim with { Fire = true });
+        }
+        await Do(0.4f, default);
+        Cut("The same rounds from the side: what each wall takes away", new(-25, 0, -14.5f), 1.75f);
+        await Do(2.8f, new() { });
+        await Loadout("loadout.quiet");
+        Cut("Slow subsonic rounds drop", new(32, 0, 0.5f));
+        Aim(new(32, 1.7f, -70));
+        await Do(0.6f, aim);
+        for (int n = 0; n < 4; n++) { await Do(0.05f, aim with { Fire = true }); await Do(0.25f, aim); }
+        Cut("Slow subsonic rounds drop: white is where the sights pointed", new(28.5f, 0, -58), -0.75f);
+        await Do(2.2f, default);
+        GD.Print($"Trails drawn: {game.TrailCount}");
+        await Loadout("loadout.breacher");
+        Cut("Pink marks a hit that got through, blue one that armor stopped", new(43, 0, -7));
+        await Do(0.3f, default);
+        foreach (var dummy in game.Client!.Players.Values.Where(p => p.Id is >= 200 and < 204).OrderBy(p => p.Id))
+        {
+            Aim(Chest(dummy));
+            await Do(0.4f, aim);
+            await Do(0.05f, aim with { Fire = true });
+            await Do(0.15f, aim);
+        }
+        await Loadout("loadout.rifleman");
+        Cut("Pink marks a hit that got through, blue one that armor stopped", new(43, 0, -7));
+        foreach (var dummy in game.Client.Players.Values.Where(p => p.Id is >= 200 and < 204).OrderBy(p => p.Id))
+        {
+            Aim(Chest(dummy) + new Vector3(0.05f, 0.06f, 0));
+            await Do(0.4f, aim);
+            await Do(0.05f, aim with { Fire = true });
+            await Do(0.15f, aim);
+        }
+        Cut("Pink marks a hit that got through, blue one that armor stopped", new(49.5f, 0, -12.5f), 1.1f);
+        await Do(2, default);
+        game.DrawTrails = false;
     }
 
     async Task Range()
@@ -184,10 +340,9 @@ public partial class Duel(Main game) : Node
     async Task Fight()
     {
         var aim = new Command { Aim = true };
-        _other = new Sparring(game, "Sparring partner", "loadout.scout");
-        for (int i = 0; i < 300 && !_other.Alive; i++) await Tick();
+        var them = await Partner("loadout.scout");
         await Loadout("loadout.rifleman");
-        var them = game.Client!.Players.Values.First(p => p.Name == "Sparring partner");
+        if (_other is null) return;
 
         Cut("A second player, connected through the server", new(0, 0, -4));
         _other.Place(new(-6, 0, -18));
@@ -223,7 +378,7 @@ public partial class Duel(Main game) : Node
         _other.AimAtPlayer = true;
         _other.Keys.Aim = true;
         await Do(0.6f, default);
-        for (int i = 0; i < 40 && game.Client.Me!.Alive; i++)
+        for (int i = 0; i < 40 && game.Client!.Me!.Alive; i++)
         {
             _other.Keys.Fire = true;
             await Do(0.05f, new() { Right = i / 5 % 2 == 0 ? 1 : -1 });
@@ -231,7 +386,7 @@ public partial class Duel(Main game) : Node
             await Do(0.12f, _keys);
         }
         _other.Keys.Fire = false;
-        GD.Print($"Duel: partner deaths {them.Deaths}, player deaths {game.Client.Me!.Deaths}");
+        GD.Print($"Duel: partner deaths {them.Deaths}, player deaths {game.Client!.Me!.Deaths}");
         _follow = null;
         await Do(1, default);
         for (int i = 0; i < 300 && !game.Playing; i++) await Tick();

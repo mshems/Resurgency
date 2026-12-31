@@ -21,7 +21,7 @@ Milestones 1 to 3 are in: movement, online play and gunplay, in a grey-box test 
 | C or Ctrl | Crouch | Left button | Fire |
 | Z | Prone | R | Reload |
 | Q / E | Lean (hold) | T | Redeploy |
-| Space | Jump | F1 | Timings and stats |
+| Space | Jump | F1 | Timings, stats and bullet trails (F2: trails only) |
 | 1 to 4 | Change loadout | Tab | Scores |
 | Esc | Menu | | |
 

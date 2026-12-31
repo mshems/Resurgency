@@ -21,6 +21,7 @@ public partial class Main : Node3D
     readonly Hud _hud = new();
     readonly Menu _menu = new();
     readonly Sounds _sounds = new();
+    readonly Trails _trails = new();
     readonly List<(Round Round, MeshInstance3D Mesh, bool Mine, int From)> _rounds = [];
     readonly Queue<MeshInstance3D> _marks = new();
     readonly Dictionary<byte, (Figure Figure, string Loadout)> _figures = [];
@@ -35,9 +36,9 @@ public partial class Main : Node3D
     PlayerState _player, _before;
     GunState _gun;
     Stance _stance;
-    float _yaw, _pitch, _stride, _eyeY;
+    float _yaw, _pitch, _eyeY;
     Vector2 _pendingKick;
-    bool _reloadPressed;
+    bool _reloadPressed, _drawTrails;
     int _startTicks = -1, _stopTicks = -1;
     float _startTime, _stopTime;
 
@@ -55,6 +56,9 @@ public partial class Main : Node3D
     /// <summary>Current yaw and pitch, recoil included.</summary>
     public Vector2 View => new(_yaw, _pitch);
     public string Caption { set => _hud.Caption = value; }
+    /// <summary>Shows the path of every round. F1 turns it on with the numbers, F2 on its own.</summary>
+    public bool DrawTrails { get => _drawTrails; set { _drawTrails = value; if (!value) _trails.Wipe(); } }
+    public int TrailCount => _trails.Count;
     public bool Playing => _client is { Joined: true, Me.Alive: true } && Kit is not null;
 
     // In an exported build the config folder sits beside the game, so it stays editable.
@@ -70,9 +74,11 @@ public partial class Main : Node3D
         _camera.LookAt(new(4, 0, -14));
         _camera.AddChild(_gunView);
         _gunView.Visible = false;
+        _gunView.Cue += _sounds.Play;
         AddChild(_hud);
         AddChild(_menu);
         AddChild(_sounds);
+        AddChild(_trails);
         _hud.Visible = false;
         _world = new GodotWorld(GetWorld3D());
 
@@ -209,7 +215,7 @@ public partial class Main : Node3D
         _feelText = string.Join("\n", FeelReport.Measure(Kit).Select(r => $"{r.Name,-20}{r.Value,6:0.00} {r.Unit}"));
         string[] shown = ["aim_time_s", "weight_kg", "recoil.pitch_deg"];
         _originText = string.Join("\n", shown.Select(k => $"{k}\n" + string.Join("\n", origins[k].Select(o => "    " + o))));
-        _gunView.Rebuild(Kit);
+        _gunView.Rebuild(Kit, Figure.Cloth(_client.Me!.Id));
         _gun.Rounds = Math.Min(_gun.Rounds, (int)Kit.Weapon.MagazineRounds);
     }
 
@@ -229,6 +235,7 @@ public partial class Main : Node3D
         if (!_client!.Players.TryGetValue(shot.From, out var from)) return;
         var kit = _client.Rules!.KitOrFirst(from.Loadout);
         _sounds.PlayAt(kit.Weapon.Loudness < 0.6f ? "muffled" : "shot", shot.At.G(), 22 * kit.Weapon.Loudness);
+        if (_figures.TryGetValue(shot.From, out var figure)) figure.Figure.Fired(kit);
         Launch(new Round(shot.At, shot.Direction, kit), mine: false, shot.From);
     }
 
@@ -268,6 +275,7 @@ public partial class Main : Node3D
         _player.Height = stance switch { Stance.Prone => m.ProneHeight, Stance.Crouch => m.CrouchHeight, _ => m.StandHeight };
         _before = _player;
         _gun = GunState.Fresh(Kit.Weapon);
+        _gunView.Settle(_player);
         (_yaw, _pitch, _pendingKick) = (yaw, 0, default);
     }
 
@@ -292,7 +300,8 @@ public partial class Main : Node3D
                     case Key.Shift or Key.Space: _stance = Stance.Stand; break;
                     case Key.R: _reloadPressed = true; break;
                     case Key.T when playing: Choose(_wanted); break;
-                    case Key.F1: _hud.DetailsVisible = !_hud.DetailsVisible; break;
+                    case Key.F1: _hud.DetailsVisible = !_hud.DetailsVisible; DrawTrails = _hud.DetailsVisible; break;
+                    case Key.F2: DrawTrails = !DrawTrails; break;
                     case >= Key.Key1 and <= Key.Key9 when playing && key.PhysicalKeycode - Key.Key1 < _choices.Count:
                         Choose(_choices[(int)(key.PhysicalKeycode - Key.Key1)].Id);
                         break;
@@ -339,17 +348,18 @@ public partial class Main : Node3D
         _before = _player;
         Movement.Step(ref _player, c, Kit.Movement, Kit.CarriedKg, _world, dt);
         if (_player.LandingPenalty == 1 && _before.LandingPenalty < 1) _sounds.Play("land");
-        if (_player.Grounded && (_stride += _player.Speed * dt) > (_player.Sprinting ? 2.1f : 1.5f)) { _stride = 0; _sounds.Play("step"); }
+        if (_player.Grounded && _player.Speed > 0.5f && Figure.StepBetween(_before.Stride, _player.Stride)) _sounds.Play("step");
         TimeStartsAndStops(c, dt);
 
         var result = Sim.Gun.Step(ref _gun, c, _player, Kit, _world, dt);
         _pendingKick += new Vector2(result.ViewKick.X, result.ViewKick.Y);
-        if (result.DryFired || result.ReloadStarted || result.ReloadDone) _sounds.Play("click");
+        if (result.DryFired) _sounds.Play("click");
         if (result.Fired)
         {
             _sounds.Play(Kit.Weapon.Loudness < 0.6f ? "muffled" : "shot");
             _gunView.Fired(Kit);
             var from = Movement.Eye(_player, Kit.Movement, c.Yaw);
+            if (_drawTrails) _trails.Pointing(from.G(), result.Direction.G());
             Launch(new Round(from, result.Direction, Kit), mine: true, _client!.Me!.Id);
             _client.SendShot(from, result.Direction, _tickTime);
         }
@@ -408,10 +418,27 @@ public partial class Main : Node3D
             var (round, mesh, mine, from) = _rounds[i];
             var others = _bodies.Where(b => b.Id != from).ToList();
             // Only the shooter's own game reports hits; copies of other people's rounds are for show.
-            round.Step(_world, _client!.Rules!, others, Gravity, dt, w => HitWall(w, round, mine), b =>
+            var muzzle = round.Kit.Ammo.MuzzleSpeed(round.Kit.Weapon.BarrelMm);
+            var (last, speed, gone) = (round.Position.G(), round.Velocity.Length(), round.Travelled);
+            void Trail(Vector3 to, float next, Color? dot = null)
             {
+                if (!_drawTrails) return;
+                _trails.Line(last, to, speed / muzzle, gone);
+                if (dot is { } color) _trails.Dot(to, color);
+                gone += last.DistanceTo(to);
+                (last, speed) = (to, next);
+            }
+            round.Step(_world, _client!.Rules!, others, Gravity, dt, w =>
+            {
+                HitWall(w, round, mine);
+                Trail(w.Point.G(), w.SpeedOut, new("ffffff"));
+                if (w.SpeedOut > 0) Trail(w.Exit.G(), w.SpeedOut, new("ffffff"));
+            }, b =>
+            {
+                Trail(b.Point.G(), b.Wound.SpeedAfter, b.Wound.Stopped ? new("4aa3ff") : new("ff3ad0"));
                 if (mine && _client.Players.TryGetValue((byte)b.Id, out var victim)) _client.SendHit(victim.Id, victim.Life, b.Zone, b.Speed);
             });
+            Trail(round.Position.G(), 0);
             if (round.Done) { mesh.QueueFree(); _rounds.RemoveAt(i); continue; }
             if (round.Travelled > 6)
             {
@@ -510,7 +537,8 @@ public partial class Main : Node3D
         _camera.Fov = Mathf.RadToDeg(2 * Mathf.Atan(Mathf.Tan(Mathf.DegToRad(FieldOfView / 2)) / zoom));
 
         _gunView.Visible = alive;
-        _gunView.Show(_gun, _player, Kit, new(_yaw, _pitch), dt);
+        shown.Stride = _before.Stride + Mathf.AngleDifference(_before.Stride, _player.Stride) * t;
+        _gunView.Show(_gun, shown, Kit, new(_yaw, _pitch), dt);
         _hud.Show(_player, _gun, Kit, _stance, _client.Me.Health, dt);
         if (!alive && _respawnAt > _now) _hud.Big = $"{_killedBy}\nBack in {Math.Ceiling(_respawnAt - _now):0}";
     }
