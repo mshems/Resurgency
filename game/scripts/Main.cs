@@ -860,21 +860,21 @@ public partial class Main : Node3D
             .AppendLine($"{why}\n")
             .AppendLine($"Time {took / 60}:{took % 60:00}     {count}\n")
             .AppendLine(Table())
-            .AppendLine("\nNEXT MATCH   press a number to vote");
+            .AppendLine();
         var rounds = _client.Rules.Rounds;
-        void Choices(IEnumerable<(string Id, string Name)> list, int from, string now)
+        string Choices(string title, IEnumerable<(string Id, string Name)> list, int from, string now)
         {
+            var text = new StringBuilder().AppendLine(title);
             foreach (var (id, name) in list)
             {
-                if (++from > 9) return;
+                if (++from > 9) break;
                 var votes = _client.Votes.Values.Count(v => v.Match == id || v.Level == id);
                 var (match, level) = _client.Votes.GetValueOrDefault(_client.Me!.Id);
-                text.AppendLine($"{(match == id || level == id ? ">" : " ")} {from}  {name + (now == name ? "  (now)" : ""),-36}{(votes == 0 ? "" : votes == 1 ? "1 vote" : $"{votes} votes")}");
+                text.AppendLine($"{(match == id || level == id ? ">" : " ")} {from}  {name + (now == name ? "  (now)" : ""),-40}{(votes == 0 ? "" : votes == 1 ? "1 vote" : $"{votes} votes")}");
             }
+            return text.ToString();
         }
-        Choices(rounds, 0, _client.Rules.Match.Name);
-        text.AppendLine("\nBOTS");
-        Choices(_levels, rounds.Count, _client.Level);
+        text.AppendLine(Beside([Choices("NEXT MATCH   press a number to vote", rounds, 0, _client.Rules.Match.Name), Choices("BOTS", _levels, rounds.Count, _client.Level)]));
         return text.Append($"\nStarts in {Math.Max(0, Math.Ceiling(round.NextIn)):0}. Without votes nothing changes.").ToString();
     }
 
@@ -885,12 +885,20 @@ public partial class Main : Node3D
         bool points = _client!.Rules!.Match.HasRounds;
         if (_client.Rules.Match.Skirmish is not { } sides) return Rows("", _client.Players.Values.Where(p => p.Id < 200 && !p.IsBot), points);
         // Two lists, yours first. Bots are named while there is room, and otherwise only count in the total.
-        return string.Join("\n\n", new[] { _client.Me!.Team, 3 - _client.Me.Team }.Select(side =>
+        return Beside(new[] { _client.Me!.Team, 3 - _client.Me.Team }.Select(side =>
         {
             var all = _client.Players.Values.Where(p => p.Team == side).ToList();
             var list = Rows(sides.Sides[side - 1].Name.ToUpperInvariant(), all.Where(p => !p.IsBot || all.Count <= 8), points);
             return list + $"\n{$"  All {all.Count}",-26}{all.Sum(p => p.Kills),6}{all.Sum(p => p.Deaths),8}";
         }));
+    }
+
+    /// <summary>Blocks of text next to each other, to keep the screens between rounds low enough to fit.</summary>
+    static string Beside(IEnumerable<string> blocks)
+    {
+        var all = blocks.Select(b => b.TrimEnd().Split('\n').Select(l => l.TrimEnd('\r')).ToArray()).ToList();
+        var wide = all.Select(b => b.Max(l => l.Length)).ToList();
+        return string.Join("\n", Enumerable.Range(0, all.Max(b => b.Length)).Select(i => string.Join("     ", all.Select((b, n) => (i < b.Length ? b[i] : "").PadRight(wide[n]))).TrimEnd()));
     }
 
     string Rows(string title, IEnumerable<Net.Peer> who, bool points)
