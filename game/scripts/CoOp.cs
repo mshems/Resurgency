@@ -27,12 +27,12 @@ public partial class CoOp(Main game) : Node
 
     public override void _PhysicsProcess(double delta)
     {
-        if (game.Client is not { Joined: true, Me: { } me } client || client.Rules!.Match.Assault is not { } assault) return;
+        if (game.Kit is null || game.Client is not { Joined: true, Me: { } me } client || client.Rules!.Match.Assault is not { } assault) return;
         if (_ticks == 0) game.Client.RoundChanged += (a, b) => { _taken = Math.Max(_taken, b.Point); if (b.Phase is Phase.Won or Phase.Lost && _end == Phase.None) { _end = b.Phase; _most = Math.Min(_most, _ticks + 240); } };
         if (_ticks++ > _most) { Finish(client); return; }
         _world ??= client.Rules.Map!.World();
         _nav ??= new NavGrid(_world, client.Rules.Map!, game.Kit.Movement);
-        if (!me.Alive || game.Kit is null) return;
+        if (!me.Alive) return;
         if (_life != me.Life)
         {
             _life = me.Life;

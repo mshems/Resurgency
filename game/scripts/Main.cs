@@ -113,7 +113,7 @@ public partial class Main : Node3D
         }
         _match = Value("--match");
         if (OS.GetCmdlineUserArgs().Length == 0) _wanted = _menu.SavedKit;
-        if (args.Contains("--selftest") || args.Contains("--shots") || args.Contains("--demo") || args.Contains("--duel") || args.Contains("--assault")) Start(hosting: false);
+        if (args.Contains("--selftest") || args.Contains("--shots") || args.Contains("--demo") || args.Contains("--duel") || args.Contains("--assault") && !args.Contains("--connect")) Start(hosting: false);
         if (args.Contains("--selftest") || args.Contains("--shots")) AddChild(new SelfTest(this, args.Contains("--shots")));
         if (args.Contains("--demo")) AddChild(new Demo(this));
         if (args.Contains("--duel")) AddChild(new Duel(this));
