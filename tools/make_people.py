@@ -366,7 +366,7 @@ for i, (points, skin) in enumerate(zip(FACES, SKINS)):
 
 # ---- First person: hands closed on the weapon, and the sleeves behind them ----
 
-def grip(s, forward, palm_way, curls, thumb, spread=0.0):
+def grip(name, s, forward, palm_way, curls, thumb):
     """One hand in the weapon's own space, its middle at the origin. Curls are degrees for each joint of the four fingers."""
     J = lambda n: joint(body, n)
     wrist, first, last = J(f"wrist.{s}____head"), J(f"finger2-1.{s}____head"), J(f"finger5-1.{s}____head")
@@ -388,11 +388,17 @@ def grip(s, forward, palm_way, curls, thumb, spread=0.0):
             chain = chain @ move(about(axis, np.radians(angle)), at, at)
             out[BONES.index(f"finger{f}-{k}.{s}")] = whole @ chain
     mine = hand_tri[(turned(body)[hand_tri[..., 0]][..., 0].mean(1) > 0) == (s == "R")]
-    keep(f"grip{s}", bend(body, W, out), W, mine, slot(UVd, nb, "hands"))
+    print(name, "wrist at", (turn @ (wrist - centre)).round(4), "points", len(mine))
+    keep(name + s, bend(body, W, out), W, mine, slot(UVd, nb, "hands"))
 
-# Right: down the pistol grip, with the trigger finger along the guard. Left: under the handguard, fingers up the far side.
-grip("R", (-0.05, -0.12, -1), (-1, 0, 0.1), [(8, 38, 30), (58, 85, 50), (62, 88, 50), (66, 88, 50)], (12, 25, 30))
-grip("L", (0.62, 0.1, -0.8), (0.05, 1, 0.05), [(28, 62, 45), (32, 66, 45), (36, 68, 45), (42, 66, 45)], (-8, 18, 25))
+# Right: down the pistol grip, with the trigger finger along the guard, and then with it pulled.
+RIGHT, LEFT = ((-0.05, -0.12, -1), (-1, 0, 0.1)), ((0.62, 0.1, -0.8), (0.05, 1, 0.05))
+grip("grip", "R", *RIGHT, [(8, 38, 30), (58, 85, 50), (62, 88, 50), (66, 88, 50)], (12, 25, 30))
+grip("pull", "R", *RIGHT, [(16, 62, 42), (58, 85, 50), (62, 88, 50), (66, 88, 50)], (12, 25, 30))
+# Left: under the handguard with fingers up the far side, round a magazine, and open. The palm stays put, so the game can go between them.
+grip("grip", "L", *LEFT, [(28, 62, 45), (32, 66, 45), (36, 68, 45), (42, 66, 45)], (-8, 18, 25))
+grip("hold", "L", *LEFT, [(46, 52, 22), (50, 54, 24), (52, 56, 26), (56, 56, 28)], (10, 22, 24))
+grip("open", "L", *LEFT, [(4, 16, 12), (9, 20, 14), (14, 24, 16), (20, 28, 18)], (-22, 6, 6))
 
 for s in "RL":
     g, k = GAME[s], (0 if s == "R" else 3)

@@ -17,7 +17,8 @@ public static class People
     static Transform3D[] Rest(MovementStats m, out Sim.Part[] parts)
     {
         parts = Hitbox.Parts(new Pose { Height = m.StandHeight, Grounded = true }, m);
-        var rest = parts.Select(p => new Transform3D(new Basis(new Quaternion(p.Turn.X, p.Turn.Y, p.Turn.Z, p.Turn.W)), p.Centre.G())).ToArray();
+        var rest = new Transform3D[parts.Length];
+        for (int i = 0; i < 4; i++) rest[i] = new(Basis.Identity, new[] { new Vector3(0, 1.6275f, -0.02f), new(0, 1.3125f, 0), new(0, 0.98f, 0), new(0, 0.77f, 0) }[i]);
         for (int k = 0; k < 2; k++)
         {
             float side = k == 0 ? 1 : -1;
@@ -310,6 +311,36 @@ public static class People
         }
     }
 
+    /// <summary>A gloved hand that can go from the first shape to the others.</summary>
+    static ArrayMesh Hand(Style style, string[] shapes)
+    {
+        var first = Model.Of(shapes[0]);
+        static float[] Flat(Vector3[] all) => [.. all.SelectMany(v => new[] { v.X, v.Y, v.Z })];
+        var data = new Godot.Collections.Array();
+        data.Resize((int)Mesh.ArrayType.Max);
+        data[(int)Mesh.ArrayType.Vertex] = first.At;
+        data[(int)Mesh.ArrayType.Normal] = first.Out;
+        data[(int)Mesh.ArrayType.Color] = first.At.Select(_ => Gloves).ToArray();
+        data[(int)Mesh.ArrayType.TexUV] = first.Lay;
+        data[(int)Mesh.ArrayType.Custom0] = Flat(first.At);
+        data[(int)Mesh.ArrayType.Custom1] = Flat(first.Out);
+        data[(int)Mesh.ArrayType.Index] = first.Order;
+        var mesh = new ArrayMesh { BlendShapeMode = Mesh.BlendShapeMode.Normalized };
+        var others = new Godot.Collections.Array<Godot.Collections.Array>();
+        foreach (var name in shapes[1..])
+        {
+            mesh.AddBlendShape(name);
+            var shape = new Godot.Collections.Array();
+            shape.Resize((int)Mesh.ArrayType.Max);
+            shape[(int)Mesh.ArrayType.Vertex] = Model.Of(name).At;
+            shape[(int)Mesh.ArrayType.Normal] = Model.Of(name).Out;
+            others.Add(shape);
+        }
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, data, others, null, (Mesh.ArrayFormat)Shapes.AtRest);
+        mesh.SurfaceSetMaterial(0, style.Paint(Surface.Cloth, true));
+        return mesh;
+    }
+
     /// <summary>First-person arm pieces: upper arm, forearm and hand, right then left. Sizes match the plain boxes.</summary>
     public static Node3D Sleeve(int piece, Color team, Style style)
     {
@@ -325,7 +356,10 @@ public static class People
                 s.Ready(Surface.Garment, Model.Of("fore" + side), cloth, null, 0, p => p with { Y = 0.135f - (0.14f - p.Y) * 1.25f }, false);
                 if (side == "L") s.Rod(Surface.Gear, new(0.0f, -0.12f, -0.034f), new(0, -0.12f, -0.042f), 0.013f, Outfit.Dark, 18);
                 break;
-            default: s.Ready(Surface.Cloth, Model.Of("grip" + side), Gloves, null, 0, null, false); break;
+            default:
+                // The right hand can pull the trigger; the left can close round a magazine or open.
+                node.AddChild(new MeshInstance3D { Mesh = Hand(style, side == "R" ? ["gripR", "pullR"] : ["gripL", "holdL", "openL"]), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+                return node;
         }
         s.AddTo(node, style, moves: true, shadow: false);
         return node;

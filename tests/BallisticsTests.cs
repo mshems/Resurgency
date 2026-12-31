@@ -203,12 +203,13 @@ public class BallisticsTests
         var m = Rifleman.Movement;
         var pose = new Pose { Height = m.StandHeight, Grounded = true, Velocity = new(0, 0, -4.6f), Stride = MathF.PI / 2 };
         var boots = Hitbox.Parts(pose, m).Where(p => p.Zone == Zone.Legs && p.Half.Y < 0.05f).ToArray();
-        Assert.True(boots[0].Centre.Z < -0.25f && boots[1].Centre.Z > 0.15f, "one foot ahead, one behind");
+        Assert.True(MathF.Abs(boots[0].Centre.Z - boots[1].Centre.Z) > 0.4f, "one foot ahead, one behind");
         foreach (var boot in boots)
             Assert.Equal(Zone.Legs, Hitbox.Ray(pose, m, boot.Centre + new Vector3(3, 0, 0), boot.Centre - new Vector3(3, 0, 0), Rules.Body)!.Value.Zone);
-        // Head, chest and stomach stay put, so aiming at the middle of a runner is unchanged.
+        // Head, chest and stomach bob and lean with the steps, but never far, so aiming at the middle of a runner still works.
         var still = Hitbox.Parts(pose with { Velocity = default }, m);
-        for (int i = 0; i < 3; i++) Assert.Equal(still[i], Hitbox.Parts(pose, m)[i]);
+        for (pose.Stride = 0; pose.Stride < MathF.Tau; pose.Stride += 0.2f)
+            for (int i = 0; i < 3; i++) Assert.True(Vector3.Distance(still[i].Centre, Hitbox.Parts(pose, m)[i].Centre) < 0.14f, $"{still[i].Zone} moved {Vector3.Distance(still[i].Centre, Hitbox.Parts(pose, m)[i].Centre):0.00}");
     }
 
     /// <summary>A foot on the ground stays put while the body walks over it, and while someone standing looks around a little.</summary>
@@ -225,7 +226,7 @@ public class BallisticsTests
         for (Vector3? was = null; pose.Stride < MathF.Tau; pose.Stride += Movement.StrideRate(speed) * dt, pose.Position += pose.Velocity * dt)
         {
             var boot = Hitbox.Parts(pose, m)[12].Centre;
-            if (boot.Y > 0.06f) { was = null; continue; }
+            if (boot.Y > 0.085f) { was = null; continue; }
             if (was is { } last) { slid += MathF.Abs(boot.Z - last.Z); down++; }
             was = boot;
         }
@@ -246,7 +247,7 @@ public class BallisticsTests
             var pose = new Pose
             {
                 Height = float.Lerp(m.ProneHeight, m.StandHeight, Any()), Lean = Any() * 2 - 1, Pitch = Any() * 3 - 1.5f, Yaw = Any() * 6, Aim = Any(), Lowered = Any(),
-                Reload = Any() < 0.5f ? 0 : Any(), Stride = Any() * MathF.Tau, Limp = Any() < 0.8f ? 0 : Any(), Grounded = Any() < 0.8f,
+                Reload = Any() < 0.5f ? 0 : Any(), Stride = Any() * MathF.Tau, Breath = Any() * 40, Grounded = Any() < 0.8f,
                 Velocity = new Vector3(Any() - 0.5f, 0, Any() - 0.5f) * 12,
             };
             foreach (var part in Hitbox.Parts(pose, m))

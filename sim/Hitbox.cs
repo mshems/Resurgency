@@ -10,7 +10,7 @@ public struct Pose
     public float Aim, Lowered;        // 0 to 1, as in GunState
     public float Reload;              // progress, 0 when not reloading
     public float Stride;              // walk cycle, radians
-    public float Limp;                // 1 when dead; only ever set for drawing
+    public float Breath;              // radians; only ever set for drawing, and moves things by millimetres
     public bool Sprinting, Grounded;
     public bool Sidearm;              // holding the short weapon
 
@@ -74,15 +74,12 @@ public static class Limb
 /// </summary>
 public static class Hitbox
 {
-    const float FullHeight = 1.75f, LegBone = 0.197f, ArmBone = 0.28f;
+    const float LegBone = 0.394f, ArmBone = 0.28f, Back = 0.595f, NeckDown = 0.3325f, HeadDown = 0.1225f;
 
-    // Zone, distance from the top of the head to the box centre as a share of height, forward offset, half size.
-    static readonly (Zone Zone, float Down, float Ahead, Vector3 Half)[] Trunk =
+    // Half sizes of what does not bend.
+    static readonly (Zone Zone, Vector3 Half)[] Trunk =
     [
-        (Zone.Head, 0.07f, 0.02f, new(0.09f, 0.0625f, 0.105f)),
-        (Zone.Chest, 0.25f, 0, new(0.19f, 0.105f, 0.12f)),
-        (Zone.Stomach, 0.44f, 0, new(0.17f, 0.085f, 0.11f)),
-        (Zone.Pelvis, 0.56f, 0, new(0.165f, 0.036f, 0.105f)),
+        (Zone.Head, new(0.09f, 0.109375f, 0.105f)), (Zone.Chest, new(0.19f, 0.18375f, 0.12f)), (Zone.Stomach, new(0.17f, 0.14875f, 0.11f)), (Zone.Pelvis, new(0.165f, 0.063f, 0.105f)),
     ];
 
     /// <summary>Always in the same order: head, chest, stomach, pelvis, then arms (shoulder, upper, lower) and legs (thigh, shin, boot), right side first.</summary>
@@ -91,33 +88,25 @@ public static class Hitbox
         var body = new Frame(p, m);
         var parts = new Part[Trunk.Length + 12];
         int n = 0;
-        var going = Vector3.Transform(p.Velocity with { Y = 0 }, Quaternion.Conjugate(body.Facing));
-        var speed = going.Length();
-        if (speed > 0.01f) going /= speed;
-        var steps = new Steps(p, speed, going, body.Tip);
-
-        // A long gun is held with the left shoulder forward; the hips turn toward where the feet are going.
-        float square = (1 - body.Tip) * (1 - p.Limp), blade = p.Sidearm ? 0 : -(0.24f + 0.16f * Smooth(p.Aim) - 0.2f * Smooth(p.Lowered)) * square;
-        Quaternion chest = Spin(blade), hips = Spin(steps.Hips);
-        foreach (var (zone, down, ahead, half) in Trunk)
+        foreach (var (zone, half) in Trunk)
         {
-            bool upper = down * body.Length < body.Rise;
-            var turn = body.Tilt * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, upper ? -body.Roll : 0);
-            if (zone != Zone.Head) turn *= body.Bend;
-            turn *= zone switch { Zone.Chest => chest, Zone.Stomach => Spin(blade * 0.4f), Zone.Pelvis => hips, _ => Quaternion.Identity };
-            if (zone == Zone.Head) turn *= Quaternion.CreateFromAxisAngle(Vector3.UnitX, body.Tip * 1.2f + p.Pitch * 0.5f * (1 - p.Limp));
-            parts[n++] = body.Place(zone, body.At(0, down * body.Length, ahead), half with { Y = half.Y * body.Length }, turn);
+            var (at, turn) = zone switch
+            {
+                Zone.Head => (body.Head, body.Gaze),
+                Zone.Chest => (body.Neck - body.Spine * 0.105f, body.Chest),
+                Zone.Stomach => (body.Neck - body.Spine * 0.4375f, Quaternion.Slerp(body.Chest, body.Pelvis, 0.5f)),
+                _ => (body.Hip - Vector3.Transform(new(0, 0.0525f, 0), body.Pelvis), body.Pelvis),
+            };
+            parts[n++] = body.Place(zone, at, half, turn);
         }
 
         var (gun, gunTurn) = Hold(p, body);
         foreach (int side in (ReadOnlySpan<int>)[1, -1])
         {
-            var joint = Vector3.Transform(new(0.215f * side, 0, 0), chest);
-            var shoulder = body.At(joint.X, 0.19f * body.Length, -joint.Z);
-            var grip = side > 0 ? new Vector3(0, -0.06f, 0.15f) : SupportHand(p.Reload, p.Sidearm);
-            var hand = Vector3.Lerp(gun + Vector3.Transform(grip, gunTurn), body.At(0.34f * side, 0.42f * body.Length, 0.1f), p.Limp);
+            var shoulder = body.Neck + Vector3.Transform(new(0.215f * side, 0, 0), body.Chest);
+            var hand = gun + Vector3.Transform(side > 0 ? new Vector3(0, -0.06f, 0.15f) : SupportHand(p.Reload, p.Sidearm), gunTurn);
             hand.Y = MathF.Max(hand.Y, 0.06f);
-            var (elbow, wrist) = Limb.Reach(shoulder, hand, ArmBone, ArmBone, new(side * (side > 0 ? 0.55f : 0.3f), -1, 0.2f));
+            var (elbow, wrist) = Limb.Reach(shoulder, hand, ArmBone, ArmBone, new(side * (side > 0 ? 0.6f : 0.3f), -1, 0.2f));
             elbow.Y = MathF.Max(elbow.Y, 0.06f);
             // The shoulder is the top of the upper arm, so armor can cover it on its own.
             var cap = Vector3.Lerp(shoulder, elbow, 0.42f);
@@ -126,36 +115,17 @@ public static class Hitbox
             parts[n++] = Bone(body, Zone.Arms, elbow, wrist, 0.045f, 0.045f, ArmBone);
         }
 
-        var bent = Math.Clamp((m.StandHeight - p.Height) / (m.StandHeight - m.CrouchHeight), 0, 1) * (1 - body.Tip);
         foreach (int side in (ReadOnlySpan<int>)[1, -1])
         {
-            var joint = Vector3.Transform(new(0.095f * side, 0, 0), hips);
-            var hip = body.At(joint.X, 0.53f * body.Length, -joint.Z);
-            var foot = body.Flat((0.105f + 0.1f * body.Tip) * side, body.Legs - 0.05f, 0);
-            var (turned, way, lift, tread) = steps.Foot(side);
-            var plant = Spin(turned);
-            if (p.Grounded || p.Limp > 0)
-            {
-                // Standing or kneeling, the left foot is a little ahead; crouching puts it further forward.
-                var stand = new Vector3(0.105f * side, 0, side * MathF.Max(0.17f * bent, 0.07f * steps.Still * (1 - body.Tip)));
-                foot += (Vector3.Transform(stand, plant) - new Vector3(0.105f * side, 0, 0)) * (1 - body.Tip);
-                foot += going * (way * (1 - body.Tip));
-                foot.Y += lift * (1 - body.Tip);
-                // Crawling draws the knees up in turn.
-                foot += new Vector3(side * 0.1f, 0, -0.5f) * (body.Tip * MathF.Max(0, MathF.Cos(steps.Phase(side))) * MathF.Min(1, speed / m.ProneSpeed) * (1 - p.Limp));
-            }
-            else foot += new Vector3(0, 0.16f, side * 0.14f);
-            foot.Y = MathF.Max(float.Lerp(foot.Y, 0.08f, body.Tip), 0.05f);
-            var pole = Vector3.Lerp(Vector3.Transform(new(0.15f * side, 0, -1), plant), new(side, 0.1f, 0), body.Tip);
-            float bone = LegBone * 2;
-            var (knee, ankle) = Limb.Reach(hip, foot, bone, bone, pole);
+            var hip = body.Hip + Vector3.Transform(new(0.095f * side, 0, 0), body.Pelvis);
+            var (foot, pole, sole) = body.Step(side, p, m);
+            var (knee, ankle) = Limb.Reach(hip, foot, LegBone, LegBone, pole);
             knee.Y = MathF.Max(knee.Y, 0.07f);
-            var right = Vector3.Transform(Vector3.UnitX, plant);
-            parts[n++] = Bone(body, Zone.Legs, hip, knee, 0.08f, 0.085f, bone, right);
-            parts[n++] = Bone(body, Zone.Legs, knee, ankle, 0.06f, 0.065f, bone, right);
-            // Heels rise behind and toes come up ahead.
-            var toe = plant * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -body.Tip * 1.2f + (1 - body.Tip) * tread);
-            parts[n++] = body.Place(Zone.Legs, ankle + Vector3.Transform(new(0, -0.005f, -0.045f), toe), new(0.05f, 0.045f, 0.125f), toe);
+            var right = Vector3.Cross(pole, hip - ankle);
+            right = right.LengthSquared() > 1e-6f ? Vector3.Normalize(right) : Vector3.UnitX;
+            parts[n++] = Bone(body, Zone.Legs, hip, knee, 0.08f, 0.085f, LegBone, right);
+            parts[n++] = Bone(body, Zone.Legs, knee, ankle, 0.06f, 0.065f, LegBone, right);
+            parts[n++] = body.Place(Zone.Legs, ankle + Vector3.Transform(new(0, -0.005f, -0.045f), sole), new(0.05f, 0.045f, 0.125f), sole);
         }
         return parts;
     }
@@ -166,75 +136,6 @@ public static class Hitbox
 
     static Part Bone(in Frame body, Zone zone, Vector3 from, Vector3 to, float wide, float deep, float length, Vector3? right = null) =>
         body.Place(zone, (from + to) / 2, new(wide, length / 2 + 0.02f, deep), Limb.Along(from, to, right ?? Vector3.UnitX));
-
-    /// <summary>
-    /// What the feet do. It all follows from the pose, with nothing remembered, so the server, the bots and every screen agree on where the legs are.
-    /// </summary>
-    readonly struct Steps
-    {
-        // Someone standing turns in steps of this much, and keeps their feet planted in between.
-        const float Pivot = MathF.PI / 4;
-        /// <summary>1 standing, 0 walking.</summary>
-        public readonly float Still;
-        /// <summary>How far the hips are turned from where the body faces.</summary>
-        public readonly float Hips;
-        readonly float _stride, _reach, _down, _lift, _along, _right, _left, _rightUp, _leftUp;
-
-        public Steps(in Pose p, float speed, Vector3 going, float tip)
-        {
-            float move = Smooth(speed / 0.8f), live = 1 - p.Limp;
-            Still = (1 - move) * live;
-            _stride = p.Stride;
-            _along = -going.Z;
-            // A foot on the ground stays where it is while the body passes over it, for half of a walk and less of a run.
-            float step = 0.45f + 0.25f * speed;
-            _reach = MathF.Min(0.4f, step / 2) * (0.7f + 0.3f * MathF.Abs(_along)) * move * live;
-            _down = Math.Clamp(0.4f / step, 0.27f, 0.5f);
-            _lift = MathF.Min(0.24f, 0.06f + 0.035f * speed) * move * live;
-
-            // Moving sideways, the hips turn part of the way there; moving back, they turn the other way.
-            float side = MathF.Atan2(-going.X, _along) * 180 / MathF.PI, away = float.Lerp(0.75f, -0.6f, Smooth((MathF.Abs(side) - 95) / 40));
-            float hips = away * -going.X * move * live;
-
-            // The planted feet, and one foot after the other stepping round.
-            float turn = p.Yaw / Pivot, whole = MathF.Floor(turn), part = turn - whole;
-            float first = Smooth((part - 0.3f) / 0.2f), second = Smooth((part - 0.5f) / 0.2f), still = Still * (1 - tip) * (p.Grounded ? 1 : 0);
-            _right = hips + (first - part) * Pivot * still;
-            _left = hips + (second - part) * Pivot * still;
-            _rightUp = first * (1 - first) * 0.16f * still;
-            _leftUp = second * (1 - second) * 0.16f * still;
-            Hips = ((_right + _left) / 2 + hips) / 2 * (1 - tip) + 0.09f * MathF.Sin(p.Stride) * move * live * _along * (1 - tip);
-        }
-
-        public float Phase(int side) => _stride + (side > 0 ? 0 : MathF.PI);
-
-        /// <summary>How far a foot is turned, how far along the way it is, how high, and how it is tipped.</summary>
-        public (float Turn, float Way, float Lift, float Tread) Foot(int side)
-        {
-            float turn = side > 0 ? _right : _left, up = side > 0 ? _rightUp : _leftUp;
-            if (_reach <= 0) return (turn, 0, up, 0);
-            // From 0 to 1: first on the ground going back, then through the air going forward.
-            float at = (Phase(side) / MathF.Tau - 0.5f + _down / 2) % 1;
-            if (at < 0) at++;
-            float way, lift, heel = 0;
-            if (at < _down)
-            {
-                way = 1 - 2 * at / _down;
-                lift = 0;
-            }
-            else
-            {
-                float air = (at - _down) / (1 - _down);
-                way = -MathF.Cos(MathF.PI * air);
-                lift = MathF.Sin(MathF.PI * MathF.Pow(air, 0.75f)) * _lift;
-                heel = MathF.Sin(MathF.PI * MathF.Min(1, air * 1.15f)) * -0.5f * MathF.Max(0, 1 - air * 1.6f);
-            }
-            float behind = MathF.Max(0, -way * _along), ahead = MathF.Max(0, way * _along);
-            lift += 0.09f * Smooth((behind - 0.35f) / 0.65f) * (_reach / 0.4f);
-            float tread = (-0.75f * Smooth((behind - 0.25f) / 0.75f) + 0.3f * Smooth((ahead - 0.4f) / 0.6f) + heel * _along) * (_reach / 0.4f);
-            return (turn, way * _reach, lift + up, tread);
-        }
-    }
 
     /// <summary>Where the middle of the weapon is and how it is turned.</summary>
     public static (Vector3 Centre, Quaternion Turn) Weapon(in Pose p, MovementStats m)
@@ -247,7 +148,7 @@ public static class Hitbox
     static (Vector3 At, Quaternion Turn) Hold(in Pose p, in Frame body)
     {
         float aim = Smooth(p.Aim), low = Smooth(p.Lowered), load = Smooth(Math.Clamp(MathF.Min(p.Reload, 1 - p.Reload) * 7, 0, 1));
-        var hold = Vector3.Lerp(p.Sidearm ? new(0.05f, 0.05f, -0.5f) : new(0.13f, 0, -0.33f), p.Sidearm ? new(0.02f, 0.19f, -0.55f) : new(0.05f, 0.19f, -0.37f), aim);
+        var hold = Vector3.Lerp(p.Sidearm ? new(0.05f, 0.05f, -0.5f) : new(0.13f, 0, -0.33f), p.Sidearm ? new(0.02f, 0.25f, -0.55f) : new(0.045f, 0.245f, -0.37f), aim);
         hold = Vector3.Lerp(hold, new(0.08f, 0.1f, -0.62f), body.Tip);
         var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitX, p.Pitch);
         hold = Vector3.Transform(hold, turn);
@@ -257,7 +158,8 @@ public static class Hitbox
         turn = Quaternion.Slerp(turn, Quaternion.CreateFromYawPitchRoll(0.85f + 0.12f * beat, -0.35f, 0), low);
         hold += new Vector3(-0.03f, 0.03f, 0.03f) * load;
         turn *= Quaternion.CreateFromYawPitchRoll(0.15f * load, 0.4f * load, -0.5f * load);
-        var at = body.At(0, 0.25f * body.Length, 0) + hold;
+        // The weapon rides with the chest, less so when it is held to the eye.
+        var at = body.Rest + body.Sway * (1 - 0.35f * aim) + hold;
         return (at with { Y = MathF.Max(at.Y, 0.14f) }, turn);
     }
 
@@ -273,44 +175,140 @@ public static class Hitbox
         return Vector3.Lerp(hand, guard, Part(0.7f, 0.9f));
     }
 
-    /// <summary>The body's own space: feet at the origin, facing -Z.</summary>
+    /// <summary>
+    /// The body's own space: feet at the origin, facing -Z. The head stays by the camera and the rest hangs from it, moved by the clips in <see cref="Moves"/>.
+    /// It all follows from the pose, with nothing remembered, so the server, the bots and every screen agree.
+    /// </summary>
     readonly struct Frame
     {
-        public readonly Quaternion Facing, Tilt, Bend;
-        public readonly float Tip, Length, Legs, Rise, Roll;
-        readonly Vector3 _feet;
-        readonly float _height, _lean, _slope;
+        // Someone standing turns in steps of this much, and keeps their feet planted in between.
+        const float Pivot = MathF.PI / 4;
+        /// <summary>From standing or crouching to lying down.</summary>
+        public readonly float Tip;
+        public readonly Vector3 Head, Neck, Hip, Spine;
+        /// <summary>Where the chest is when nothing moves it, and how far the clip has moved it from there.</summary>
+        public readonly Vector3 Rest, Sway;
+        public readonly Quaternion Gaze, Chest, Pelvis, Facing;
+        readonly Vector3 _feet, _going;
+        readonly Stand _stand;
+        readonly float _speed, _hips, _reach, _bent, _still, _right, _left, _rightUp, _leftUp;
 
         public Frame(in Pose p, MovementStats m)
         {
-            // Between crouch and prone the body tips forward around the head until it lies behind it.
-            Tip = Math.Clamp((m.CrouchHeight - p.Height) / (m.CrouchHeight - m.ProneHeight), 0, 1);
-            var angle = Tip * 86 * MathF.PI / 180;
-            // The legs unfold only as fast as there is room for them above the ground.
-            Length = MathF.Min(FullHeight, p.Height / MathF.Cos(angle));
-            // Lean slides the upper body sideways, matching the camera, and rolls it.
-            // A crouch folds at the hips, which sit back while the chest comes forward.
-            var bent = Math.Clamp((m.StandHeight - p.Height) / (m.StandHeight - m.CrouchHeight), 0, 1) * (1 - Tip) * (1 - p.Limp);
-            Legs = Length;
-            Length *= 1 + 0.16f * bent;
-            _slope = 0.36f * bent;
-            Bend = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.Atan(_slope));
-            Rise = 0.55f * Length;
-            _lean = p.Lean * m.LeanOffsetM;
-            Roll = MathF.Atan2(_lean, Rise);
             Facing = Quaternion.CreateFromAxisAngle(Vector3.UnitY, p.Yaw);
-            Tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -angle);
-            (_feet, _height) = (p.Position, p.Height);
+            _feet = p.Position;
+            Tip = Math.Clamp((m.CrouchHeight - p.Height) / (m.CrouchHeight - m.ProneHeight), 0, 1);
+            float bent = Math.Clamp((m.StandHeight - p.Height) / (m.StandHeight - m.CrouchHeight), 0, 1), up = 1 - Smooth(Tip);
+
+            _bent = bent;
+            _going = Vector3.Transform(p.Velocity with { Y = 0 }, Quaternion.Conjugate(Facing));
+            _speed = p.Grounded ? _going.Length() : 0;
+            if (_speed > 0.01f) _going /= _speed;
+            float move = Smooth(_speed / 0.9f);
+            _still = (1 - move) * up;
+
+            // Moving sideways, the hips turn part of the way there. Moving back, the same steps run in reverse.
+            float side = MathF.Abs(MathF.Atan2(-_going.X, -_going.Z)) * 180 / MathF.PI, back = Smooth((side - 88) / 34);
+            _hips = float.Lerp(0.8f, -0.65f, back) * -_going.X * move;
+            _stand = Pick(p.Stride, bent, move);
+            if (back > 0) _stand = Stand.Mix(_stand, Reverse(Pick(-p.Stride, bent, move)), back);
+            // Feet on the ground stay where they are: the clip's steps stretch to the speed.
+            float pace = float.Lerp(Pace(_speed), Moves.Sneak.Pace, bent);
+            _reach = move * Math.Clamp((0.45f + 0.25f * _speed) / MathF.PI / pace, 0.5f, 1.35f) + 1 - move;
+
+            // The planted feet, and one foot after the other stepping round.
+            float turn = p.Yaw / Pivot, whole = MathF.Floor(turn), part = turn - whole, still = _still * (p.Grounded ? 1 : 0);
+            float first = Smooth((part - 0.3f) / 0.2f), second = Smooth((part - 0.5f) / 0.2f);
+            _right = _hips + (first - part) * Pivot * still;
+            _left = _hips + (second - part) * Pivot * still;
+            _rightUp = first * (1 - first) * 0.16f * still;
+            _leftUp = second * (1 - second) * 0.16f * still;
+
+            // A clip leans for swinging arms; hands on a weapon hold the chest steadier and more upright.
+            float low = Smooth(p.Lowered), steady = 0.45f + 0.2f * low;
+            float blade = p.Sidearm ? -0.08f : -(0.3f + 0.14f * Smooth(p.Aim) - 0.2f * low);
+            var spine = _stand.Spine;
+            float ahead = MathF.Atan2(-spine.Z, spine.Y) * float.Lerp(0.6f + 0.15f * low, 1, bent), over = spine.X * 0.6f;
+            // Leaning round a corner slides the head and chest sideways, matching the camera.
+            float lean = p.Lean * m.LeanOffsetM * (1 - Tip), roll = MathF.Atan2(lean * 0.65f, Back);
+            var bob = new Vector3(_stand.Hips.X * 0.7f, (_stand.Hips.Y - Middle(bent)) * float.Lerp(0.42f, 0.8f, bent), 0) * up * move + new Vector3(MathF.Sin(p.Breath * 0.37f) * 0.006f, MathF.Sin(p.Breath) * 0.005f, 0) * _still;
+
+            var upright = Spin(blade * up + (_stand.Chest * steady + _hips * 0.25f + MathF.Sin(p.Breath * 0.37f + 1) * 0.02f * _still) * up);
+            var tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -roll - over) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -float.Lerp(ahead, 77 * MathF.PI / 180, Smooth(Tip)));
+            Chest = tilt * upright;
+            Spine = Vector3.Transform(Vector3.UnitY, tilt);
+            Pelvis = Quaternion.Slerp(Quaternion.Normalize(Spin((_right + _left) / 2) * _stand.Pelvis), tilt, Smooth(Tip));
+
+            float drop = Smooth(Tip);
+            Head = new Vector3(lean * 0.87f, p.Height - HeadDown + 0.02f * drop, -0.02f - 0.05f * MathF.Sin(ahead) * up) + bob;
+            // Lying down, the neck is behind the head rather than under it.
+            var neck = new Vector3(lean * 0.65f, p.Height - NeckDown, 0.02f + 0.08f * MathF.Sin(ahead) * up);
+            Rest = Vector3.Lerp(neck - new Vector3(0, 0.105f, 0), new(0, p.Height - 0.25f, 0.34f), drop);
+            Neck = Vector3.Lerp(neck + bob, new(0, p.Height - 0.23f, 0.14f), drop);
+            Sway = bob;
+            Hip = Neck - Spine * Back;
+            if (Hip.Y < 0.12f) Hip = Hip with { Y = 0.12f };
+            Gaze = Quaternion.Slerp(Quaternion.Identity, tilt, 0.12f * up) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, p.Pitch * 0.5f);
         }
 
-        /// <summary>A point on the body, given how far it is to the side, below the top of the head, and ahead.</summary>
-        public Vector3 At(float side, float down, float ahead) =>
-            Flat(side, down, ahead - _slope * MathF.Max(0, down - 0.12f));
+        /// <summary>The clip for this speed, between standing and crouching.</summary>
+        Stand Pick(float cycle, float bent, float move)
+        {
+            Stand tall = default, low = default;
+            if (bent < 1)
+            {
+                float jog = Smooth((_speed - 2) / 1.8f), run = Smooth((_speed - 4.8f) / 1.5f);
+                tall = move <= 0 ? Moves.Idle.Frames[0] : jog <= 0 ? Moves.Walk.At(cycle) : jog < 1 ? Stand.Mix(Moves.Walk.At(cycle), Moves.Jog.At(cycle), jog) : run <= 0 ? Moves.Jog.At(cycle) : Stand.Mix(Moves.Jog.At(cycle), Moves.Sprint.At(cycle), run);
+                if (move is > 0 and < 1) tall = Stand.Mix(Moves.Idle.Frames[0], tall, move);
+            }
+            if (bent > 0)
+            {
+                low = move <= 0 ? Moves.Kneel.Frames[0] : Moves.Sneak.At(cycle);
+                if (move is > 0 and < 1) low = Stand.Mix(Moves.Kneel.Frames[0], low, move);
+            }
+            return bent <= 0 ? tall : bent >= 1 ? low : Stand.Mix(tall, low, bent);
+        }
 
-        /// <summary>The same without the fold of a crouch, for feet.</summary>
-        public Vector3 Flat(float side, float down, float ahead) =>
-            Vector3.Transform(new Vector3(side, -down, -ahead), Tilt)
-            + new Vector3(_lean * (MathF.Max(0, Rise - down) / Rise), _height - (0.11f + 0.17f * MathF.Min(1, down / 0.8f)) * Tip, -0.1f * Tip);
+        static float Pace(float speed) => float.Lerp(float.Lerp(Moves.Walk.Pace, Moves.Jog.Pace, Smooth((speed - 2) / 1.8f)), Moves.Sprint.Pace * 1.12f, Smooth((speed - 4.8f) / 1.5f));
+
+        // Where the hips are on average, so that only their movement counts.
+        float Middle(float bent) => float.Lerp(float.Lerp(float.Lerp(-0.024f, -0.073f, Smooth((_speed - 2) / 1.8f)), -0.061f, Smooth((_speed - 4.8f) / 1.5f)), -0.405f, bent);
+
+        /// <summary>Steps run backward are taken away from where the clip goes, so what was ahead is now behind.</summary>
+        static Stand Reverse(Stand s)
+        {
+            static Leg Turned(Leg l) => l with { Ankle = l.Ankle * new Vector3(1, 1, -1) };
+            (s.Right, s.Left) = (Turned(s.Right), Turned(s.Left));
+            s.Spine.Z *= -0.2f;
+            return s;
+        }
+
+        /// <summary>Where a foot goes, where its knee points, and how the sole is turned.</summary>
+        public (Vector3 Foot, Vector3 Knee, Quaternion Sole) Step(int side, in Pose p, MovementStats m)
+        {
+            var leg = side > 0 ? _stand.Right : _stand.Left;
+            var plant = Spin(side > 0 ? _right : _left);
+            float flat = Smooth(Tip), moving = 1 - _still;
+            // Along the way the body goes when moving, and where the hips face when not.
+            var ahead = Vector3.Normalize(Vector3.Lerp(Vector3.Transform(-Vector3.UnitZ, plant), _speed > 0.01f ? _going : -Vector3.UnitZ, Smooth(_speed / 0.9f)) + new Vector3(0, 0, -1e-4f));
+            var foot = Vector3.Transform(new(MathF.Max(leg.Ankle.X * side, 0.03f) * side, 0, 0), plant) + ahead * (-leg.Ankle.Z * _reach * (1 - 0.4f * _still * (1 - _bent)));
+            // Standing feet are under the body, moving ones under the hips.
+            foot += (Hip * 0.75f) with { Y = 0 } * moving + Vector3.Transform(new(0, 0, 0.03f), plant) * _still;
+            foot.Y = 0.05f + MathF.Max(0, leg.Ankle.Y) + (side > 0 ? _rightUp : _leftUp);
+            var sole = Quaternion.Normalize(plant * leg.Foot);
+            if (!p.Grounded) foot = new(0.1f * side, 0.2f + 0.08f * side, 0.1f * side);
+            var knee = Vector3.Transform(leg.Knee, plant);
+            if (flat > 0)
+            {
+                // Lying down, legs trail behind, and crawling draws the knees up in turn.
+                float draw = MathF.Max(0, MathF.Cos(p.Stride + (side > 0 ? 0 : MathF.PI))) * MathF.Min(1, _speed / m.ProneSpeed);
+                var trail = new Vector3(0.2f * side + side * 0.12f * draw, 0.08f, Hip.Z + 0.75f - 0.45f * draw);
+                foot = Vector3.Lerp(foot, trail, flat);
+                knee = Vector3.Lerp(knee, new(side, 0.1f, 0), flat);
+                sole = Quaternion.Slerp(sole, Spin(-0.5f * side) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -1.2f), flat);
+            }
+            return (foot, knee, sole);
+        }
 
         public Part Place(Zone zone, Vector3 centre, Vector3 half, Quaternion turn) =>
             new(zone, _feet + Vector3.Transform(centre with { Y = MathF.Max(centre.Y, 0.05f) }, Facing), half, Facing * turn);

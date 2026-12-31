@@ -310,7 +310,7 @@ public sealed class Shapes
             for (int k = 0; k < around; k++) Quad(ids[i, k], ids[i, k + 1], ids[i + 1, k + 1], ids[i + 1, k]);
     }
 
-    const ulong AtRest = ((ulong)Mesh.ArrayCustomFormat.RgbFloat << (int)Mesh.ArrayFormat.FormatCustom0Shift) | ((ulong)Mesh.ArrayCustomFormat.RgbFloat << (int)Mesh.ArrayFormat.FormatCustom1Shift);
+    internal const ulong AtRest = ((ulong)Mesh.ArrayCustomFormat.RgbFloat << (int)Mesh.ArrayFormat.FormatCustom0Shift) | ((ulong)Mesh.ArrayCustomFormat.RgbFloat << (int)Mesh.ArrayFormat.FormatCustom1Shift);
 
     /// <summary>One mesh for each patch, with simpler versions made for use further away.</summary>
     public IEnumerable<ArrayMesh> Meshes(Style style, bool moves = false)

@@ -38,6 +38,7 @@ public partial class Gallery(Main game) : Node
         // One walk cycle each, to check how bodies move.
         new("walk", new(-1.2f, 1.2f, 30.9f), new(-1.2f, 0.95f, 26), 0, [.. Enumerable.Range(0, 8).Select(i => new Person(new(-4.55f + i * 0.95f, 0, 26.6f), -Mathf.Pi / 2, i % 2 == 1, 1, Stance.Stand, i * Mathf.Tau / 8, 2.2f, 0, 0))], 42, false),
         new("sprint", new(-1.2f, 1.2f, 30.9f), new(-1.2f, 0.95f, 26), 0, [.. Enumerable.Range(0, 8).Select(i => new Person(new(-4.55f + i * 0.95f, 0, 26.6f), -Mathf.Pi / 2, i % 2 == 1, 0, Stance.Stand, i * Mathf.Tau / 8, 5.6f, 0, 1))], 42, false),
+        new("jog", new(-1.2f, 1.2f, 30.9f), new(-1.2f, 0.95f, 26), 0, [.. Enumerable.Range(0, 8).Select(i => new Person(new(-4.55f + i * 0.95f, 0, 26.6f), -Mathf.Pi / 2, i % 2 == 1, 0, Stance.Stand, i * Mathf.Tau / 8, 4.4f, 0, 0))], 42, false),
         new("strafe", new(-1.2f, 1.2f, 30.9f), new(-1.2f, 0.95f, 26), 0, [.. Enumerable.Range(0, 8).Select(i => new Person(new(-4.55f + i * 0.95f, 0, 26.6f), Mathf.Pi, i % 2 == 1, 1, Stance.Stand, i * Mathf.Tau / 8, 2.5f, Mathf.Pi / 2, 0))], 42, false),
         new("sneak", new(-1.2f, 1.2f, 30.9f), new(-1.2f, 0.95f, 26), 0, [.. Enumerable.Range(0, 8).Select(i => new Person(new(-4.55f + i * 0.95f, 0, 26.6f), -Mathf.Pi / 2, i % 2 == 1, 1, Stance.Crouch, i * Mathf.Tau / 8, 1.4f, 0, 0))], 42, false),
         new("turning", new(-1.2f, 1.2f, 30.9f), new(-1.2f, 0.95f, 26), 0, [.. Enumerable.Range(0, 8).Select(i => new Person(new(-4.55f + i * 0.95f, 0, 26.6f), Mathf.Pi + i * Mathf.Pi / 28, i % 2 == 1, 1, Stance.Stand, i * Mathf.Tau / 8, 0, 0, 0))], 42, false),
@@ -107,7 +108,7 @@ public partial class Gallery(Main game) : Node
         await Frame();
         if (shot == "hands")
         {
-            (eye.Position, eye.Fov) = (new(1.6f, 1.6f, 27), 74);
+            (eye.Position, eye.Fov) = (new(-3.4f, 1.6f, 12.5f), 74);
             var p = PlayerState.Spawn(eye.Position.N(), m);
             p.Grounded = true;
             var g = Arms.Fresh(kit).Primary;
@@ -154,7 +155,7 @@ public partial class Gallery(Main game) : Node
             Add(new(4.4f, 0, 27.0f), Mathf.Pi, true, 2.1f, -Mathf.Pi / 2);
             Add(new(9.5f, 0, 25.9f), -right, true, 4.4f, 0, 0, 0);
         }
-        else for (int i = 0; i < 5; i++) Add(new(-4.4f + i * 1.6f + (i == 4 ? 2.6f : 0), 0, 26.4f + i % 2 * 0.5f), i == 4 ? Mathf.Pi / 2 : Mathf.Pi + (i - 2) * 0.3f, i % 2 == 1, i == 4 ? 4.6f : 0, 0, i == 2 ? m.CrouchHeight : 0, 1, 0, 0.5f + i * 0.45f);
+        else for (int i = 0; i < 5; i++) Add(new(-4.4f + i * 1.6f + (i == 4 ? 1.6f : 0), 0, i == 4 ? 25.2f : 26.4f + i % 2 * 0.5f), i == 4 ? Mathf.Pi / 2 : Mathf.Pi + (i - 2) * 0.3f, i % 2 == 1, i == 4 ? 4.6f : 0, 0, i == 2 ? m.CrouchHeight : 0, 1, 0, i == 4 ? 1 : 0.5f + i * 0.4f);
         for (float t = 0; t < (shot == "passing" ? 5 : 4.5f); t += dt)
         {
             for (int i = 0; i < people.Count; i++)
@@ -178,8 +179,8 @@ public partial class Gallery(Main game) : Node
     async Task Hands(Camera3D eye, GunView gun, Kit kit, Rules rules, string folder)
     {
         game.ShowPlace(rules.Map);
-        (eye.Position, eye.Fov) = (new(1.6f, 1.6f, 21.5f), 74);
-        eye.LookAt(new(1.6f, 1.4f, 9.5f));
+        (eye.Position, eye.Fov) = (new(-2, 1.6f, 14), 74);
+        eye.LookAt(new(-2, 1.4f, 2));
         var state = PlayerState.Spawn(default, kit.Movement);
         state.Grounded = true;
         async Task Take(string name, float aim = 0, float lowered = 0, float reload = 0, float away = 0, float blocked = 0, float pace = 0, float stride = 0, float fired = 0, bool empty = false, float lean = 0)
@@ -208,8 +209,8 @@ public partial class Gallery(Main game) : Node
         await Take("06firedaim", aim: 1, fired: 0.03f);
         await Take("07away", away: 0.5f);
         await Take("08blocked", blocked: 1);
-        for (int i = 0; i < 8; i++) await Take($"1{i}reload", reload: 0.08f + i * 0.12f);
-        for (int i = 0; i < 3; i++) await Take($"2{i}empty", reload: 0.72f + i * 0.07f, empty: true);
+        foreach (float at in new[] { 0.05f, 0.11f, 0.17f, 0.22f, 0.27f, 0.35f, 0.43f, 0.5f, 0.56f, 0.6f, 0.65f, 0.73f, 0.8f, 0.9f }) await Take($"1reload{at:0.00}", reload: at);
+        foreach (float at in new[] { 0.17f, 0.22f, 0.3f, 0.7f, 0.77f, 0.815f, 0.84f, 0.91f }) await Take($"2empty{at:0.00}", reload: at, empty: true);
     }
 
     async Task Run()
@@ -235,7 +236,7 @@ public partial class Gallery(Main game) : Node
         if (args.Contains("--hands")) { await Hands(eye, gun, kit, rules, folder); return; }
         foreach (var scene in Scenes)
         {
-            if (only == "" && scene.Name is "crowd" or "walk" or "sprint" or "strafe" or "sneak" or "turning" or "retreat" or "falling" or "fallen" or "reloading" or "prone") continue;
+            if (only == "" && scene.Name is "crowd" or "walk" or "sprint" or "jog" or "strafe" or "sneak" or "turning" or "retreat" or "falling" or "fallen" or "reloading" or "prone") continue;
             if (only != "" && !only.Split(',').Contains(scene.Name)) continue;
             var map = scene.Name == "depot" ? "match.depot" : scene.Name.StartsWith("harbor") ? "match.harbor_skirmish" : "match.market";
             if (map != shown) { game.ShowPlace(Rules.Build(rules.Store, shown = map).Map); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }

@@ -22,7 +22,7 @@ public partial class Figure : Node3D
     const float Lies = 10;
     Vector3 _push, _gunGoing;
     Ragdoll? _body;
-    float _dead, _flinch, _flash, _bolt, _floor;
+    float _dead, _flinch, _flash, _bolt, _floor, _breath = GD.Randf() * 40;
 
     public static Color Cloth(int id) => Colors[id % Colors.Length];
 
@@ -84,7 +84,7 @@ public partial class Figure : Node3D
     {
         var m = kit.Movement;
         var last = _pose.Stride;
-        if (alive) (_pose, _dead, _body) = (pose, 0, null);
+        if (alive) (_pose, _dead, _body, _breath) = (pose with { Breath = _breath }, 0, null, _breath + dt * 1.6f);
         else Collapse(m, dt);
         Visible = _dead < Lies;
         if (!Visible) return false;

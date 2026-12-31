@@ -4,7 +4,8 @@ using Resurgency.Sim;
 namespace Resurgency.Game;
 
 /// <summary>
-/// A body going down: joints that fall, held apart by bones and stopped by the floor and walls. Only for drawing, nobody can hit it.
+/// A body going down: joints that fall, held apart by bones and stopped by the floor and walls. For the first moments muscles still work:
+/// the legs give way rather than vanish, the hands come up to the wound or out to the ground, and nothing flaps. Only for drawing, nobody can hit it.
 /// </summary>
 public sealed class Ragdoll
 {
@@ -18,11 +19,17 @@ public sealed class Ragdoll
     readonly float[] _floor = new float[Joints];
     readonly Basis[] _turns;
     readonly Transform3D[] _parts;
+    readonly float _twist, _legs, _hurt;
+    readonly bool _reaches;
     float _time, _owed;
 
     /// <param name="push">How the last hit moves the upper body, in m/s.</param>
     public Ragdoll(Part[] parts, Vector3 velocity, Vector3 push, float twist)
     {
+        // How long the legs hold for, how long the arms still act, and whether they go out to the ground.
+        float chance = Mathf.Abs(twist) % 0.1f * 10;
+        (_twist, _legs, _hurt) = (twist, Mathf.Lerp(0.2f, 0.4f, chance) * (push.Length() > 3.5f ? 0.5f : 1), Mathf.Lerp(0.6f, 1.1f, 1 - chance));
+        _reaches = (velocity + push * 0.6f).Dot(-new Basis(new Quaternion(parts[1].Turn.X, parts[1].Turn.Y, parts[1].Turn.Z, parts[1].Turn.W)).Z) > 0.8f;
         _parts = [.. parts.Select(p => new Transform3D(new Basis(new Quaternion(p.Turn.X, p.Turn.Y, p.Turn.Z, p.Turn.W).Normalized()), p.Centre.G()))];
         _turns = [.. _parts.Select(p => p.Basis)];
         Vector3 End(int part, int way) => _parts[part].Origin + _parts[part].Basis.Y * (way * (parts[part].Half.Y - 0.02f));
@@ -117,6 +124,7 @@ public sealed class Ragdoll
             _was[i] = _at[i];
             _at[i] += going + Vector3.Down * (9.8f * Step * Step);
         }
+        Muscles();
         float grown = Mathf.Min(1, _time / 0.4f);
         for (int round = 0; round < 6; round++)
         {
@@ -141,6 +149,64 @@ public sealed class Ragdoll
                 if (behind > 0) { _at[KneeR + s] -= body.Z * (behind * 0.6f); _at[HipR + s] += body.Z * (behind * 0.2f); }
             }
             for (int i = 0; i < Joints; i++) _at[i].Y = Mathf.Max(_at[i].Y, _floor[i] + Thick[i]);
+        }
+    }
+
+    /// <summary>What a living body still does while it falls. All of it fades.</summary>
+    void Muscles()
+    {
+        // Joints resist being swung, a lot at first and always a little, so limbs follow the body instead of flapping.
+        float stiff = 0.03f + 0.09f * Mathf.Exp(-_time * 2.2f);
+        foreach (var (a, b, _, _, least) in _bones)
+        {
+            if (least) continue;
+            var apart = (_at[b] - _was[b] - _at[a] + _was[a]) * (stiff * 0.5f);
+            float weightA = Heavy(a) ? 0.4f : 1, weightB = Heavy(b) ? 0.4f : 1;
+            _was[a] -= apart * weightA;
+            _was[b] += apart * weightB;
+        }
+        var body = Trunk();
+        Vector3 top = (_at[ShoulderR] + _at[ShoulderL]) / 2, ahead = -body.Z;
+        void Pull(int joint, Vector3 to, float strength) => _at[joint] += ((to - _at[joint]) * strength).LimitLength(5 * Step);
+
+        // The neck holds the head up to begin with, and never lets it hang right back.
+        Pull(Head, top + body.Y * 0.27f + ahead * 0.05f, 0.015f + 0.1f * Mathf.Exp(-_time * 2.5f));
+
+        // One leg gives way before the other, so the body turns as it sinks.
+        for (int s = 0; s <= 3; s += 3)
+        {
+            float holds = _legs * (s == 0 == _twist > 0 ? 0.6f : 1.25f);
+            if (_time > holds || _at[AnkleR + s].Y > _floor[AnkleR + s] + 0.2f) continue;
+            float carried = (1 - _time / holds) * 9.8f * Step * Step;
+            _at[HipR + s].Y += carried * 1.7f;
+            _at[ShoulderR + s].Y += carried * 0.9f;
+        }
+
+        // Knees fold and the hips drop between them, rather than the whole body tipping over like a plank.
+        float fold = Mathf.Min(1, _time / 0.15f) * Mathf.Clamp(1.6f - _time / 0.6f, 0, 1);
+        for (int s = 0; s <= 3; s += 3)
+        {
+            bool weak = s == 0 == _twist > 0;
+            _at[KneeR + s] += (ahead * (weak ? 26 : 17) + body.X * ((s == 0 ? 1 : -1) * 4)) * (fold * Step * Step);
+            _at[HipR + s] -= ahead * ((weak ? 7 : 4) * fold * Step * Step);
+        }
+        // Nobody is left sitting up: what still stands leans over to one side.
+        if (_time > 0.45f && body.Y.Y > 0.25f)
+            for (int s = 0; s <= 3; s += 3) _at[ShoulderR + s] += (body.X * (_twist > 0 ? 1 : -1) * 5 + ahead * (_reaches ? 5 : 2)) with { Y = 0 } * (Step * Step);
+
+        float acts = Mathf.Clamp(1 - _time / _hurt, 0, 1) * Mathf.Min(1, _time / 0.12f);
+        if (acts <= 0) return;
+        // It folds over the wound a little.
+        for (int s = 0; s <= 3; s += 3) _at[ShoulderR + s] += ahead * (acts * (_reaches ? 0.5f : 2.2f) * Step * Step);
+        bool near = top.Y - _floor[ShoulderR] < 1.15f;
+        for (int s = 0; s <= 3; s += 3)
+        {
+            var side = body.X * (s == 0 ? 1 : -1);
+            // Going down forwards the arms go out to break the fall. Otherwise one hand goes to the wound and the other trails.
+            var hand = _reaches && near ? _at[ShoulderR + s] + ahead * 0.3f + side * 0.12f + Vector3.Down * 0.25f
+                : top - body.Y * (s == 0 == _twist > 0 ? 0.26f : 0.42f) + ahead * 0.2f + side * (s == 0 == _twist > 0 ? -0.03f : 0.2f);
+            Pull(WristR + s, hand, 0.06f * acts);
+            Pull(ElbowR + s, _at[ShoulderR + s] - body.Y * 0.2f + side * 0.14f + ahead * 0.06f, 0.03f * acts);
         }
     }
 
