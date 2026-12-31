@@ -13,6 +13,8 @@ public static class Leaving
     public static void Leave(this SceneTree tree, int code = 0)
     {
         (tree.CurrentScene as Main)?.HangUp();
+        // A recording is only finished by the engine's own way out.
+        if (OS.HasFeature("movie")) { tree.Quit(code); return; }
         // The usual exit still runs the engine's last clean-up while its audio and other threads carry on, which can crash too.
         try
         {
