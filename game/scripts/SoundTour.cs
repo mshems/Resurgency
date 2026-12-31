@@ -19,7 +19,9 @@ public partial class SoundTour(Main game, bool check) : Node
 
     public override async void _Ready()
     {
-        for (int i = 0; i < 300 && !game.Playing; i++) await Tick();
+        // Joining takes real time, while a check runs through its frames much faster.
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (!game.Playing && clock.ElapsedMilliseconds < 20000) await Tick();
         game.ShowForShot(false);
         if (OS.GetCmdlineUserArgs().Contains("--blind")) GetViewport().Disable3D = true;
         game.Script = () =>
