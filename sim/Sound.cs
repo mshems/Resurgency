@@ -27,7 +27,7 @@ public sealed class GunSound
 
 public sealed class ShotStats
 {
-    /// <summary>Uses recordings of real guns where there are any (the files that start with real_), otherwise the made-up ones.</summary>
+    /// <summary>Uses recordings of real guns for loud shots, otherwise the made-up ones.</summary>
     public bool Recorded { get; init; } = true;
     /// <summary>Your own weapon, and everyone else's heard from within reach.</summary>
     [Limits(-60, 12)] public float OwnDb { get; init; } = -5;
@@ -92,6 +92,8 @@ public sealed class SoundStats
     [Limits(0, 24)] public float FallDb { get; init; } = 6;
     /// <summary>Sounds that would be quieter than this are left out.</summary>
     [Limits(-120, 0)] public float SilentDb { get; init; } = -58;
+    /// <summary>Uses recordings for everything else that has any: suppressed shots, blasts, steps, reloads and impacts.</summary>
+    public bool Recorded { get; init; } = true;
     public ShotStats Shots { get; init; } = new();
     public CrackStats Crack { get; init; } = new();
     public RoomStats Room { get; init; } = new();
@@ -104,6 +106,8 @@ public sealed class SoundStats
 
     static readonly SoundLevel Plain = new();
     static readonly GunSound PlainGun = new();
+    /// <summary>Whether this sound should come from a recording, a file that starts with real_, if there is one.</summary>
+    public bool Real(string name) => Guns.Values.Any(g => name == g.Sample + "_own" || name == g.Sample + "_near" || name == g.Sample + "_far") ? Shots.Recorded : Recorded;
     public SoundLevel Level(string name) => Sounds.GetValueOrDefault(name) ?? Plain;
     public GunSound Gun(string caliber) => Guns.GetValueOrDefault(caliber) ?? PlainGun;
 
