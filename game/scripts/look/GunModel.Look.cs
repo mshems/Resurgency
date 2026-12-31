@@ -19,7 +19,7 @@ public partial class GunModel
     {
         float barrel = w.BarrelMm / 1000, guard = w.Look.GuardMm / 1000, stock = w.Look.StockMm / 1000, mag = w.Look.MagazineMm / 1000;
         const float front = -0.085f, bore = -0.058f;
-        Color metal = style.Pick("3a4450", "3f4145"), dark = style.Pick("2a313a", "2c2e30"), fit = style.Pick(tint.Lightened(0.12f).ToHtml(false), tint.Darkened(0.02f).ToHtml(false)), worn = style.Pick("8f9aa5", "7d7d7a");
+        Color metal = new Color("3f4145"), dark = new Color("2c2e30"), fit = tint.Darkened(0.02f), worn = new Color("7d7d7a");
         const Surface G = Surface.Gear;
         var key = $"{style.Name}/{w.BarrelMm}/{w.Look.GuardMm}/{w.Look.StockMm}/{w.Look.MagazineMm}/{w.Look.Tint}/{optic}";
         Guard = Guard with { Z = front - guard * 0.55f };
@@ -94,10 +94,10 @@ public partial class GunModel
         var m = new Shapes();
         var line = Enumerable.Range(0, 7).Select(i => { float t = i / 6f; return new Vector2(-0.036f - 0.030f * t * t, -0.094f - (mag - 0.02f) * t); }).ToArray();
         Vector2[] outline = [.. line.Select(p => p + new Vector2(0.027f, 0)), .. line.Reverse().Select(p => p + new Vector2(-0.027f, 0.004f))];
-        m.Plate(G, outline, 0, 0.0235f, style.Pick("55606b", "47484a"), 0.003f);
+        m.Plate(G, outline, 0, 0.0235f, new Color("47484a"), 0.003f);
         foreach (int side in new[] { -1, 1 })
             foreach (float off in new[] { -0.013f, 0.0f, 0.013f })
-                m.Tube(G, [.. line.Skip(2).Take(4).Select(p => new Vector3(0.0112f * side, p.Y, p.X + off))], [0.0022f], style.Pick("55606b", "47484a"), 6);
+                m.Tube(G, [.. line.Skip(2).Take(4).Select(p => new Vector3(0.0112f * side, p.Y, p.X + off))], [0.0022f], new Color("47484a"), 6);
         m.Box(G, new(0, line[^1].Y - 0.003f, line[^1].X), new(0.028f, 0.009f, 0.062f), dark, 0.003f, 0, false, 0, new Basis(Vector3.Right, 0.12f));
         m.Tube(Surface.Metal, [new(0, -0.089f, -0.012f), new(0, -0.089f, -0.042f), new(0, -0.089f, -0.047f), new(0, -0.089f, -0.06f)], [0.0046f, 0.0046f, 0.003f, 0.0008f], Brass, 10);
 

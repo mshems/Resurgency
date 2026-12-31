@@ -34,10 +34,10 @@ public static class People
     }
 
     /// <summary>A person as one skinned mesh, so a crowd stays cheap to draw. Bones are the hit boxes, in their usual order.</summary>
-    public static Skeleton3D Person(int id, bool foe, Color team, Armor armor, MovementStats m, Style style)
+    public static Skeleton3D Person(int id, bool foe, Color team, Color? uniform, Armor armor, MovementStats m, Style style)
     {
         int kind = foe ? id % 4 : 0;
-        var key = $"{style.Name}/{foe}/{kind}/{(foe ? "" : team.ToHtml())}/{armor.Name}";
+        var key = $"{style.Name}/{foe}/{kind}/{(foe ? "" : team.ToHtml())}/{uniform?.ToHtml()}/{armor.Name}";
         var rest = Rest(m, out var parts, out var j);
         if (!Made.TryGetValue(key, out var made))
         {
@@ -47,10 +47,10 @@ public static class People
                 int bone = i;
                 s.Follow = _ => (bone, bone, 0);
                 s.Place = rest[i];
-                Part(s, i, parts[i].Half.G(), foe, kind, team, armor, parts[i].Zone, style);
+                Part(s, i, parts[i].Half.G(), foe, kind, team, uniform, armor, parts[i].Zone, style);
             }
             s.Place = Transform3D.Identity;
-            Body(s, foe, kind, style, j);
+            Body(s, foe, kind, uniform, style, j);
             var skin = new Skin();
             for (int i = 0; i < rest.Length; i++) skin.AddBind(i, rest[i].AffineInverse());
             Made[key] = made = (s.Meshes(style, true).Single(), skin);
@@ -61,20 +61,20 @@ public static class People
         return bones;
     }
 
-    static readonly string[][] Shirts = [["a5523c", "7a5648"], ["4f6478", "5c6670"], ["8a6a3f", "7d6a4c"], ["6a4f63", "5d5350"]], Pants = [["4f5866", "55565a"], ["7a6a4f", "6d6250"], ["3f4a45", "4a4c46"], ["6b5a48", "5c5145"]];
+    static readonly string[] Shirts = ["7a5648", "5c6670", "7d6a4c", "5d5350"], Pants = ["55565a", "6d6250", "4a4c46", "5c5145"];
 
-    static (Color Shirt, Color Trousers) Clothes(bool foe, int kind, Style style)
+    static (Color Shirt, Color Trousers) Clothes(bool foe, int kind, Color? faction)
     {
-        if (foe) return (style.Pick(Shirts[kind][0], Shirts[kind][1]), style.Pick(Pants[kind][0], Pants[kind][1]));
-        var uniform = style.Pick("8f9f78", "8f8f74");
-        return (uniform, uniform.Darkened(0.1f));
+        Color shirt = new(foe ? Shirts[kind] : "8f8f74"), trousers = foe ? new(Pants[kind]) : shirt.Darkened(0.1f);
+        // With two sides, each leans toward its own color, enough to tell them apart across a street.
+        return faction is { } c ? (shirt.Lerp(c, 0.55f), trousers.Lerp(c.Darkened(0.3f), 0.3f)) : (shirt, trousers);
     }
 
     /// <summary>Everything soft: one skin of cloth over trunk, arms and legs that bends at the joints.</summary>
-    static void Body(Shapes s, bool foe, int kind, Style style, Vector3[] j)
+    static void Body(Shapes s, bool foe, int kind, Color? faction, Style style, Vector3[] j)
     {
         const Surface F = Surface.Cloth;
-        var (shirt, trousers) = Clothes(foe, kind, style);
+        var (shirt, trousers) = Clothes(foe, kind, faction);
         static float Blend(float v, float a, float b) { float t = Mathf.Clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
         (int, int, float) Trunk(Vector3 p) => p.Y < 0.88f ? (3, 2, Blend(p.Y, 0.76f, 0.88f)) : p.Y < 1.3f ? (2, 1, Blend(p.Y, 1.04f, 1.2f)) : (1, 0, Blend(p.Y, 1.45f, 1.56f));
         s.Follow = Trunk;
@@ -123,13 +123,13 @@ public static class People
     }
 
     /// <summary>Gear and hands that go with one hit box.</summary>
-    static void Part(Shapes s, int index, Vector3 half, bool foe, int kind, Color team, Armor armor, Zone zone, Style style)
+    static void Part(Shapes s, int index, Vector3 half, bool foe, int kind, Color team, Color? faction, Armor armor, Zone zone, Style style)
     {
         const Surface F = Surface.Cloth, G = Surface.Gear;
         // Friends wear a uniform, a helmet and a team color on the arms. Foes wear mixed clothes, a wrapped head and no color.
-        var (shirt, trousers) = Clothes(foe, kind, style);
-        Color skin = style.Pick("d9a27a", "a87a5c"),
-            gear = foe ? style.Pick("5a4a36", "4a4234") : style.Pick("5f6b4a", "62634c"), dark = style.Pick("33363a", "2b2a28"), scarf = kind switch { 1 => style.Pick("4a4f55", "46443f"), 2 => style.Pick("c9563f", "8f5a48"), 3 => style.Pick("9aa08a", "85856f"), _ => style.Pick("e8d9b8", "b5a688") };
+        var (shirt, trousers) = Clothes(foe, kind, faction);
+        Color skin = new Color("a87a5c"),
+            gear = foe ? new Color("4a4234") : new Color("62634c"), dark = new Color("2b2a28"), scarf = kind switch { 1 => new Color("46443f"), 2 => new Color("8f5a48"), 3 => new Color("85856f"), _ => new Color("b5a688") };
         bool worn = armor.Over(zone) is not null;
         float hx = half.X, hy = half.Y, hz = half.Z;
         switch (index)
@@ -214,12 +214,12 @@ public static class People
                 break;
             case 11 or 14:
                 if (!foe) { s.Blob(G, new(0, hy * 0.9f, -hz * 0.72f), new(0.053f, 0.07f, 0.036f), dark, 0.35f, 14, 9); Ring(s, F, new(0, hy * 0.72f, 0.004f), 0.07f, 0.072f, 0.006f, dark, 0, 0); }
-                var leather = foe ? style.Pick("7a5a3c", "5f4a38") : style.Pick("9a7a52", "82694c");
+                var leather = foe ? new Color("5f4a38") : new Color("82694c");
                 s.Tube(F, [new(0, -hy + 0.17f, 0.003f), new(0, -hy + 0.09f, 0.002f), new(0, -hy + 0.02f, 0), new(0, -hy - 0.02f, 0)], [0.058f, 0.053f, 0.05f, 0.05f], leather, 14);
                 Ring(s, F, new(0, -hy + 0.165f, 0.003f), 0.057f, 0.058f, 0.007f, leather.Darkened(0.15f), 0, 0);
                 break;
             case 12 or 15:
-                var boot = foe ? style.Pick("7a5a3c", "5f4a38") : style.Pick("9a7a52", "82694c");
+                var boot = foe ? new Color("5f4a38") : new Color("82694c");
                 s.Blob(G, new(0, 0.0f, -0.012f), new(hx * 0.94f, hy * 0.98f, hz * 0.98f), boot, 0.28f, 18, 10, null, 0.8f, 1.02f);
                 s.Blob(G, new(0, 0.04f, 0.05f), new(hx * 0.93f, 0.06f, 0.062f), boot, 0.2f, 14, 8);
                 s.Blob(G, new(0, -hy + 0.012f, -0.008f), new(hx * 1.0f, 0.016f, hz * 1.02f), new("231f1c"), 0.4f, 18, 5);
@@ -282,7 +282,7 @@ public static class People
     {
         var node = new Node3D();
         var s = new Shapes();
-        Color cloth = style.Pick("8f9f78", "85866a"), glove = style.Pick("4a4f55", "4a463e");
+        Color cloth = new Color("85866a"), glove = new Color("4a463e");
         const Surface F = Surface.Cloth, G = Surface.Gear;
         switch (piece % 3)
         {

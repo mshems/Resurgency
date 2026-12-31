@@ -110,6 +110,17 @@ public partial class SelfTest(Main game, bool shots) : Node
         // The practice dummies, one per armor level, with armor-piercing and hollow-point.
         await Dummies("loadout.breacher", ["Dummy (none)", "Dummy (soft)", "Dummy (plate)"], hurt: true);
         await Dummies("loadout.scout", ["Dummy (soft)", "Dummy (plate)", "Dummy (heavy)"], hurt: false);
+
+        // Changing the look in the middle of a match swaps the whole place out underfoot.
+        foreach (var look in new[] { "day", "dusk", "plain" })
+        {
+            game.Teleport(new(-8, 1.6f, -9.2f), 0);
+            await Play(0.2f, default);
+            game.ChangeLook(look, high: look == "day");
+            float lowest = 9;
+            for (int i = 0; i < 5; i++) { await Play(0.1f, default); lowest = Math.Min(lowest, game.Player.Position.Y); }
+            Expect($"stays standing when the look changes to {look}", lowest > 1.55f && (Style.Now?.Name ?? "plain") == look);
+        }
         GD.Print(_failed == 0 ? "SELFTEST PASSED" : $"SELFTEST FAILED: {_failed}");
     }
 

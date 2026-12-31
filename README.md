@@ -2,7 +2,7 @@
 
 An original tactical FPS prototype with its own maps, weapons, art and audio. Its movement aims for the weighty, Source-like feel of Insurgency (2014).
 
-Built so far: movement, online play, gunplay, loadouts, co-op rounds against bots, and rounds between two sides with bots on both, all with placeholder shapes. Real art comes later.
+Built so far: movement, online play, gunplay, loadouts, co-op rounds against bots, and rounds between two sides with bots on both. Maps, people and rifles are drawn in a dusty, sun-bleached style, by day or at dusk.
 
 ## Play
 
@@ -11,6 +11,8 @@ Built so far: movement, online play, gunplay, loadouts, co-op rounds against bot
 **Alone:** pick a match and choose Play alone. *Depot assault* and *Market assault* are rounds against bots: stand inside the ring at each of the three points until it is taken. Each round starts with a short countdown and ends with the scores, where number keys vote for the next match and for how good the bots are. Magazines are limited: a partly used one goes back in the pouch, and taking a point fills everything up again. *Depot skirmish* and *Market skirmish* are rounds between two sides over the same three points: hold all of them, or outlast the other side. The middle point has to be held before the far one can be taken, the fallen come back together in waves, and bots fill every place that players do not take. In the test yard, the COVER lane shows what each material stops, and the ARMOR lane has a dummy for each armor level.
 
 **With friends:** one person runs the server or chooses Host from this PC. Everyone else types that address, and the password if there is one, and chooses Join server. All copies must be the same version.
+
+**Look and frame rate:** the menu has *Look* (Day, Dusk, or the plain test boxes) and *Picture quality*. Both can be changed in the middle of a match. Low quality leaves out haze and bounced light and simplifies distant shapes. F1 shows the frame rate. The look never changes what stops a round. On a graphics card without Vulkan or Direct3D 12 support the game falls back to a simpler renderer by itself.
 
 **From source:** install [Godot 4.8 (.NET)](https://godotengine.org/download) and the .NET 10 SDK, open `game/project.godot`, and press F5.
 
@@ -53,7 +55,7 @@ Edit and save any file in `config` (`game/config` in the source). The running ga
 - `grenades/`: throw speeds, fuse, bounce, blast and smoke. Anything with a `blast`, a `smoke` or both is a grenade.
 - `materials/`, `body/human.json`: what cover stops, and how much each part of the body hurts (head, chest, stomach, pelvis, shoulders, arms, legs)
 - `loadouts/`: ready-made kits. A new file here appears on the loadout screen.
-- `maps/`: a map as a list of boxes, each with a material. Server and players build the same one from it.
+- `maps/`: a map as a list of boxes, each with a material. Server and players build the same one from it. The game dresses each box by its material and size, so a new map needs no art of its own.
 - `bots/`: how well bots see, hear, turn and aim, how bold they are, and how they work together
 - `match/depot.json`, `match/market.json`: the co-op rounds: points, time limit, respawns, how many bots per player, and how long the countdown and results last
 - `match/depot_skirmish.json`, `match/market_skirmish.json`: the rounds between two sides: how many a side, waves, who holds which point at the start, and what each side is called and wears
@@ -66,6 +68,10 @@ Edit and save any file in `config` (`game/config` in the source). The running ga
 A new weapon, part or round needs only a file, and the loadout screen offers it by itself. On that screen, point at a number to see which files set it.
 
 All movement numbers are starting guesses until they are measured against recordings of the reference game.
+
+## Art
+
+All art is made by code in this repository. `game/scripts/look` builds the shapes; `python3 tools/make_textures.py game/look` draws the textures (needs numpy, scipy and pillow). A time of day is one entry in `Style.Hours`. To compare looks in the same posed scenes, run `godot --path game -- --gallery --look dusk --out /tmp/shots`; `--look day --low` starts the game itself that way.
 
 ## How damage works
 

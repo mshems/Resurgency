@@ -3,33 +3,86 @@ using Env = Godot.Environment;
 
 namespace Resurgency.Game;
 
+/// <summary>The light and air of one time of day. A new one, such as night, is one more entry in <see cref="Style.Hours"/>.</summary>
+public sealed record Hour
+{
+    /// <summary>Degrees the sun or moon stands above the ground.</summary>
+    public required float Height { get; init; }
+    public float Turn { get; init; } = 56;
+    public required string Sun { get; init; }
+    public required float SunPower { get; init; }
+    public required string Top { get; init; }
+    public required string Horizon { get; init; }
+    public required string GroundHorizon { get; init; }
+    public required string Ground { get; init; }
+    public float SkyCurve { get; init; } = 0.15f;
+    public float Exposure { get; init; } = 1;
+    public required string Fog { get; init; }
+    public required float FogDensity { get; init; }
+    public float FogSky { get; init; } = 0.1f;
+    public float FogSun { get; init; } = 0.2f;
+    public float Saturation { get; init; } = 1.08f;
+    public float Contrast { get; init; } = 1.12f;
+    /// <summary>Haze that catches light and shadow, on high quality only.</summary>
+    public required string Haze { get; init; }
+    public required float HazeDensity { get; init; }
+    public float HazeForward { get; init; } = 0.5f;
+    public float Bounce { get; init; } = 0.9f;
+    public float Glow { get; init; } = 0.35f;
+    public float Bloom { get; init; } = 0.02f;
+    /// <summary>What settles on level surfaces.</summary>
+    public string Dust { get; init; } = "a88f6a";
+    /// <summary>What smoke and dust are multiplied by, because they are drawn without lighting.</summary>
+    public required Color Air { get; init; }
+    /// <summary>Street lamps and some windows are lit.</summary>
+    public bool Lamps { get; init; }
+}
+
 /// <summary>
-/// A way for the game to look. Chosen with --look clean, dusty or dusk; with none, the game keeps its plain test boxes.
-/// Every style shares the same shapes and differs in surfaces, light and air. Nothing here changes what stops a round or a player.
+/// How the game looks. Without one, it keeps its plain test boxes, as when it runs without a screen.
+/// Nothing here changes what stops a round or a player.
 /// </summary>
 public sealed class Style
 {
-    public string Name = "";
-    public float Detail = 1, Relief = 0.9f, Grime = 0.6f;
-    public Color Dust = new("a88f6a");
-    /// <summary>What smoke and dust are multiplied by, because they are drawn without lighting.</summary>
-    public Color Air = Colors.White;
-    public bool Lamps;
+    /// <summary>What the menu offers, by the names used in the settings and after --look.</summary>
+    public static readonly (string Id, string Label)[] Offered = [("day", "Day"), ("dusk", "Dusk"), ("plain", "Plain test boxes")];
 
-    public static Style? Now { get; private set; }
-
-    public static void Choose(string name) => Now = name switch
+    public static readonly Dictionary<string, Hour> Hours = new()
     {
-        "" => null,
-        "clean" => new() { Name = name, Detail = 0, Relief = 0, Grime = 0.35f, Dust = new("d9b98c") },
-        "dusty" => new() { Name = name, Air = new(0.98f, 0.93f, 0.85f) },
-        "dusk" => new() { Name = name, Dust = new("8f7d66"), Lamps = true, Air = new(0.3f, 0.29f, 0.36f) },
-        _ => throw new ArgumentException($"There is no look called {name}. Try clean, dusty or dusk."),
+        ["day"] = new()
+        {
+            Height = 33, Sun = "ffe2ba", SunPower = 3, Top = "4f86b4", Horizon = "dcd3bd", GroundHorizon = "d9c19a", Ground = "8a7455",
+            Fog = "cfc3ab", FogDensity = 0.004f, Haze = "e6dcc8", HazeDensity = 0.007f, Air = new(0.98f, 0.93f, 0.85f),
+        },
+        ["dusk"] = new()
+        {
+            Height = 14, Turn = 62, Sun = "ffa582", SunPower = 0.3f, Top = "20386a", Horizon = "a8808a", GroundHorizon = "5b5f78", Ground = "20283a", SkyCurve = 0.12f, Exposure = 1.55f,
+            Fog = "4f5f86", FogDensity = 0.008f, FogSky = 0.15f, FogSun = 0.05f, Saturation = 1.1f, Contrast = 1.1f, Haze = "b9bccb", HazeDensity = 0.022f, HazeForward = 0.3f,
+            Bounce = 1, Glow = 0.7f, Bloom = 0.05f, Dust = "8f7d66", Air = new(0.3f, 0.29f, 0.36f), Lamps = true,
+        },
     };
 
-    public bool Clean => Detail < 0.5f;
-    /// <summary>One color for the clean look and another for the detailed ones.</summary>
-    public Color Pick(string clean, string detailed) => new(Clean ? clean : detailed);
+    public string Name { get; }
+    public Hour Hour { get; }
+    public Color Air => Hour.Air;
+    public bool Lamps => Hour.Lamps;
+    Style(string name, Hour hour) => (Name, Hour) = (name, hour);
+
+    /// <summary>What is on now, or null for the plain test boxes.</summary>
+    public static Style? Now { get; private set; }
+    /// <summary>High adds light bounced between surfaces, haze in the air, finer shadows and smoother edges.</summary>
+    public static bool High { get; private set; } = true;
+    // Kept, because meshes made for a style hold on to its materials.
+    static readonly Dictionary<string, Style> Made = [];
+
+    public static void Choose(string name, bool high = true)
+    {
+        High = high;
+        if (name == "plain") { Now = null; return; }
+        if (!Hours.TryGetValue(name, out var hour)) throw new ArgumentException($"There is no look called {name}. Try {string.Join(", ", Offered.Select(o => o.Id))}.");
+        if (!Made.TryGetValue(name, out var style)) Made[name] = style = new(name, hour);
+        Now = style;
+    }
 
     readonly Dictionary<(Surface, bool, bool), Material> _paints = [];
     static readonly Dictionary<string, ImageTexture> Pictures = [];
@@ -37,8 +90,9 @@ public sealed class Style
     public static ImageTexture Picture(string name)
     {
         if (Pictures.TryGetValue(name, out var done)) return done;
-        // Read directly, because these need mipmaps whatever the import settings say.
-        var image = Image.LoadFromFile(ProjectSettings.GlobalizePath($"res://look/{name}.png"));
+        // The file itself while developing, and what was packed from it in a build. Mipmaps are made here, whatever the import settings say.
+        var path = $"res://look/{name}.webp";
+        var image = OS.HasFeature("editor") ? Image.LoadFromFile(ProjectSettings.GlobalizePath(path)) : GD.Load<Texture2D>(path).GetImage();
         image.GenerateMipmaps();
         return Pictures[name] = ImageTexture.CreateFromImage(image);
     }
@@ -79,75 +133,62 @@ public sealed class Style
         Set("under_tile", underTile);
         Set("local", moves);
         Set("boned", boned);
-        Set("detail", surface == Surface.Gear ? Detail * 0.14f : Detail);
-        Set("relief", surface == Surface.Gear ? 0.25f : Relief);
-        Set("grime", Grime);
-        Set("dust", Dust);
+        Set("detail", surface == Surface.Gear ? 0.14f : 1f);
+        Set("relief", surface == Surface.Gear ? 0.25f : 0.9f);
+        Set("grime", 0.6f);
+        Set("dust", new Color(Hour.Dust));
         Set("dyed", surface is Surface.Gear or Surface.Cloth or Surface.Metal);
-        Set("shine", Clean ? 0 : shine);
-        Set("metal", Clean ? 0 : metal);
+        Set("shine", shine);
+        Set("metal", metal);
         return m;
     }
 
-    public void AddLight(Node3D root)
+    /// <summary>The sun, sky and air, as one node that can be taken away again.</summary>
+    public Node3D Light()
     {
-        bool full = RenderingServer.GetCurrentRenderingMethod() == "forward_plus";
-        var sky = new ProceduralSkyMaterial { SunAngleMax = 8, SunCurve = 0.1f };
-        var sun = new DirectionalLight3D
+        bool full = High && RenderingServer.GetCurrentRenderingMethod() == "forward_plus";
+        var h = Hour;
+        var root = new Node3D();
+        root.AddChild(new DirectionalLight3D
         {
-            ShadowEnabled = true, DirectionalShadowMaxDistance = 70, ShadowBlur = 1.2f, LightAngularDistance = full ? 0.6f : 0,
-            DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel4Splits, ShadowBias = 0.05f, ShadowNormalBias = 2.4f,
+            RotationDegrees = new(-h.Height, h.Turn, 0), LightColor = new(h.Sun), LightEnergy = h.SunPower,
+            ShadowEnabled = true, DirectionalShadowMaxDistance = High ? 70 : 45, ShadowBlur = 1.2f, LightAngularDistance = full ? 0.6f : 0,
+            DirectionalShadowMode = High ? DirectionalLight3D.ShadowMode.Parallel4Splits : DirectionalLight3D.ShadowMode.Parallel2Splits, ShadowBias = 0.05f, ShadowNormalBias = 2.4f,
+        });
+        var sky = new ProceduralSkyMaterial
+        {
+            SunAngleMax = 8, SunCurve = 0.1f, SkyTopColor = new(h.Top), SkyHorizonColor = new(h.Horizon), GroundHorizonColor = new(h.GroundHorizon), GroundBottomColor = new(h.Ground), SkyCurve = h.SkyCurve,
         };
         var env = new Env
         {
             BackgroundMode = Env.BGMode.Sky, Sky = new Sky { SkyMaterial = sky, RadianceSize = Sky.RadianceSizeEnum.Size128 },
-            AmbientLightSource = Env.AmbientSource.Sky, TonemapMode = Env.ToneMapper.Agx, FogEnabled = true, AdjustmentEnabled = true,
+            AmbientLightSource = Env.AmbientSource.Sky, AmbientLightEnergy = 1, TonemapMode = Env.ToneMapper.Agx, TonemapExposure = h.Exposure,
+            FogEnabled = true, FogLightColor = new(h.Fog), FogDensity = h.FogDensity, FogSkyAffect = h.FogSky, FogSunScatter = h.FogSun,
+            AdjustmentEnabled = true, AdjustmentSaturation = h.Saturation, AdjustmentContrast = h.Contrast,
             SsaoEnabled = true, SsaoRadius = 1.2f, SsaoIntensity = 2.4f, SsaoPower = 1.6f, SsaoLightAffect = 0.15f,
+            GlowEnabled = true, GlowIntensity = h.Glow, GlowBloom = h.Bloom,
         };
-        if (Clean)
+        if (full)
         {
-            sun.RotationDegrees = new(-44, 52, 0);
-            (sun.LightColor, sun.LightEnergy) = (new("ffe9c8"), 1.5f);
-            (sky.SkyTopColor, sky.SkyHorizonColor, sky.GroundHorizonColor, sky.GroundBottomColor) = (new("5aa6cf"), new("f3e3c4"), new("f3e3c4"), new("c9a67c"));
-            env.TonemapMode = Env.ToneMapper.Filmic;
-            (env.AmbientLightEnergy, env.TonemapExposure, env.TonemapWhite) = (0.95f, 1.0f, 3f);
-            (env.FogLightColor, env.FogDensity, env.FogSkyAffect, env.FogSunScatter) = (new("f0dcb8"), 0.0045f, 0.1f, 0.1f);
-            (env.AdjustmentSaturation, env.AdjustmentContrast) = (0.98f, 1.04f);
+            (env.VolumetricFogEnabled, env.VolumetricFogDensity, env.VolumetricFogAlbedo, env.VolumetricFogLength, env.VolumetricFogAnisotropy) = (true, h.HazeDensity, new(h.Haze), 60, h.HazeForward);
+            if (!h.Lamps) env.VolumetricFogSkyAffect = 0.25f;
+            (env.SsilEnabled, env.SsilIntensity, env.SsilRadius) = (true, h.Bounce, 4);
         }
-        else if (!Lamps)
-        {
-            sun.RotationDegrees = new(-33, 56, 0);
-            (sun.LightColor, sun.LightEnergy) = (new("ffe2ba"), 3.0f);
-            (sky.SkyTopColor, sky.SkyHorizonColor, sky.GroundHorizonColor, sky.GroundBottomColor) = (new("4f86b4"), new("dcd3bd"), new("d9c19a"), new("8a7455"));
-            (env.AmbientLightEnergy, env.TonemapExposure) = (1.0f, 1.0f);
-            (env.FogLightColor, env.FogDensity, env.FogSkyAffect, env.FogSunScatter) = (new("cfc3ab"), 0.004f, 0.1f, 0.2f);
-            (env.AdjustmentSaturation, env.AdjustmentContrast) = (1.08f, 1.12f);
-            if (full)
-            {
-                (env.VolumetricFogEnabled, env.VolumetricFogDensity, env.VolumetricFogAlbedo, env.VolumetricFogLength, env.VolumetricFogAnisotropy) = (true, 0.007f, new("e6dcc8"), 60, 0.5f);
-                env.VolumetricFogSkyAffect = 0.25f;
-                (env.SsilEnabled, env.SsilIntensity, env.SsilRadius) = (true, 0.9f, 4);
-            }
-            (env.GlowEnabled, env.GlowIntensity, env.GlowBloom) = (true, 0.35f, 0.02f);
-        }
-        else
-        {
-            sun.RotationDegrees = new(-14, 62, 0);
-            (sun.LightColor, sun.LightEnergy) = (new("ffa582"), 0.3f);
-            (sky.SkyTopColor, sky.SkyHorizonColor, sky.GroundHorizonColor, sky.GroundBottomColor) = (new("20386a"), new("a8808a"), new("5b5f78"), new("20283a"));
-            sky.SkyCurve = 0.12f;
-            (env.AmbientLightEnergy, env.TonemapExposure) = (1.0f, 1.55f);
-            (env.FogLightColor, env.FogDensity, env.FogSkyAffect, env.FogSunScatter) = (new("4f5f86"), 0.008f, 0.15f, 0.05f);
-            (env.AdjustmentSaturation, env.AdjustmentContrast) = (1.1f, 1.1f);
-            if (full)
-            {
-                (env.VolumetricFogEnabled, env.VolumetricFogDensity, env.VolumetricFogAlbedo, env.VolumetricFogLength, env.VolumetricFogAnisotropy) = (true, 0.022f, new("b9bccb"), 60, 0.3f);
-                (env.SsilEnabled, env.SsilIntensity, env.SsilRadius) = (true, 1f, 4);
-            }
-            (env.GlowEnabled, env.GlowIntensity, env.GlowBloom) = (true, 0.7f, 0.05f);
-        }
-        RenderingServer.DirectionalSoftShadowFilterSetQuality(RenderingServer.ShadowQuality.SoftHigh);
-        root.AddChild(sun);
         root.AddChild(new WorldEnvironment { Environment = env });
+        return root;
+    }
+
+    /// <summary>Settings of the whole picture, which stay with the window rather than the map.</summary>
+    public static void Tune(Viewport view)
+    {
+        bool fine = High || Now is null;
+        view.Msaa3D = fine ? Viewport.Msaa.Msaa4X : Viewport.Msaa.Disabled;
+        view.ScreenSpaceAA = fine ? Viewport.ScreenSpaceAAEnum.Disabled : Viewport.ScreenSpaceAAEnum.Fxaa;
+        // How many pixels a shape may be off by before a simpler version of it is not good enough.
+        view.MeshLodThreshold = fine ? 1 : 3;
+        var soft = Now is null ? RenderingServer.ShadowQuality.SoftLow : High ? RenderingServer.ShadowQuality.SoftHigh : RenderingServer.ShadowQuality.SoftVeryLow;
+        RenderingServer.DirectionalSoftShadowFilterSetQuality(soft);
+        RenderingServer.DirectionalShadowAtlasSetSize(High ? 4096 : 2048, true);
+        RenderingServer.EnvironmentSetSsaoQuality(High ? RenderingServer.EnvironmentSsaoQuality.Medium : RenderingServer.EnvironmentSsaoQuality.VeryLow, true, 0.5f, 2, 50, 300);
     }
 }

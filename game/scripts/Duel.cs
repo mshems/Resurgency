@@ -10,7 +10,7 @@ public partial class MenuShot : Node
     public override async void _Ready()
     {
         for (int i = 0; i < 5; i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        var folder = ProjectSettings.GlobalizePath("res://../shots");
+        var folder = OS.HasFeature("editor") ? ProjectSettings.GlobalizePath("res://../shots") : Path.Combine(Main.ConfigFolder, "../shots");
         Directory.CreateDirectory(folder);
         GetViewport().GetTexture().GetImage().SavePng($"{folder}/0_menu.png");
         GetTree().Quit();

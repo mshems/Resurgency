@@ -38,6 +38,9 @@ public static class Course
         ["material.concrete"] = new("a9adaf"), ["material.wood"] = new("a97c50"), ["material.sand"] = new("b8a77c"), ["material.steel"] = new("6f7c86"), ["material.plaster"] = new("d8d3c6"),
     };
 
+    /// <summary>The group that everything overhead is in, so the view from above can hide it.</summary>
+    public const string Roof = "roof";
+
     /// <summary>Builds a map file: the same boxes the server gives its bots.</summary>
     public static void Build(Node3D root, Sim.MapStats map)
     {
@@ -152,7 +155,12 @@ public static class Course
     {
         var body = new StaticBody3D { Position = centre };
         body.SetMeta("material", material);
-        if (!_bare) body.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = size }, MaterialOverride = Grid(color) });
+        if (!_bare)
+        {
+            var mesh = new MeshInstance3D { Mesh = new BoxMesh { Size = size }, MaterialOverride = Grid(color) };
+            if (centre.Y - size.Y / 2 > Dressing.RoofFrom) mesh.AddToGroup(Roof);
+            body.AddChild(mesh);
+        }
         body.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = size } });
         root.AddChild(body);
     }

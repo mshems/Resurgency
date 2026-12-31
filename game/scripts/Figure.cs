@@ -49,7 +49,7 @@ public partial class Figure : Node3D
             if (part.Zone == Zone.Head) size.Y *= 0.62f;
             _vests.Add(Box(size, Color.FromString(worn.Look.Tint, new("3a4036"))));
         }
-        if (Style.Now is { } style) AddChild(_bones = People.Person(id, team == 2, Cloth(id), kit.Armor, kit.Movement, style));
+        if (Style.Now is { } style) AddChild(_bones = People.Person(id, team == 2, uniform is null ? Cloth(id) : new(uniform), uniform is null ? null : new Color(uniform), kit.Armor, kit.Movement, style));
         _guns = kit.Sidearm is null ? [new GunModel(kit)] : [new GunModel(kit), new GunModel(kit.Sidearm)];
         foreach (var gun in _guns) { AddChild(gun); gun.Visible = false; }
         _gun = _guns[0];

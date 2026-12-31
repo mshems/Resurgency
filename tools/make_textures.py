@@ -1,6 +1,6 @@
 """Draws every surface texture from noise, so all art in the game is our own. Needs numpy, scipy and pillow.
 Usage: python tools/make_textures.py game/look
-Each surface becomes NAME_c.png (color, with height in alpha) and NAME_n.png (normal x, normal y, roughness, shade). All tile."""
+Each surface becomes NAME_c.webp (color, with height in alpha) and NAME_n.webp (normal x, normal y, roughness, shade). All tile."""
 import sys
 import numpy as np
 from concurrent.futures import ProcessPoolExecutor
@@ -43,8 +43,8 @@ def save(out, name, color, height, rough, depth):
     shade = np.clip(1 - np.clip(blur(height, 6) - height, 0, 1) * 3, 0, 1)
     c = np.dstack([np.clip(color, 0, 1), np.clip(height, 0, 1)])
     n = np.dstack([-dx / l / 2 + 0.5, -dy / l / 2 + 0.5, np.clip(rough, 0, 1), shade])
-    Image.fromarray((c * 255).astype(np.uint8), "RGBA").save(f"{out}/{name}_c.png")
-    Image.fromarray((n * 255).astype(np.uint8), "RGBA").save(f"{out}/{name}_n.png")
+    Image.fromarray((c * 255).astype(np.uint8), "RGBA").save(f"{out}/{name}_c.webp", quality=82, alpha_quality=70, exact=True)
+    Image.fromarray((n * 255).astype(np.uint8), "RGBA").resize((512, 512), Image.LANCZOS).save(f"{out}/{name}_n.webp", lossless=True, exact=True)
 
 def bricks(rng, rows, cols, gap, shift=0.5, wobble=0.004):
     wx, wy = (noise(rng, 2, 24) - 0.5) * wobble, (noise(rng, 2, 24) - 0.5) * wobble
@@ -150,7 +150,7 @@ def blend(out):
     """Four plain noises that decide where one surface gives way to another."""
     r = np.random.default_rng(9)
     v = np.dstack([noise(r, 1, 40, 1.35), noise(r, 2, 90, 1.1), noise(r, 1, 6, 1), noise(r, 3, 200, 0.9, (6, 0.6))])
-    Image.fromarray((v * 255).astype(np.uint8), "RGBA").save(f"{out}/blend.png")
+    Image.fromarray((v * 255).astype(np.uint8), "RGBA").save(f"{out}/blend.webp", quality=82, alpha_quality=70, exact=True)
 
 def sprites(out):
     """Four ragged puffs of smoke on one sheet, a muzzle flash, and a chipped bullet hole."""
@@ -161,18 +161,18 @@ def sprites(out):
     body = step(1 - d + (big - 0.5) * 0.9 + (small - 0.5) * 0.3, 0.12, 0.75) * step(1 - d, 0.0, 0.18)
     light = np.clip(0.8 - v * 0.14 + (big - 0.5) * 0.55 + (small - 0.5) * 0.35, 0, 1)
     c = np.dstack([light, light, light, body])
-    Image.fromarray((c * 255).astype(np.uint8), "RGBA").resize((512, 512), Image.LANCZOS).save(f"{out}/puff.png")
+    Image.fromarray((c * 255).astype(np.uint8), "RGBA").resize((512, 512), Image.LANCZOS).save(f"{out}/puff.webp", quality=82, alpha_quality=70, exact=True)
     x, y = X * 2 - 1, Y * 2 - 1
     d, a = np.hypot(x, y), np.arctan2(y, x)
     rays = np.clip(0.34 + 0.5 * np.abs(np.cos(a * 2.5 + 0.4)) ** 5 + (big - 0.5) * 0.5, 0.05, 1)
     core = np.clip(1 - d / rays, 0, 1)
     f = np.dstack([np.ones_like(d), np.clip(0.42 + core * 0.8, 0, 1), np.clip(core * 1.3 - 0.2, 0, 1), np.clip(core * 2.4, 0, 1)])
-    Image.fromarray((f * 255).astype(np.uint8), "RGBA").resize((256, 256), Image.LANCZOS).save(f"{out}/flash.png")
+    Image.fromarray((f * 255).astype(np.uint8), "RGBA").resize((256, 256), Image.LANCZOS).save(f"{out}/flash.webp", quality=82, alpha_quality=70, exact=True)
     edge = 0.52 + (small - 0.5) * 0.9 + 0.1 * np.sin(a * 5)
     chip, hole = 1 - step(d, edge - 0.04, edge + 0.04), 1 - step(d, 0.2, 0.27)
     tone = np.clip(0.78 + (small - 0.5) * 0.5 - 0.3 * step(d, edge - 0.2, edge), 0, 1) * (1 - hole * 0.93)
     h = np.dstack([tone, tone * 0.96, tone * 0.9, chip])
-    Image.fromarray((h * 255).astype(np.uint8), "RGBA").resize((128, 128), Image.LANCZOS).save(f"{out}/hole.png")
+    Image.fromarray((h * 255).astype(np.uint8), "RGBA").resize((128, 128), Image.LANCZOS).save(f"{out}/hole.webp", quality=82, alpha_quality=70, exact=True)
 
 if __name__ == "__main__":
     with ProcessPoolExecutor() as pool:

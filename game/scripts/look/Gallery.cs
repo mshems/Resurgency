@@ -5,7 +5,7 @@ namespace Resurgency.Game;
 
 /// <summary>
 /// Poses the same scenes in whichever look is chosen and saves pictures, to compare looks fairly:
-/// godot --path game -- --gallery --look dusty --out /tmp/shots [--only street]
+/// godot --path game -- --gallery --look day --out /tmp/shots [--only street]
 /// </summary>
 public partial class Gallery(Main game) : Node
 {
@@ -32,6 +32,10 @@ public partial class Gallery(Main game) : Node
         new("depot", new(-15, 1.6f, 37), new(4, 1.3f, 8), 0, [new(new(-9.5f, 0, 31), 0.2f, false, 1), new(new(-2, 0, 17), Mathf.Pi, true, 1)]),
         new("crowd", new(4, 1.6f, 13.2f), new(4, 1, 0), 0,
             [.. Enumerable.Range(0, 32).Select(i => new Person(new(-5 + i % 8 * 2.6f, 0, 9.5f - i / 8 * 4.3f), i, i % 4 != 0, 1, Stance.Stand, i, 2))]),
+        new("harbor", new(0.6f, 1.6f, 59), new(-3, 2.6f, 10), 0, [new(new(-5.5f, 0, 45.5f), 0.2f, false, 1), new(new(3.4f, 0, 37), Mathf.Pi, true, 1)], 70),
+        new("harbor_crane", new(-10.5f, 1.6f, 10.8f), new(3, 3.2f, -4), 0, [new(new(-4.4f, 0, 5), 0.6f, false, 1, Stance.Crouch), new(new(8.4f, 0, -1.5f), 2, true, 1)], 70),
+        new("harbor_lorry", new(7.6f, 1.6f, 36.5f), new(15, 1, 41.5f), 0, [], 60),
+        new("harbor_shed", new(-30.5f, 1.6f, 28.4f), new(-14, 1.5f, 15), 0, [new(new(-23, 0, 21), 2, true, 1)], 65),
     ];
 
     public override async void _Ready()
@@ -83,7 +87,7 @@ public partial class Gallery(Main game) : Node
         var args = OS.GetCmdlineUserArgs();
         string Value(string key, string other) => Array.IndexOf(args, key) is >= 0 and var i ? args[i + 1] : other;
         string look = Style.Now?.Name ?? "now", folder = Value("--out", "/tmp"), only = Value("--only", "");
-        var rules = Rules.Build(ConfigStore.Load(ProjectSettings.GlobalizePath("res://config")), "match.market");
+        var rules = Rules.Build(ConfigStore.Load(Main.ConfigFolder), "match.market");
         var kit = rules.KitOrFirst("loadout.rifleman");
         game.SetProcess(false);
         foreach (var child in game.GetChildren()) if (child is CanvasLayer layer) layer.Visible = false; else if (child is CanvasItem item) item.Visible = false;
@@ -101,14 +105,14 @@ public partial class Gallery(Main game) : Node
         {
             if (only == "" && scene.Name == "crowd") continue;
             if (only != "" && !only.Split(',').Contains(scene.Name)) continue;
-            var map = scene.Name == "depot" ? "match.depot" : "match.market";
+            var map = scene.Name == "depot" ? "match.depot" : scene.Name.StartsWith("harbor") ? "match.harbor_skirmish" : "match.market";
             if (map != shown) { game.ShowPlace(Rules.Build(rules.Store, shown = map).Map); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
             foreach (var old in place.GetChildren()) old.QueueFree();
             int id = 1;
             foreach (var p in scene.People)
             {
                 var m = kit.Movement;
-                var figure = new Figure(id++, kit, p.Foe ? 2 : 0);
+                var figure = new Figure(id++, kit, p.Foe ? 2 : 0, "", rules.Store is { } store && Rules.Build(store, map).Match.Skirmish is { } two ? two.Sides[p.Foe ? 1 : 0].Color : null);
                 place.AddChild(figure);
                 figure.Show(new Pose
                 {

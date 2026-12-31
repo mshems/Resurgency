@@ -5,6 +5,4 @@ obj/
 .DS_Store
 /shots/
 /build/
-# Drawn by tools/make_textures.py
-/game/look/*.png
 __pycache__/
