@@ -52,6 +52,7 @@ public partial class Main : Node3D
 
     PlayerState _player, _before;
     Arms _arms;
+    readonly Walker _walker = new();
     Kit _kit = null!;
     int _shownWeapon;
     Stance _stance;
@@ -668,7 +669,9 @@ public partial class Main : Node3D
             foreach (var round in Round.Shot(from, result.Direction, Kit)) Launch(round, mine: true, _client!.Me!.Id);
             _client.SendShot(_arms.Held, from, result.Direction, _tickTime);
         }
-        _client!.SendPose(Pose.Of(_player, _arms, c.Yaw, c.Pitch), _tickTime);
+        var pose = Pose.Of(_player, _arms, c.Yaw, c.Pitch);
+        _walker.Step(ref pose, _player.Wish, Kit.Movement, dt);
+        _client!.SendPose(pose, _tickTime);
         if (_player.Position.Y < -20) Choose(_wanted);
     }
 
@@ -700,7 +703,7 @@ public partial class Main : Node3D
         foreach (var p in _client!.Players.Values)
         {
             if (!p.Alive) continue;
-            if (p == _client.Me) { if (Kit is not null) _bodies.Add(new(p.Id, Pose.Of(_player, _arms, _yaw, _pitch), Kit)); }
+            if (p == _client.Me) { if (Kit is not null) _bodies.Add(new(p.Id, Pose.Of(_player, _arms, _yaw, _pitch) with { Steps = _walker.Now }, Kit)); }
             else if (p.Track.Ready) _bodies.Add(new(p.Id, p.Track.At(_now), _client.Rules!.KitOrFirst(p.Loadout)));
         }
     }

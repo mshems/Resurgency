@@ -59,6 +59,8 @@ public sealed partial class GameServer : IDisposable
         public string LevelVote { get; set; } = "";
         public Pose Pose { get; set; }
         public uint PoseTime { get; set; }
+        /// <summary>Moves the legs of bots and dummies. Players send their own.</summary>
+        public Walker Walker { get; } = new();
         public bool PoseFresh { get; set; }
     }
 
@@ -426,7 +428,7 @@ public sealed partial class GameServer : IDisposable
         var side = Movement.Right(yaw);
         pose.Position = new Vector3(d.At[0], d.At[1], d.At[2]) + side * (d.WalkM * MathF.Sin((float)(_now * pace % Math.Tau)));
         pose.Velocity = side * (d.WalkM * pace * MathF.Cos((float)(_now * pace % Math.Tau)));
-        if (pace > 0) pose.Stride = (float)(_now * Movement.StrideRate(1.3f) % Math.Tau);
+        p.Walker.Step(ref pose, pose.Velocity, Rules.KitOrFirst(p.Loadout).Movement, Dt);
         (p.Pose, p.PoseTime, p.PoseFresh) = (pose, (uint)(_now * 1000), true);
     }
 
@@ -492,7 +494,7 @@ public sealed partial class GameServer : IDisposable
     void SendPoses()
     {
         var fresh = _players.Values.Where(p => p.Alive && p.PoseFresh).ToList();
-        foreach (var group in fresh.Chunk(20))
+        foreach (var group in fresh.Chunk(16))
         {
             Begin(ToClient.Poses);
             _out.Put((byte)group.Length);

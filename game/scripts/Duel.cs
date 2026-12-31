@@ -25,6 +25,7 @@ public sealed class Sparring : IDisposable
     readonly List<(Round Round, byte Me)> _rounds = [];
     PlayerState _player;
     Arms _arms;
+    readonly Walker _walker = new();
 
     public Command Keys;
     /// <summary>Aim at the other player's chest, as seen on this player's own screen.</summary>
@@ -67,7 +68,9 @@ public sealed class Sparring : IDisposable
             foreach (var r in Round.Shot(from, result.Direction, Kit.Held(_arms.Held))) _rounds.Add((r, _client.Me!.Id));
             _client.SendShot(_arms.Held, from, result.Direction, now);
         }
-        _client.SendPose(Pose.Of(_player, _arms, Keys.Yaw, Keys.Pitch), now);
+        var pose = Pose.Of(_player, _arms, Keys.Yaw, Keys.Pitch);
+        _walker.Step(ref pose, _player.Wish, Kit.Movement, dt);
+        _client.SendPose(pose, now);
         var bodies = _client.Players.Values.Where(p => p != _client.Me && p.Alive && p.Track.Ready)
             .Select(p => new Body(p.Id, p.Track.At(now), _client.Rules!.KitOrFirst(p.Loadout))).ToList();
         foreach (var (round, _) in _rounds)
