@@ -422,6 +422,7 @@ public partial class Main : Node3D
     {
         if (_client!.Rules!.Match.Skirmish is { } skirmish) { OnSkirmish(skirmish, before, now); return; }
         var points = _client!.Rules!.Match.Assault!.Points;
+        if (before.Phase == Phase.Live && now.Phase is Phase.Live or Phase.Won && now.Point > before.Point && points[before.Point].IsSupplies) BlowUp(points[before.Point]);
         if (now.Phase == Phase.Ready && before.Phase != Phase.Ready) { ClearRounds(); _hud.Announce("", 0); }
         // One beep for each of the last three seconds.
         if (now.Phase == Phase.Ready && now.NextIn <= 3 && Math.Ceiling(now.NextIn) < Math.Ceiling(before.NextIn)) _sounds.Play("beep");
@@ -433,7 +434,7 @@ public partial class Main : Node3D
             if (now.Wave > 1) _sounds.Play("horn");
             if (now.Wave > 1 && Playing) { _arms.Resupply(_kit); _hud.Say("Magazines and grenades restocked"); }
         }
-        else if (now.Phase == Phase.Live && before.Phase != Phase.Live) _hud.Announce($"Take point {points[0].Name}: {points[0].Title}");
+        else if (now.Phase == Phase.Live && before.Phase != Phase.Live) _hud.Announce(points[0].IsSupplies ? $"Destroy the supplies: {points[0].Title}" : $"Take point {points[0].Name}: {points[0].Title}");
         else if (now.Phase == Phase.Live && now.Holding && !before.Holding)
         {
             _hud.Announce($"{points[now.Point].Title} taken. Hold it, they are coming back!");
@@ -447,11 +448,18 @@ public partial class Main : Node3D
         }
         else if (now.Phase == Phase.Live && now.Point > before.Point)
         {
-            _hud.Announce($"{points[before.Point].Title} {(before.Holding ? "held" : "taken")}. Next: {points[now.Point].Name}, {points[now.Point].Title}");
+            _hud.Announce($"{points[before.Point].Title} {(before.Holding ? "held" : points[before.Point].IsSupplies ? "destroyed" : "taken")}. Next: {points[now.Point].Name}, {points[now.Point].Title}");
             _sounds.Play("horn");
             if (Playing) { _arms.Resupply(_kit); _hud.Say("Magazines and grenades restocked"); }
         }
         else if (now.Phase is Phase.Won or Phase.Lost && before.Phase == Phase.Live) { _hud.Announce("", 0); _hud.Big = ""; _sounds.Play("horn"); }
+    }
+
+    /// <summary>The supplies go up: a blast at each stack that looks and sounds like a frag but hurts nobody.</summary>
+    void BlowUp(PointStats point)
+    {
+        if (_client!.Rules!.Catalog.Grenades.Values.FirstOrDefault(g => g.Blast is not null) is not { } frag) return;
+        foreach (var box in point.Supplies) _thrown.Burst(frag, ((box.Min + box.Max) / 2) with { Y = box.Max.Y + 0.04f }, _now);
     }
 
     void OnSkirmish(SkirmishStats stats, RoundState before, RoundState now)
@@ -566,6 +574,7 @@ public partial class Main : Node3D
                     case Key.F3 when _server is not null: LookDown(_overhead is null); break;
                     case Key.F2: DrawTrails = !DrawTrails; break;
                     case >= Key.Key1 and <= Key.Key9 when Over: Vote(_client!.Rules!.Rounds, key.PhysicalKeycode - Key.Key1); break;
+                    case Key.Key0 when Over: Vote(_client!.Rules!.Rounds, 9); break;
                     case >= Key.F5 and <= Key.F12 when Over: Vote(_levels, key.PhysicalKeycode - Key.F5); break;
                     case Key.Key1: _weaponPressed = 1; break;
                     case Key.Key2: _weaponPressed = 2; break;
@@ -954,7 +963,7 @@ public partial class Main : Node3D
             if (round.Wave > 0) return $"{point.Title}: {threat}\nWave {round.Wave} of {assault.Waves:0}     {left}";
             return $"{point.Name}  {point.Title}: {threat}\nHold for {Math.Ceiling(round.NextIn):0} s     {left}";
         }
-        var state = round.Contested ? "contested, clear the bots out" : round.Progress > 0 ? $"taking, {round.Progress * 100:0}%" : "get inside the ring";
+        var state = point.IsSupplies ? round.Contested ? "a bot is too close to set a charge" : round.Progress > 0 ? $"setting a charge, {round.Progress * 100:0}%" : "blow up the supplies with a frag, or set a charge beside them" : round.Contested ? "contested, clear the bots out" : round.Progress > 0 ? $"taking, {round.Progress * 100:0}%" : "get inside the ring";
         return $"{point.Name}  {point.Title}: {state}\n{(int)round.TimeLeft / 60}:{(int)round.TimeLeft % 60:00}     Respawns {round.Respawns}     Bots {round.BotsLeft}";
     }
 
@@ -972,7 +981,7 @@ public partial class Main : Node3D
         bool won = round.WonBy(us);
         var why = round.Skirmish is { } s
             ? s.Points.All(p => p.Owner == s.Points[0].Owner) ? $"The {played.Skirmish!.Sides[won ? us - 1 : 2 - us].Name} held every point" : round.TimeLeft <= 0 ? "Decided when time ran out" : $"The {played.Skirmish!.Sides[won ? 2 - us : us - 1].Name} had nobody left"
-            : won ? round.Wave > 0 ? "Every wave beaten" : "Every point taken" : round.TimeLeft <= 0 ? "Out of time" : round.Wave > 0 && round.Progress == 0 && round.Holding == false ? $"They took {played.Points[0].Title}" : "Everyone was down with no respawns left";
+            : won ? round.Wave > 0 ? "Every wave beaten" : played.Points.All(p => p.IsSupplies) ? "All their supplies destroyed" : "Every point taken" : round.TimeLeft <= 0 ? "Out of time" : round.Wave > 0 && round.Progress == 0 && round.Holding == false ? $"They took {played.Points[0].Title}" : "Everyone was down with no respawns left";
         var took = (int)((played.Assault?.TimeLimitS ?? played.Skirmish!.TimeLimitS) - round.TimeLeft);
         var count = round.Skirmish is { } k ? $"Points {k.Points.Count(p => p.Owner == us)} of {k.Points.Length}     Waves left {k.Waves(us)}, theirs {k.Waves(3 - us)}" : $"{(round.Wave > 0 ? $"Wave {round.Wave} of {played.Assault!.Waves:0}" : $"Points {round.Point} of {played.Points.Length}")}     Respawns left {round.Respawns}";
         var text = new StringBuilder()
@@ -989,11 +998,11 @@ public partial class Main : Node3D
             {
                 var votes = _client.Votes.Values.Count(v => v.Match == id || v.Level == id);
                 var (match, level) = _client.Votes.GetValueOrDefault(_client.Me!.Id);
-                text.AppendLine($"{(match == id || level == id ? ">" : " ")} {key}{first + i}  {name + (now == name ? "  (now)" : ""),-40}{(votes == 0 ? "" : votes == 1 ? "1 vote" : $"{votes} votes")}");
+                text.AppendLine($"{(match == id || level == id ? ">" : " ")} {key}{(first + i == 10 ? 0 : first + i)}  {name + (now == name ? "  (now)" : ""),-40}{(votes == 0 ? "" : votes == 1 ? "1 vote" : $"{votes} votes")}");
             }
             return text.ToString();
         }
-        text.AppendLine(Beside([Choices("NEXT MATCH   press a number to vote", rounds, "", 1, 9, _client.Rules.Match.Name), Choices("BOTS   F5 and up", _levels, "F", 5, 8, _client.Level)]));
+        text.AppendLine(Beside([Choices("NEXT MATCH   press a number to vote", rounds, "", 1, 10, _client.Rules.Match.Name), Choices("BOTS   F5 and up", _levels, "F", 5, 8, _client.Level)]));
         return text.Append($"\nStarts in {Math.Max(0, Math.Ceiling(round.NextIn)):0}. Without votes nothing changes.").ToString();
     }
 

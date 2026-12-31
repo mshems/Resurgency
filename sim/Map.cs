@@ -19,6 +19,8 @@ public sealed class MapStats
     public required string Name { get; init; }
     public required MapBox[] Boxes { get; init; }
 
+    public MapStats With(IEnumerable<MapBox> more) => new() { Name = Name, Boxes = [.. Boxes, .. more] };
+
     public BoxWorld World()
     {
         var world = new BoxWorld();

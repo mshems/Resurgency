@@ -218,7 +218,15 @@ public class NetTests
         Assert.All(bots, b => Assert.Equal(2, b.Team));
         // Stand in the open in front of the gatehouse until they deal with it.
         var pose = new Pose { Position = new(0, 0, 11), Yaw = 0, Height = 1.75f, Grounded = true };
-        s.Until(() => a.Me.Deaths > 0, 25, () => a.SendPose(pose, s.Now));
+        // A shot into the ground behind now and then makes sure they know: someone silent may go unseen for a long time.
+        double fired = 0;
+        s.Until(() => a.Me.Deaths > 0, 25, () =>
+        {
+            a.SendPose(pose, s.Now);
+            if (s.Now - fired < 2) return;
+            fired = s.Now;
+            a.SendShot(0, pose.Position + new Vector3(0, 1.6f, 0), Vector3.Normalize(new(0, -1, 1)), s.Now);
+        });
         Assert.Contains(bots, b => b.Kills > 0);
         s.Until(() => a.Me.Alive, 9);
         s.Until(() => a.Round.Respawns == 5, 2);
@@ -229,6 +237,26 @@ public class NetTests
         // Bots pick their kits at random and some helmets stop this round, so keep hitting until it is down.
         for (int i = 0; i < 20; i++) a.SendHit(victim.Id, victim.Life, Zone.Head, 796);
         s.Until(() => a.Me.Kills == 1 && a.Round.BotsLeft == left - 1);
+    }
+
+    /// <summary>A frag beside the crates wins the point for everyone, wherever they stand.</summary>
+    [Fact]
+    public void AFragDestroysSuppliesInARaid()
+    {
+        using var s = new Session(match: "market_raid");
+        var a = s.Join("Ana");
+        var b = s.Join("Ben");
+        s.Until(() => a.Round.Phase == Phase.Live && b.Round.Phase == Phase.Live, 12);
+        var point = a.Rules!.Match.Assault!.Points[0];
+        var beside = point.OnSupplies(new(point.At[0], 0.05f, point.At[2])) + new Vector3(0.5f, 0, 0);
+        a.SendBurst(1, "grenade.smoke", beside, []);
+        a.SendBurst(2, "grenade.frag", beside + new Vector3(0, 0, 9), []);
+        var until = s.Now + 0.5;
+        s.Until(() => s.Now > until);
+        Assert.Equal(0, a.Round.Point);
+        a.SendBurst(3, "grenade.frag", beside, []);
+        s.Until(() => a.Round.Point == 1 && b.Round.Point == 1);
+        Assert.False(a.Round.Holding);
     }
 
     [Fact]

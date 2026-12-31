@@ -22,7 +22,7 @@ public sealed class Rules
     (string Id, string Name)[]? _rounds;
     /// <summary>The matches with rounds that can be played next, in a fixed order.</summary>
     public IReadOnlyList<(string Id, string Name)> Rounds => _rounds ??=
-        Store.Ids("match").Select(id => (Id: id, Stats: Store.Build<MatchStats>(id))).Where(m => m.Stats.HasRounds).Select(m => (m.Id, m.Stats.Name)).ToArray();
+        Store.Ids("match").Select(id => (Id: id, Stats: Store.Build<MatchStats>(id))).Where(m => m.Stats.HasRounds).OrderBy(m => m.Stats.Skirmish is not null).Select(m => (m.Id, m.Stats.Name)).ToArray();
 
     /// <summary>The bot difficulties on offer, easiest first.</summary>
     public static IReadOnlyList<(string Id, string Name)> Levels(ConfigStore store) =>
@@ -43,7 +43,7 @@ public sealed class Rules
             Body = store.Build<BodyStats>("body.human"),
             MatchId = match,
             Match = chosen,
-            Map = chosen.Map == "" ? null : store.Build<MapStats>(chosen.Map),
+            Map = chosen.Map == "" ? null : store.Build<MapStats>(chosen.Map).With(chosen.Assault?.Points.SelectMany(p => p.Supplies) ?? []),
             Bot = (chosen.Assault?.Bot ?? chosen.Skirmish?.Bot) is { } bot ? store.Build<BotStats>(bot) : null,
         };
         if (rules.Kits.Count == 0) throw new ConfigException("no loadout files found");

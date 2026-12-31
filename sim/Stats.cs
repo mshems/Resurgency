@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace Resurgency.Sim;
 
 /// <summary>Allowed range for a number in a config file. Values outside it are clamped after modifiers.</summary>
@@ -290,6 +292,12 @@ public sealed class PointStats
     public float[][] Spawn { get; init; } = [];
     /// <summary>In a round between two sides: who holds it at the start, 1 or 2, or 0 for nobody.</summary>
     [Limits(0, 2)] public float Owner { get; init; }
+    /// <summary>In co-op, crates that stand here on top of the map. With any, the point is won by destroying them: with a frag that goes off this near, or by setting a charge, which takes take_s inside the ring.</summary>
+    public MapBox[] Supplies { get; init; } = [];
+    [Limits(0, 20)] public float BlastM { get; init; } = 2.5f;
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsSupplies => Supplies.Length > 0;
+    /// <summary>The nearest place on the crates.</summary>
+    public Vector3 OnSupplies(Vector3 from) => Supplies.Select(b => Vector3.Clamp(from, b.Min, b.Max)).MinBy(p => Vector3.Distance(p, from));
 }
 
 /// <summary>Co-op rules: players take points in order from bots.</summary>
