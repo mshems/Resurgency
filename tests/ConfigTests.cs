@@ -23,7 +23,7 @@ public class ConfigTests
     }
 
     static string Loadout(string weapon = "weapon.harrow_carbine", string attachments = "") =>
-        $"\"name\": \"T\", \"armor\": \"armor.plate\", \"movement\": \"movement.infantry\", \"weapon\": \"{weapon}\", \"ammo\": \"ammo.light_rifle_ball\", \"gear_weight_kg\": 6.5, \"attachments\": [{attachments}]";
+        $"\"name\": \"T\", \"armor\": \"armor.plate\", \"movement\": \"movement.infantry\", \"gear_weight_kg\": 6.5, \"primary\": {{ \"weapon\": \"{weapon}\", \"ammo\": \"ammo.light_rifle_ball\", \"attachments\": [{attachments}] }}";
 
     [Fact]
     public void LaterFilesWinAndNestedValuesMerge()
@@ -78,6 +78,78 @@ public class ConfigTests
     {
         var store = With("loadout.t", Loadout(attachments: "\"attachment.foregrip\", \"attachment.foregrip\""));
         Assert.Contains("slot", Assert.Throws<ConfigException>(() => store.BuildKit("loadout.t")).Message);
+    }
+
+    [Fact]
+    public void ASidearmHasItsOwnStatsAndSharesTheWeight()
+    {
+        var kit = Shipped.Kit();
+        var second = kit.Held(1);
+        Assert.Equal("weapon.wren_pistol", second.WeaponId);
+        Assert.Equal(370, second.MuzzleSpeed, 1);
+        Assert.Equal(kit.CarriedKg, second.CarriedKg);
+        Assert.Equal(17.1f, kit.CarriedKg, 3);
+        Assert.Same(kit, kit.Held(0));
+    }
+
+    [Fact]
+    public void WeaponsGoInTheRightPlace()
+    {
+        var store = With("loadout.t", Loadout("weapon.wren_pistol"));
+        Assert.Contains("is a sidearm", Assert.Throws<ConfigException>(() => store.BuildKit("loadout.t")).Message);
+    }
+
+    [Fact]
+    public void ASelfMadeKitSurvivesTheTripAsText()
+    {
+        var rules = Rules.Build(ConfigStore.Load(Shipped.Folder));
+        var pick = new Pick(new() { Weapon = "weapon.harrow_rifle", Ammo = "ammo.light_rifle_ap", Attachments = ["attachment.scope_3x", "attachment.extended_magazine_light"] }, null, "armor.soft");
+        Assert.True(Pick.TryParse(pick.ToString(), out var back));
+        Assert.Equal(pick.ToString(), back.ToString());
+        var kit = rules.KitOrFirst(pick.ToString());
+        Assert.Equal(pick.ToString(), kit.Id);
+        Assert.Equal((3f, 45f, 210f), (kit.Weapon.Zoom, kit.Weapon.MagazineRounds, kit.Weapon.Look.MagazineMm));
+        Assert.Null(kit.Sidearm);
+        Assert.Equal(5.6f + 3 + 4 + 0.5f + 0.35f, kit.CarriedKg, 3);
+    }
+
+    [Theory]
+    [InlineData("my:weapon.harrow_rifle,ammo.pistol_ball;;armor.soft")]
+    [InlineData("my:weapon.nothing,ammo.pistol_ball;;armor.soft")]
+    [InlineData("my:weapon.harrow_rifle,ammo.light_rifle_ball,attachment.scope_3x,attachment.dot_sight;;armor.soft")]
+    [InlineData("my:weapon.harrow_rifle,ammo.light_rifle_ball;weapon.harrow_rifle,ammo.light_rifle_ball;armor.soft")]
+    [InlineData("my:;;")]
+    [InlineData("junk")]
+    public void AKitThatCannotExistBecomesTheStandardOne(string text) =>
+        Assert.Equal("loadout.rifleman", Rules.Build(ConfigStore.Load(Shipped.Folder)).KitOrFirst(text).Id);
+
+    /// <summary>Every weapon with every part and load the screen can offer has to build.</summary>
+    [Fact]
+    public void EverythingOnOfferWorks()
+    {
+        var rules = Rules.Build(ConfigStore.Load(Shipped.Folder));
+        var c = rules.Catalog;
+        int tried = 0;
+        foreach (var id in c.WeaponIds(false).Concat(c.WeaponIds(true)))
+            foreach (var ammo in c.AmmoFor(id))
+            {
+                var part = c.Weapons[id].Slots.Keys.Select(s => c.Fitting(id, s).LastOrDefault()).OfType<string>().ToArray();
+                var gun = new GunChoice { Weapon = id, Ammo = ammo, Attachments = part };
+                var usual = rules.Store.Build<LoadoutStats>("loadout.rifleman");
+                var pick = c.Weapons[id].Sidearm ? new Pick(usual.Primary, gun, "armor.none") : new Pick(gun, null, "armor.none");
+                Assert.Equal(pick.ToString(), rules.KitOrFirst(pick.ToString()).Id);
+                tried++;
+            }
+        Assert.True(tried >= 12);
+    }
+
+    [Fact]
+    public void ChangingWeaponDropsWhatDoesNotFit()
+    {
+        var c = Rules.Build(ConfigStore.Load(Shipped.Folder)).Catalog;
+        var gun = c.Settle(new() { Weapon = "weapon.corvane_marksman", Ammo = "ammo.light_rifle_ap", Attachments = ["attachment.suppressor_light", "attachment.scope_3x"] });
+        Assert.Equal("ammo.heavy_rifle_ball", gun.Ammo);
+        Assert.Equal(["attachment.scope_3x"], gun.Attachments);
     }
 
     [Fact]

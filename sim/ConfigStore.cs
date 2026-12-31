@@ -109,25 +109,58 @@ public sealed class ConfigStore
 
     public Kit BuildKit(string loadoutId) => BuildKit(loadoutId, out _);
 
-    /// <summary>Builds a loadout. <paramref name="origins"/> maps each weapon stat to the places that set it.</summary>
+    /// <summary>Builds a loadout. <paramref name="origins"/> maps each stat of the primary weapon to the places that set it.</summary>
     public Kit BuildKit(string loadoutId, out IReadOnlyDictionary<string, List<string>> origins)
     {
-        var loadoutFile = Get(loadoutId, null);
-        var loadout = Finish<LoadoutStats>(Merge(loadoutId, null, []));
-        var weapon = Merge(loadout.Weapon, loadoutFile.At("weapon"), []);
-        var plain = Finish<WeaponStats>(weapon);
+        var file = Get(loadoutId, null);
+        return Assemble(loadoutId, Finish<LoadoutStats>(Merge(loadoutId, null, [])), file.At, out origins);
+    }
 
-        var names = new List<string>();
+    /// <summary>Builds a kit a player put together. Movement and gear weight come from the given loadout.</summary>
+    public Kit BuildKit(Pick pick, string from, out IReadOnlyDictionary<string, List<string>> origins)
+    {
+        var basis = Finish<LoadoutStats>(Merge(from, null, []));
+        var made = new LoadoutStats
+        {
+            Name = "My kit", Movement = basis.Movement, GearWeightKg = basis.GearWeightKg, Armor = pick.Armor, Primary = pick.Primary, Sidearm = pick.Sidearm,
+        };
+        return Assemble(pick.ToString(), made, part => $"My kit, {part}", out origins);
+    }
+
+    Kit Assemble(string id, LoadoutStats loadout, Func<string, string> at, out IReadOnlyDictionary<string, List<string>> origins)
+    {
+        var first = Arm(loadout.Primary, "primary", at, sidearm: false);
+        var second = loadout.Sidearm is null ? default : Arm(loadout.Sidearm, "sidearm", at, sidearm: true);
+        var movement = Finish<MovementStats>(Merge(loadout.Movement, at("movement"), []));
+        var armor = Finish<ArmorStats>(Merge(loadout.Armor, at("armor"), []));
+        var carried = loadout.GearWeightKg + armor.WeightKg + first.Stats.WeightKg + (second.Stats?.WeightKg ?? 0);
+        origins = first.Origins;
+        return new Kit(id, loadout.Name, loadout.Primary.Weapon, movement, first.Stats, first.Ammo, armor, first.Attachments, carried)
+        {
+            Sidearm = loadout.Sidearm is null ? null
+                : new Kit(id, loadout.Name, loadout.Sidearm.Weapon, movement, second.Stats!, second.Ammo, armor, second.Attachments, carried),
+        };
+    }
+
+    (WeaponStats Stats, AmmoStats Ammo, List<AttachmentStats> Attachments, IReadOnlyDictionary<string, List<string>> Origins) Arm(
+        GunChoice choice, string part, Func<string, string> at, bool sidearm)
+    {
+        var weapon = Merge(choice.Weapon, at(part + ".weapon"), []);
+        var plain = Finish<WeaponStats>(weapon);
+        if (plain.Sidearm != sidearm)
+            throw new ConfigException($"{at(part + ".weapon")}: {choice.Weapon} is {(sidearm ? "not a sidearm" : "a sidearm")}");
+
+        var fitted = new List<AttachmentStats>();
         var modifiers = new List<(Modifier Mod, string From)>();
         var usedSlots = new HashSet<string>();
-        foreach (var id in loadout.Attachments)
+        foreach (var id in choice.Attachments)
         {
-            var from = loadoutFile.At("attachments");
+            var from = at(part + ".attachments");
             var attachment = Finish<AttachmentStats>(Merge(id, from, []));
             var slot = plain.Slots.FirstOrDefault(s => s.Value.Contains(attachment.Fits) && !usedSlots.Contains(s.Key)).Key
-                ?? throw new ConfigException($"{from}: {id} needs a free \"{attachment.Fits}\" slot, and {loadout.Weapon} has none");
+                ?? throw new ConfigException($"{from}: {id} needs a free \"{attachment.Fits}\" slot, and {choice.Weapon} has none");
             usedSlots.Add(slot);
-            names.Add(attachment.Name);
+            fitted.Add(attachment);
             var file = _sources[id].File;
             modifiers.AddRange(attachment.Modifiers.Select(m => (m, file)));
         }
@@ -139,13 +172,10 @@ public sealed class ConfigStore
                 Apply(weapon, mod, from);
 
         var stats = Finish<WeaponStats>(weapon);
-        var ammo = Finish<AmmoStats>(Merge(loadout.Ammo, loadoutFile.At("ammo"), []));
+        var ammo = Finish<AmmoStats>(Merge(choice.Ammo, at(part + ".ammo"), []));
         if (ammo.Caliber != stats.Caliber)
-            throw new ConfigException($"{loadoutFile.At("ammo")}: {loadout.Ammo} is {ammo.Caliber}, but the weapon takes {stats.Caliber}");
-        var movement = Finish<MovementStats>(Merge(loadout.Movement, loadoutFile.At("movement"), []));
-        var armor = Finish<ArmorStats>(Merge(loadout.Armor, loadoutFile.At("armor"), []));
-        origins = weapon.Origins;
-        return new Kit(loadoutId, loadout.Name, loadout.Weapon, movement, stats, ammo, armor, names, loadout.GearWeightKg + stats.WeightKg + armor.WeightKg);
+            throw new ConfigException($"{at(part + ".ammo")}: {choice.Ammo} is {ammo.Caliber}, but the weapon takes {stats.Caliber}");
+        return (stats, ammo, fitted, weapon.Origins);
     }
 
     Source Get(string id, string? askedFrom) => _sources.TryGetValue(id, out var s) ? s

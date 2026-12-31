@@ -1,0 +1,7 @@
+{
+  "id": "ammo.heavy_rifle_ap",
+  "extends": ["ammo.heavy_rifle_ball"],
+  "name": "Heavy armor-piercing",
+  "penetration": 95,
+  "damage": 60
+}

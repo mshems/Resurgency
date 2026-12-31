@@ -159,7 +159,7 @@ public class BallisticsTests
         foreach (var (height, lean) in new[] { (m.StandHeight, 0f), (m.StandHeight, 1f), (m.StandHeight, -1f), (m.CrouchHeight, 1f), (m.ProneHeight, 0f) })
         {
             var s = PlayerState.Spawn(new(3, 0, 2), m) with { Height = height, Lean = lean };
-            var head = Hitbox.Parts(Pose.Of(s, default, 0.7f, 0), m).First(p => p.Zone == Zone.Head);
+            var head = Hitbox.Parts(Pose.Of(s, default(GunState), 0.7f, 0), m).First(p => p.Zone == Zone.Head);
             Assert.True(Vector3.Distance(head.Centre, Movement.Eye(s, m, 0.7f)) < 0.13f, $"height {height}, lean {lean}");
         }
     }

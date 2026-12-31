@@ -6,6 +6,7 @@ public struct GunState
 {
     public float Aim;                 // 0 at the hip, 1 on the sights
     public float Lowered;             // 1 while sprinting or pressed against a wall
+    public float Away;                // 1 when put away, 0 when up and ready
     public float Blocked;             // how far a wall pushes the muzzle back, 0 to 1
     public float Cooldown, ReloadLeft, ReturnPitch;
     public float Reload;              // progress of a reload, 0 when not reloading
@@ -17,6 +18,45 @@ public struct GunState
     public bool TriggerHeld, Started;
 
     public static GunState Fresh(WeaponStats w) => new() { Rounds = (int)w.MagazineRounds };
+}
+
+/// <summary>The weapons a player carries and which one is in hand. Each remembers its own magazine.</summary>
+public struct Arms
+{
+    const float PutAwayShare = 0.6f;
+    public GunState Primary, Sidearm;
+    public int Held, Wanted;          // 0 primary, 1 sidearm
+
+    public static Arms Fresh(Kit kit) => new()
+    {
+        Primary = GunState.Fresh(kit.Weapon), Sidearm = kit.Sidearm is null ? default : GunState.Fresh(kit.Sidearm.Weapon),
+    };
+
+    public readonly GunState InHand => Held == 1 ? Sidearm : Primary;
+
+    /// <param name="kit">The whole kit, with the primary in hand.</param>
+    public static GunResult Step(ref Arms a, in Command c, in PlayerState p, Kit kit, IWorld world, float dt)
+    {
+        if (c.Weapon > 0) a.Wanted = c.Weapon == 2 && kit.Sidearm is not null ? 1 : 0;
+        ref var g = ref a.Held == 1 ? ref a.Sidearm : ref a.Primary;
+        var time = kit.Held(a.Held).Weapon.DrawTimeS;
+        if (a.Wanted == a.Held) g.Away = Movement.Approach(g.Away, 0, dt / time);
+        else
+        {
+            // Switching drops a reload that has not finished.
+            g.ReloadLeft = 0;
+            g.Away = Movement.Approach(g.Away, 1, dt / (time * PutAwayShare));
+            if (g.Away >= 1)
+            {
+                ref var next = ref a.Wanted == 1 ? ref a.Sidearm : ref a.Primary;
+                (next.Away, next.Aim, next.Lowered, next.Blocked, next.Time, next.TriggerHeld) = (1, 0, g.Lowered, g.Blocked, g.Time, g.TriggerHeld);
+                (next.FreeAim, next.LastLook, next.Sway, next.Started, next.ReturnPitch, next.Cooldown) = (g.FreeAim, g.LastLook, g.Sway, g.Started, 0, 0);
+                a.Held = a.Wanted;
+                g = ref next;
+            }
+        }
+        return Gun.Step(ref g, c, p, kit.Held(a.Held), world, dt);
+    }
 }
 
 /// <summary>What a gun tick asks the caller to do.</summary>
@@ -50,9 +90,9 @@ public static class Gun
         g.Blocked = Movement.Approach(g.Blocked, Math.Clamp(blocked * 2, 0, 1), dt / 0.12f);
 
         g.Lowered = Movement.Approach(g.Lowered, p.Sprinting ? 1 : 0, dt / w.SprintOutTimeS);
-        bool ready = g.Lowered < 0.05f && g.Blocked < 0.5f && g.ReloadLeft <= 0;
+        bool ready = g.Away <= 0 && g.Lowered < 0.05f && g.Blocked < 0.5f && g.ReloadLeft <= 0;
         // The sights start coming up while the weapon is still rising from a sprint, but it cannot fire yet.
-        bool raising = c.Aim && g.Lowered < 0.65f && g.Blocked < 0.5f && g.ReloadLeft <= 0;
+        bool raising = c.Aim && g.Away < 0.3f && g.Lowered < 0.65f && g.Blocked < 0.5f && g.ReloadLeft <= 0;
         g.Aim = Movement.Approach(g.Aim, raising ? 1 : 0, dt / (raising ? w.AimTimeS : w.AimOutTimeS));
 
         MoveFreeAim(ref g, c, w, dt);
@@ -64,7 +104,7 @@ public static class Gun
             g.Rounds = (int)w.MagazineRounds;
             result.ReloadDone = true;
         }
-        if (c.Reload && g.ReloadLeft <= 0 && g.Rounds < (int)w.MagazineRounds)
+        if (c.Reload && g.Away <= 0 && g.ReloadLeft <= 0 && g.Rounds < (int)w.MagazineRounds)
         {
             g.ReloadLeft = w.ReloadTimeS;
             result.ReloadStarted = true;

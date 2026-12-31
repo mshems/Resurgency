@@ -2,6 +2,7 @@
   "id": "attachment.suppressor_light",
   "name": "Light suppressor",
   "fits": "thread.light",
+  "look": "suppressor",
   "modifiers": [
     { "stat": "loudness", "op": "mul", "value": 0.35 },
     { "stat": "aim_time_s", "op": "mul", "value": 1.12 },

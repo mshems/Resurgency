@@ -7,7 +7,7 @@ namespace Resurgency.Net;
 /// <summary>Shared message layout. Raise Version whenever it changes, so mismatched copies are told to update.</summary>
 public static class Protocol
 {
-    public const int Version = 2;
+    public const int Version = 3;
     public const string Magic = "RSG";
     public const int DefaultPort = 7777;
     public const float SendInterval = 1 / 30f;
@@ -51,7 +51,7 @@ public static class Protocol
         w.Put(Pack(p.Velocity.X, 500)); w.Put(Pack(p.Velocity.Y, 500)); w.Put(Pack(p.Velocity.Z, 500));
         w.Put(Pack(MathF.IEEERemainder(p.Yaw, MathF.Tau), AngleScale)); w.Put(Pack(p.Pitch, AngleScale));
         w.Put(Pack(p.Height, AngleScale)); w.Put(Pack(p.Lean, AngleScale));
-        w.Put((byte)((p.Sprinting ? 1 : 0) | (p.Grounded ? 2 : 0)));
+        w.Put((byte)((p.Sprinting ? 1 : 0) | (p.Grounded ? 2 : 0) | (p.Sidearm ? 4 : 0)));
         w.Put(Share(p.Aim)); w.Put(Share(p.Lowered)); w.Put(Share(p.Reload)); w.Put(Share(p.Stride / MathF.Tau));
     }
 
@@ -65,7 +65,7 @@ public static class Protocol
             Height = r.GetShort() / AngleScale, Lean = r.GetShort() / AngleScale,
         };
         var flags = r.GetByte();
-        (p.Sprinting, p.Grounded) = ((flags & 1) != 0, (flags & 2) != 0);
+        (p.Sprinting, p.Grounded, p.Sidearm) = ((flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0);
         (p.Aim, p.Lowered, p.Reload, p.Stride) = (r.GetByte() / 255f, r.GetByte() / 255f, r.GetByte() / 255f, r.GetByte() / 255f * MathF.Tau);
         return p;
     }

@@ -1,0 +1,12 @@
+// Standard sidearm round. Short range, stopped by plates.
+{
+  "id": "ammo.pistol_ball",
+  "name": "Pistol ball",
+  "caliber": "cal.pistol",
+  "reference_speed": 370,
+  "reference_barrel_mm": 115,
+  "speed_per_barrel_mm": 0.35,
+  "drag_per_m": 0.0016,
+  "penetration": 14,
+  "damage": 30
+}

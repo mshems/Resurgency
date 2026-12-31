@@ -12,6 +12,7 @@ public struct Command
     public float Lean;                // -1 left, 1 right
     public Stance Stance;
     public bool Sprint, Jump, Aim, Fire, Reload;
+    public int Weapon;                // 1 primary, 2 sidearm, 0 keeps what is in hand
 }
 
 public struct PlayerState

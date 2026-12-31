@@ -11,6 +11,8 @@ public partial class Sounds : Node
     public override void _Ready()
     {
         Make("shot", 0.28f, -8, t => Noise() * Mathf.Exp(-t * 26) * 0.8f + Mathf.Sin(t * 520 * Mathf.Exp(-t * 9)) * Mathf.Exp(-t * 18) * 0.7f);
+        Make("pistol", 0.2f, -10, t => Noise() * Mathf.Exp(-t * 38) * 0.8f + Mathf.Sin(t * 760 * Mathf.Exp(-t * 9)) * Mathf.Exp(-t * 26) * 0.6f);
+        Make("draw", 0.16f, -18, t => Noise() * Mathf.Exp(-t * 34) * Mathf.Min(1, t * 60) * 0.6f);
         Make("muffled", 0.16f, -14, t => Noise() * Mathf.Exp(-t * 48) * 0.5f + Mathf.Sin(t * 300) * Mathf.Exp(-t * 40) * 0.5f);
         Make("hit", 0.07f, -12, t => Mathf.Sin(t * 5200) * Mathf.Exp(-t * 70) * 0.6f);
         Make("hurt", 0.16f, -8, t => Noise() * Mathf.Exp(-t * 45) * 0.4f + Mathf.Sin(t * 520) * Mathf.Exp(-t * 28) * 0.8f);

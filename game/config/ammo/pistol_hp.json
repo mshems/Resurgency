@@ -1,0 +1,8 @@
+{
+  "id": "ammo.pistol_hp",
+  "extends": ["ammo.pistol_ball"],
+  "name": "Pistol hollow-point",
+  "drag_per_m": 0.002,
+  "penetration": 6,
+  "damage": 42
+}

@@ -2,7 +2,7 @@
 
 An original tactical FPS prototype with its own maps, weapons, art and audio. Its movement aims for the weighty, Source-like feel of Insurgency (2014).
 
-Milestones 1 to 3 are in: movement, online play and gunplay, in a grey-box test yard. Attachments and loadouts have files already; a proper loadout screen, bots and real art come later.
+Milestones 1 to 4 are built: movement, online play, gunplay and loadouts, in a grey-box test yard. Bots and real art come later.
 
 ## Play
 
@@ -22,8 +22,8 @@ Milestones 1 to 3 are in: movement, online play and gunplay, in a grey-box test 
 | Z | Prone | R | Reload |
 | Q / E | Lean (hold) | T | Redeploy |
 | Space | Jump | F1 | Timings, stats and bullet trails (F2: trails only) |
-| 1 to 4 | Change loadout | Tab | Scores |
-| Esc | Menu | | |
+| 1 / 2 or wheel | Primary or sidearm | Tab | Scores |
+| L | Loadout screen | Esc | Menu |
 
 ## Run a server on Linux
 
@@ -42,12 +42,14 @@ The server's `config` folder decides everything for everyone who joins: movement
 Edit and save any file in `config` (`game/config` in the source). The running game picks it up within a second. If a file has a mistake, the game keeps the last good values and shows the file and line.
 
 - `movement/infantry.json`: speeds, acceleration, friction, stances, lean, stamina, weight
-- `base/` and `weapons/`: rifle handling. A weapon lists what it `extends` and only what it changes.
-- `attachments/`: changes to weapon stats, applied as every `set`, then `add`, then `mul`
+- `base/` and `weapons/`: weapon handling. A weapon lists what it `extends` and only what it changes. `sidearm` puts it in the second slot, `slots` says what can be fitted, and `look` shapes the placeholder model.
+- `attachments/`: what each part `fits`, and its changes to weapon stats, applied as every `set`, then `add`, then `mul`
 - `ammo/`: speed, drag, penetration and damage
 - `armor/`, `materials/`, `body/human.json`: what stops rounds, and how much each body zone hurts
-- `loadouts/`: what each class carries. A new file here appears in the game.
-- `match/yard.json`: respawn time, spawn points and practice dummies
+- `loadouts/`: ready-made kits. A new file here appears on the loadout screen.
+- `match/yard.json`: respawn time, spawn points, practice dummies, and whether players may build their own kits (`custom_from`)
+
+A new weapon, part or round needs only a file, and the loadout screen offers it by itself. On that screen, point at a number to see which files set it.
 
 All movement numbers are starting guesses until they are measured against recordings of the reference game.
 

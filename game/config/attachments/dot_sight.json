@@ -1,0 +1,10 @@
+// A clear picture with nothing in the way. Costs only weight.
+{
+  "id": "attachment.dot_sight",
+  "name": "Dot sight",
+  "fits": "mount.sight",
+  "look": "dot",
+  "modifiers": [
+    { "stat": "weight_kg", "op": "add", "value": 0.25 }
+  ]
+}

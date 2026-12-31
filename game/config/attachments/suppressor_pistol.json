@@ -1,0 +1,12 @@
+{
+  "id": "attachment.suppressor_pistol",
+  "name": "Pistol suppressor",
+  "fits": "thread.pistol",
+  "look": "suppressor",
+  "modifiers": [
+    { "stat": "loudness", "op": "mul", "value": 0.35 },
+    { "stat": "aim_time_s", "op": "mul", "value": 1.15 },
+    { "stat": "length_m", "op": "add", "value": 0.14 },
+    { "stat": "weight_kg", "op": "add", "value": 0.2 }
+  ]
+}

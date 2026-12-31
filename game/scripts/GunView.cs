@@ -29,7 +29,7 @@ public struct Spring(float speed, float damping)
 public partial class GunView : Node3D
 {
     static readonly Color Glove = new("a48a66");
-    static readonly Vector3 Hip = new(0.13f, -0.125f, -0.39f), Sights = new(0, 0, -0.27f);
+    static readonly Vector3 Hip = new(0.13f, -0.125f, -0.39f), Sights = new(0, 0, -0.27f), ShortHip = new(0.1f, -0.12f, -0.46f), ShortSights = new(0, 0, -0.44f);
     const float UpperArm = 0.3f, LowerArm = 0.27f;
     readonly Node3D _gun = new();
     readonly MeshInstance3D[] _arms = new MeshInstance3D[6];
@@ -52,6 +52,8 @@ public partial class GunView : Node3D
 
     public void Rebuild(Kit kit, Color cloth)
     {
+        _light.Visible = false;
+        (_empty, _reload, _flashLeft) = (false, 0, 0);
         foreach (var child in _gun.GetChildren()) { _gun.RemoveChild(child); child.QueueFree(); }
         _gun.AddChild(_model = new GunModel(kit));
         _light.Position = new(0.1f, -0.05f, _model.Muzzle - 0.5f);
@@ -95,6 +97,7 @@ public partial class GunView : Node3D
     {
         var w = kit.Weapon;
         var m = kit.Movement;
+        bool small = w.Look.Shape == Shape.Pistol;
         _time += dt;
         float heavy = w.WeightKg / 3.5f;
         var turn = look - _lastLook;
@@ -132,17 +135,20 @@ public partial class GunView : Node3D
         float raise = During(reload, 0, 0.13f, 0.84f, 0.99f);
         PlayReload(reload, g.Rounds);
 
-        _gun.Position = Hip.Lerp(Sights, aim) + bob + breath + _weight.At * loose
+        _gun.Position = (small ? ShortHip : Hip).Lerp(small ? ShortSights : Sights, aim) + bob + breath + _weight.At * loose
             + new Vector3(_lag.X * loose * 0.6f, -_lag.Y * loose * 0.6f, _back.At.Z * (1 - aim * 0.4f))
             + new Vector3(-0.035f, -0.005f, -0.03f) * _lower
+            // Switching weapons drops one out of view and brings the other up.
+            + new Vector3(-0.02f, -0.3f, 0.08f) * Ease(g.Away)
             + new Vector3(0.015f * p.Lean * loose, -0.02f * Mathf.Abs(p.Lean) * loose, 0)
             + new Vector3(0, -0.06f, 0.16f) * g.Blocked
             + new Vector3(-0.06f, 0.075f, -0.09f) * raise;
         _gun.Rotation = new(
-            -_lag.Y * loose + _twist.At.X * loose + _weight.At.Y * 0.9f * loose - 0.16f * _lower + 0.9f * g.Blocked + 0.3f * raise,
-            _lag.X * loose + _twist.At.Y * loose + (0.9f + beat * 0.07f * pace) * _lower + 0.16f * raise,
+            -_lag.Y * loose + _twist.At.X * loose + _weight.At.Y * 0.9f * loose - 0.16f * _lower + 0.9f * g.Blocked + 0.3f * raise - 0.7f * Ease(g.Away),
+            _lag.X * loose + _twist.At.Y * loose + ((small ? 0.35f : 0.9f) + beat * 0.07f * pace) * _lower + 0.16f * raise,
             _lag.X * loose * 1.5f + _twist.At.Z * loose - (0.014f * across + 0.09f * p.Lean) * loose + 0.12f * beat * pace * _lower - 0.75f * raise - 0.15f * _lower);
 
+        _model.Aimed = g.Aim > 0.8f;
         MoveHands(reload, aim, _lower);
         _flashLeft -= dt;
         _model.Flash = _light.Visible = _flashLeft > 0;
@@ -172,16 +178,16 @@ public partial class GunView : Node3D
         bool held = _empty && reload is > 0 and < 0.82f;
         _model.Bolt = 0.045f * (held ? 1 : _bolt);
 
-        var left = GunModel.Guard;
+        var left = _model.Guard;
         if (reload > 0)
         {
-            left = left.Lerp(GunModel.Well + mag, Between(reload, 0.03f, 0.14f));
-            var away = _empty ? GunModel.Handle + new Vector3(0, 0.02f, 0) : GunModel.Well;
+            left = left.Lerp(_model.Well + mag, Between(reload, 0.03f, 0.14f));
+            var away = _empty ? _model.Handle + new Vector3(0, 0.02f, 0) : _model.Well;
             left = left.Lerp(away, Between(reload, 0.64f, 0.76f));
-            left = left.Lerp(GunModel.Guard, Between(reload, _empty ? 0.84f : 0.7f, _empty ? 0.97f : 0.88f));
+            left = left.Lerp(_model.Guard, Between(reload, _empty ? 0.84f : 0.7f, _empty ? 0.97f : 0.88f));
         }
         var at = _gun.Transform;
-        Arm(0, new(0.2f, -0.24f - 0.02f * aim, 0.12f), at * GunModel.Grip, new(0.55f, -1, 0.1f), at.Basis);
+        Arm(0, new(0.2f, -0.24f - 0.02f * aim, 0.12f), at * _model.Grip, new(0.55f, -1, 0.1f), at.Basis);
         Arm(3, new(-0.2f, -0.26f, 0.06f), at * left, new(-0.5f, -1, 0.1f), at.Basis);
     }
 

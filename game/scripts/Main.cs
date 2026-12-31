@@ -26,28 +26,33 @@ public partial class Main : Node3D
     readonly Queue<MeshInstance3D> _marks = new();
     readonly Dictionary<byte, (Figure Figure, string Loadout)> _figures = [];
     readonly List<Body> _bodies = [];
-    readonly List<Kit> _choices = [];
     GodotWorld _world = null!;
     GameServer? _server;
     GameClient? _client;
     double _now, _tickTime, _respawnAt;
-    string _feelText = "", _originText = "", _hitText = "none yet", _wanted = "loadout.rifleman", _killedBy = "";
+    string _feelText = "", _originText = "", _hitText = "none yet", _wanted = "", _killedBy = "";
 
     PlayerState _player, _before;
-    GunState _gun;
+    Arms _arms;
+    Kit _kit = null!;
+    int _shownWeapon;
     Stance _stance;
     float _yaw, _pitch, _eyeY;
     Vector2 _pendingKick;
+    int _weaponPressed;
     bool _reloadPressed, _drawTrails;
     int _startTicks = -1, _stopTicks = -1;
     float _startTime, _stopTime;
 
     /// <summary>When set, a script plays instead of the keyboard. Used by the self-tests.</summary>
     public Func<Command>? Script;
-    public Kit Kit { get; private set; } = null!;
+    /// <summary>The kit with the weapon that is in hand now.</summary>
+    public Kit Kit => _kit?.Held(_arms.Held)!;
     public PlayerState Player => _player;
-    public GunState Gun => _gun;
+    public GunState Gun => _arms.InHand;
+    public int Held => _arms.Held;
     public GameClient? Client => _client;
+    public Menu Menu => _menu;
     public GameServer? Server => _server;
     public IWorld World => _world;
     public double Now => _now;
@@ -97,6 +102,7 @@ public partial class Main : Node3D
             var name = Value("--name");
             Connect(parts[0], parts.Length > 1 ? int.Parse(parts[1]) : Protocol.DefaultPort, name == "" ? "Player" : name, Value("--password"));
         }
+        if (OS.GetCmdlineUserArgs().Length == 0) _wanted = _menu.SavedKit;
         if (args.Contains("--selftest") || args.Contains("--shots") || args.Contains("--demo") || args.Contains("--duel")) Start(hosting: false);
         if (args.Contains("--selftest") || args.Contains("--shots")) AddChild(new SelfTest(this, args.Contains("--shots")));
         if (args.Contains("--demo")) AddChild(new Demo(this));
@@ -190,6 +196,7 @@ public partial class Main : Node3D
     void Choose(string loadout)
     {
         _wanted = loadout;
+        if (Script is null) _menu.SavedKit = loadout;
         _client?.Deploy(loadout);
     }
 
@@ -198,9 +205,7 @@ public partial class Main : Node3D
     void OnSettings(string problem)
     {
         var rules = _client!.Rules!;
-        _choices.Clear();
-        _choices.AddRange(rules.Kits.Values.OrderBy(k => k.Id == "loadout.rifleman" ? 0 : 1));
-        _menu.SetLoadouts(_choices.Select(k => (k.Id, k.Name)));
+        _menu.Offer(rules, _wanted);
         foreach (var id in _figures.Keys.ToList()) RemoveFigure(id);
         if (_client.Me is { } me && Kit is not null) UseKit(me.Loadout);
         if (problem != "") _hud.Say("Config problem, keeping the last good values:\n" + problem, problem: true);
@@ -210,13 +215,21 @@ public partial class Main : Node3D
     void UseKit(string loadout)
     {
         var rules = _client!.Rules!;
-        Kit = rules.KitOrFirst(loadout);
-        rules.Store.BuildKit(Kit.Id, out var origins);
+        _kit = rules.KitOrFirst(loadout);
+        if (_kit.Sidearm is null) (_arms.Held, _arms.Wanted) = (0, 0);
+        var origins = rules.Origins(_kit.Id);
         _feelText = string.Join("\n", FeelReport.Measure(Kit).Select(r => $"{r.Name,-20}{r.Value,6:0.00} {r.Unit}"));
         string[] shown = ["aim_time_s", "weight_kg", "recoil.pitch_deg"];
         _originText = string.Join("\n", shown.Select(k => $"{k}\n" + string.Join("\n", origins[k].Select(o => "    " + o))));
-        _gunView.Rebuild(Kit, Figure.Cloth(_client.Me!.Id));
-        _gun.Rounds = Math.Min(_gun.Rounds, (int)Kit.Weapon.MagazineRounds);
+        ShowWeapon();
+        _arms.Primary.Rounds = Math.Min(_arms.Primary.Rounds, (int)_kit.Weapon.MagazineRounds);
+        if (_kit.Sidearm is { } second) _arms.Sidearm.Rounds = Math.Min(_arms.Sidearm.Rounds, (int)second.Weapon.MagazineRounds);
+    }
+
+    void ShowWeapon()
+    {
+        _shownWeapon = _arms.Held;
+        _gunView.Rebuild(Kit, Figure.Cloth(_client!.Me!.Id));
     }
 
     void OnSpawned(Net.Peer who, Pose at)
@@ -233,11 +246,13 @@ public partial class Main : Node3D
     void OnShotSeen(RemoteShot shot)
     {
         if (!_client!.Players.TryGetValue(shot.From, out var from)) return;
-        var kit = _client.Rules!.KitOrFirst(from.Loadout);
-        _sounds.PlayAt(kit.Weapon.Loudness < 0.6f ? "muffled" : "shot", shot.At.G(), 22 * kit.Weapon.Loudness);
+        var kit = _client.Rules!.KitOrFirst(from.Loadout).Held(shot.Slot);
+        _sounds.PlayAt(ShotSound(kit), shot.At.G(), 22 * kit.Weapon.Loudness);
         if (_figures.TryGetValue(shot.From, out var figure)) figure.Figure.Fired(kit);
         Launch(new Round(shot.At, shot.Direction, kit), mine: false, shot.From);
     }
+
+    static string ShotSound(Kit kit) => kit.Weapon.Loudness < 0.6f ? "muffled" : kit.Weapon.Look.Shape == Shape.Pistol ? "pistol" : "shot";
 
     void OnDamaged(DamageNews news)
     {
@@ -274,7 +289,8 @@ public partial class Main : Node3D
         _stance = stance;
         _player.Height = stance switch { Stance.Prone => m.ProneHeight, Stance.Crouch => m.CrouchHeight, _ => m.StandHeight };
         _before = _player;
-        _gun = GunState.Fresh(Kit.Weapon);
+        _arms = Arms.Fresh(_kit);
+        if (_shownWeapon != 0) ShowWeapon();
         _gunView.Settle(_player);
         (_yaw, _pitch, _pendingKick) = (yaw, 0, default);
     }
@@ -286,9 +302,12 @@ public partial class Main : Node3D
         switch (e)
         {
             case InputEventMouseMotion move when playing && Playing:
-                var scale = MouseTurn / float.Lerp(1, Kit.Weapon.Zoom * 1.3f, _gun.Aim);
+                var scale = MouseTurn / float.Lerp(1, Kit.Weapon.Zoom * 1.3f, Gun.Aim);
                 _yaw -= move.ScreenRelative.X * scale;
                 _pitch = Mathf.Clamp(_pitch - move.ScreenRelative.Y * scale, -1.5f, 1.5f);
+                break;
+            case InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } when playing:
+                _weaponPressed = _arms.Wanted == 0 ? 2 : 1;
                 break;
             case InputEventKey { Pressed: true, Echo: false } key:
                 switch (key.PhysicalKeycode)
@@ -302,9 +321,9 @@ public partial class Main : Node3D
                     case Key.T when playing: Choose(_wanted); break;
                     case Key.F1: _hud.DetailsVisible = !_hud.DetailsVisible; DrawTrails = _hud.DetailsVisible; break;
                     case Key.F2: DrawTrails = !DrawTrails; break;
-                    case >= Key.Key1 and <= Key.Key9 when playing && key.PhysicalKeycode - Key.Key1 < _choices.Count:
-                        Choose(_choices[(int)(key.PhysicalKeycode - Key.Key1)].Id);
-                        break;
+                    case Key.Key1: _weaponPressed = 1; break;
+                    case Key.Key2: _weaponPressed = 2; break;
+                    case Key.L when playing: Input.MouseMode = Input.MouseModeEnum.Visible; _menu.Open(true); break;
                 }
                 break;
         }
@@ -324,7 +343,8 @@ public partial class Main : Node3D
         c.Aim = Input.IsMouseButtonPressed(MouseButton.Right);
         c.Fire = Input.IsMouseButtonPressed(MouseButton.Left);
         c.Reload = _reloadPressed;
-        _reloadPressed = false;
+        c.Weapon = _weaponPressed;
+        (_reloadPressed, _weaponPressed) = (false, 0);
         return c;
     }
 
@@ -351,19 +371,20 @@ public partial class Main : Node3D
         if (_player.Grounded && _player.Speed > 0.5f && Figure.StepBetween(_before.Stride, _player.Stride)) _sounds.Play("step");
         TimeStartsAndStops(c, dt);
 
-        var result = Sim.Gun.Step(ref _gun, c, _player, Kit, _world, dt);
+        var result = Arms.Step(ref _arms, c, _player, _kit, _world, dt);
+        if (_arms.Held != _shownWeapon) { ShowWeapon(); _sounds.Play("draw"); }
         _pendingKick += new Vector2(result.ViewKick.X, result.ViewKick.Y);
         if (result.DryFired) _sounds.Play("click");
         if (result.Fired)
         {
-            _sounds.Play(Kit.Weapon.Loudness < 0.6f ? "muffled" : "shot");
+            _sounds.Play(ShotSound(Kit));
             _gunView.Fired(Kit);
             var from = Movement.Eye(_player, Kit.Movement, c.Yaw);
             if (_drawTrails) _trails.Pointing(from.G(), result.Direction.G());
             Launch(new Round(from, result.Direction, Kit), mine: true, _client!.Me!.Id);
-            _client.SendShot(from, result.Direction, _tickTime);
+            _client.SendShot(_arms.Held, from, result.Direction, _tickTime);
         }
-        _client!.SendPose(Pose.Of(_player, _gun, c.Yaw, c.Pitch), _tickTime);
+        _client!.SendPose(Pose.Of(_player, _arms, c.Yaw, c.Pitch), _tickTime);
         if (_player.Position.Y < -20) Choose(_wanted);
     }
 
@@ -395,7 +416,7 @@ public partial class Main : Node3D
         foreach (var p in _client!.Players.Values)
         {
             if (!p.Alive) continue;
-            if (p == _client.Me) { if (Kit is not null) _bodies.Add(new(p.Id, Pose.Of(_player, _gun, _yaw, _pitch), Kit)); }
+            if (p == _client.Me) { if (Kit is not null) _bodies.Add(new(p.Id, Pose.Of(_player, _arms, _yaw, _pitch), Kit)); }
             else if (p.Track.Ready) _bodies.Add(new(p.Id, p.Track.At(_now), _client.Rules!.KitOrFirst(p.Loadout)));
         }
     }
@@ -418,7 +439,7 @@ public partial class Main : Node3D
             var (round, mesh, mine, from) = _rounds[i];
             var others = _bodies.Where(b => b.Id != from).ToList();
             // Only the shooter's own game reports hits; copies of other people's rounds are for show.
-            var muzzle = round.Kit.Ammo.MuzzleSpeed(round.Kit.Weapon.BarrelMm);
+            var muzzle = round.Kit.MuzzleSpeed;
             var (last, speed, gone) = (round.Position.G(), round.Velocity.Length(), round.Travelled);
             void Trail(Vector3 to, float next, Color? dot = null)
             {
@@ -436,7 +457,7 @@ public partial class Main : Node3D
             }, b =>
             {
                 Trail(b.Point.G(), b.Wound.SpeedAfter, b.Wound.Stopped ? new("4aa3ff") : new("ff3ad0"));
-                if (mine && _client.Players.TryGetValue((byte)b.Id, out var victim)) _client.SendHit(victim.Id, victim.Life, b.Zone, b.Speed);
+                if (mine && _client.Players.TryGetValue((byte)b.Id, out var victim)) _client.SendHit(victim.Id, victim.Life, b.Zone, b.Speed, round.Kit.Weapon.Sidearm ? 1 : 0);
             });
             Trail(round.Position.G(), 0);
             if (round.Done) { mesh.QueueFree(); _rounds.RemoveAt(i); continue; }
@@ -533,13 +554,13 @@ public partial class Main : Node3D
         eye.Y = _eyeY;
         _camera.Position = eye;
         _camera.Rotation = new(_pitch, _yaw, -shown.Lean * Mathf.DegToRad(Kit.Movement.LeanDeg) + (alive ? 0 : 0.5f));
-        float zoom = float.Lerp(1, Kit.Weapon.Zoom, alive ? _gun.Aim : 0);
+        float zoom = float.Lerp(1, Kit.Weapon.Zoom, alive ? Gun.Aim : 0);
         _camera.Fov = Mathf.RadToDeg(2 * Mathf.Atan(Mathf.Tan(Mathf.DegToRad(FieldOfView / 2)) / zoom));
 
         _gunView.Visible = alive;
         shown.Stride = _before.Stride + Mathf.AngleDifference(_before.Stride, _player.Stride) * t;
-        _gunView.Show(_gun, shown, Kit, new(_yaw, _pitch), dt);
-        _hud.Show(_player, _gun, Kit, _stance, _client.Me.Health, dt);
+        _gunView.Show(Gun, shown, Kit, new(_yaw, _pitch), dt);
+        _hud.Show(_player, Gun, Kit, _stance, _client.Me.Health, dt);
         if (!alive && _respawnAt > _now) _hud.Big = $"{_killedBy}\nBack in {Math.Ceiling(_respawnAt - _now):0}";
     }
 

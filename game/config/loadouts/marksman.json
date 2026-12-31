@@ -1,0 +1,18 @@
+// Reaches across the map. Slow to bring up, so it leans on the sidearm up close.
+{
+  "id": "loadout.marksman",
+  "name": "Marksman",
+  "movement": "movement.infantry",
+  "primary": {
+    "weapon": "weapon.corvane_marksman",
+    "ammo": "ammo.heavy_rifle_ball",
+    "attachments": ["attachment.scope_3x"]
+  },
+  "sidearm": {
+    "weapon": "weapon.wren_pistol",
+    "ammo": "ammo.pistol_ball",
+    "attachments": []
+  },
+  "armor": "armor.soft",
+  "gear_weight_kg": 4.6
+}

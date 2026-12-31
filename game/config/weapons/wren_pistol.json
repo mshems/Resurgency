@@ -1,0 +1,10 @@
+{
+  "id": "weapon.wren_pistol",
+  "extends": ["base.pistol"],
+  "name": "Wren pistol",
+  "caliber": "cal.pistol",
+  "barrel_mm": 115,
+  "slots": {
+    "muzzle": ["thread.pistol"]
+  }
+}

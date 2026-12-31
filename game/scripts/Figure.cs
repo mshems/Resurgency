@@ -10,7 +10,8 @@ public partial class Figure : Node3D
     static readonly Color[] Colors = [new("b8633f"), new("3f7f8c"), new("8c8a3f"), new("7a5a94"), new("4d8a5b"), new("a34f6b"), new("5b6fa8"), new("9a7443")];
     static readonly Color Skin = new("cbb29a"), Vest = new("3a4036"), Boot = new("2d2b28");
     readonly List<MeshInstance3D> _parts = [], _vests = [];
-    readonly GunModel _gun;
+    readonly GunModel[] _guns;
+    GunModel _gun;
     readonly float _twist;
     Spring _kick = new(30, 0.7f);
     Pose _pose;
@@ -32,7 +33,9 @@ public partial class Figure : Node3D
             var pad = 0.03f + kit.Armor.WeightKg * 0.004f;
             _vests.Add(worn ? Box(part.Half.G() * 2 + new Vector3(pad, 0.01f, pad), Vest) : null!);
         }
-        AddChild(_gun = new GunModel(kit));
+        _guns = kit.Sidearm is null ? [new GunModel(kit)] : [new GunModel(kit), new GunModel(kit.Sidearm)];
+        foreach (var gun in _guns) { AddChild(gun); gun.Visible = false; }
+        _gun = _guns[0];
     }
 
     MeshInstance3D Box(Vector3 size, Color color)
@@ -64,6 +67,9 @@ public partial class Figure : Node3D
         _flash -= dt;
         _kick.Step(dt);
 
+        _gun.Visible = false;
+        _gun = _guns[_pose.Sidearm && _guns.Length > 1 ? 1 : 0];
+        _gun.Visible = true;
         var parts = Hitbox.Parts(_pose, m);
         for (int i = 0; i < parts.Length; i++)
         {
@@ -77,7 +83,7 @@ public partial class Figure : Node3D
         {
             var (centre, turn) = Hitbox.Weapon(_pose, m);
             var basis = new Basis(Turn(turn) * new Quaternion(Vector3.Right, _kick.At.X));
-            _gun.Transform = new(basis, centre.G() + basis * (new Vector3(0, 0, _kick.At.Z) - GunModel.Middle));
+            _gun.Transform = new(basis, centre.G() + basis * (new Vector3(0, 0, _kick.At.Z) - _gun.Middle));
         }
         _gun.Bolt = 0.045f * _bolt;
         _gun.Flash = alive && _flash > 0;

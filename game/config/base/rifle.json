@@ -11,6 +11,8 @@
   "aim_time_s": 0.28,
   "aim_out_time_s": 0.15,
   "sprint_out_time_s": 0.15,
+  // Time to bring the weapon up after switching to it. Putting it away takes 60% of this. A guess for now.
+  "draw_time_s": 0.6,
   "zoom": 1.25,
   "free_aim_deg": 4.0,
   "free_aim_return_s": 0.35,
@@ -24,5 +26,7 @@
     "return_fraction": 0.45,
     "return_time_s": 0.18,
     "kick_back_m": 0.035
-  }
+  },
+  // How the placeholder model is drawn. Barrel length comes from barrel_mm.
+  "look": { "shape": "rifle", "guard_mm": 230, "stock_mm": 160, "magazine_mm": 140, "tint": "6d7258" }
 }

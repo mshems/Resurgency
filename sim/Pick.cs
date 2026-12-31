@@ -1,0 +1,100 @@
+namespace Resurgency.Sim;
+
+/// <summary>
+/// A kit someone put together on the loadout screen. As text it stands in for a loadout id everywhere,
+/// for example "my:weapon.a,ammo.b,attachment.c;weapon.p,ammo.q;armor.soft". The middle part is empty without a sidearm.
+/// </summary>
+public sealed record Pick(GunChoice Primary, GunChoice? Sidearm, string Armor)
+{
+    public const string Prefix = "my:";
+    public const int MaxLength = 600;
+
+    public static bool TryParse(string text, out Pick pick)
+    {
+        pick = null!;
+        if (!text.StartsWith(Prefix) || text.Length > MaxLength) return false;
+        var parts = text[Prefix.Length..].Split(';');
+        if (parts.Length != 3 || Gun(parts[0]) is not { } primary || (parts[1] != "" && Gun(parts[1]) is null)) return false;
+        pick = new(primary, Gun(parts[1]), parts[2]);
+        return true;
+    }
+
+    static GunChoice? Gun(string text)
+    {
+        var ids = text.Split(',');
+        return ids.Length < 2 ? null : new() { Weapon = ids[0], Ammo = ids[1], Attachments = ids[2..] };
+    }
+
+    static string Text(GunChoice? gun) => gun is null ? "" : string.Join(',', gun.Attachments.Prepend(gun.Ammo).Prepend(gun.Weapon));
+
+    public override string ToString() => $"{Prefix}{Text(Primary)};{Text(Sidearm)};{Armor}";
+}
+
+/// <summary>Everything the loadout screen can offer, checked when the files load.</summary>
+public sealed class Catalog(ConfigStore store)
+{
+    static Dictionary<string, T> All<T>(ConfigStore store, string kind) => store.Ids(kind).ToDictionary(id => id, store.Build<T>);
+
+    public IReadOnlyDictionary<string, WeaponStats> Weapons { get; } = All<WeaponStats>(store, "weapon");
+    public IReadOnlyDictionary<string, AttachmentStats> Attachments { get; } = All<AttachmentStats>(store, "attachment");
+    public IReadOnlyDictionary<string, AmmoStats> Ammo { get; } = All<AmmoStats>(store, "ammo");
+    public IReadOnlyDictionary<string, ArmorStats> Armor { get; } = All<ArmorStats>(store, "armor");
+
+    public IEnumerable<string> WeaponIds(bool sidearm) => Weapons.Where(w => w.Value.Sidearm == sidearm).Select(w => w.Key);
+    public IEnumerable<string> AmmoFor(string weapon) => Ammo.Where(a => a.Value.Caliber == Weapons[weapon].Caliber).Select(a => a.Key);
+    public IEnumerable<string> Fitting(string weapon, string slot) =>
+        Attachments.Where(a => Weapons[weapon].Slots[slot].Contains(a.Value.Fits)).Select(a => a.Key);
+
+    /// <summary>Drops whatever does not suit the weapon, so changing weapon always leaves a kit that works.</summary>
+    public GunChoice Settle(GunChoice choice)
+    {
+        var weapon = Weapons[choice.Weapon];
+        var free = weapon.Slots.Values.ToList();
+        var kept = new List<string>();
+        foreach (var id in choice.Attachments)
+        {
+            if (!Attachments.TryGetValue(id, out var a) || free.FindIndex(s => s.Contains(a.Fits)) is not (>= 0 and var at)) continue;
+            free.RemoveAt(at);
+            kept.Add(id);
+        }
+        var ammo = AmmoFor(choice.Weapon).ToList();
+        if (ammo.Count == 0) throw new ConfigException($"{choice.Weapon}: no ammo file has the caliber {weapon.Caliber}");
+        // Prefer the plain load: the one that the others extend is also the one named ball.
+        var load = ammo.Contains(choice.Ammo) ? choice.Ammo : ammo.FirstOrDefault(a => a.EndsWith("_ball")) ?? ammo[0];
+        return new() { Weapon = choice.Weapon, Ammo = load, Attachments = [.. kept] };
+    }
+}
+
+public sealed record KitLine(string Name, float Value, string Unit, string Format, bool MoreIsBetter, string Stat = "");
+
+/// <summary>The numbers shown on the loadout screen.</summary>
+public static class KitReport
+{
+    const float At = 50;
+
+    public static List<KitLine> Measure(Kit kit)
+    {
+        var w = kit.Weapon;
+        var slowed = 1 - kit.Movement.HeavySpeedLoss * Movement.Load(kit.Movement, kit.CarriedKg);
+        return
+        [
+            new("Carried weight", kit.CarriedKg, "kg", "0.0", false, "weight_kg"),
+            new("Sprint speed", kit.Movement.SprintSpeed * slowed, "m/s", "0.00", true),
+            new("Raise the sights", w.AimTimeS, "s", "0.00", false, "aim_time_s"),
+            new("Reload", w.ReloadTimeS, "s", "0.0", false, "reload_time_s"),
+            new("Magazine", w.MagazineRounds, "rounds", "0", true, "magazine_rounds"),
+            new("Climb per shot", w.Recoil.PitchDeg, "deg", "0.00", false, "recoil.pitch_deg"),
+            new("Sight zoom", w.Zoom, "x", "0.00", true, "zoom"),
+            new("Muzzle speed", kit.MuzzleSpeed, "m/s", "0", true, "barrel_mm"),
+            new("Penetration at 50 m", Ballistics.Penetration(kit.Ammo, SpeedAt(kit, At)), "", "0", true),
+            new("Loudness", w.Loudness * 100, "%", "0", false, "loudness"),
+        ];
+    }
+
+    static float SpeedAt(Kit kit, float metres) => kit.MuzzleSpeed * MathF.Exp(-kit.Ammo.DragPerM * metres);
+
+    /// <summary>Chest hits needed to put someone down at 50 m, for each armor.</summary>
+    public static List<(string Armor, int Hits)> HitsNeeded(Kit kit, Rules rules) =>
+        [.. rules.Catalog.Armor.Values.OrderBy(a => a.Rating).Select(a =>
+            (a.Name, (int)MathF.Ceiling((rules.Body.Health - 0.5f) / MathF.Max(0.01f, Ballistics.Hit(kit.Ammo, a, rules.Body, Zone.Chest, SpeedAt(kit, At)).Damage))))];
+}

@@ -12,11 +12,14 @@ public struct Pose
     public float Stride;              // walk cycle, radians
     public float Limp;                // 1 when dead; only ever set for drawing
     public bool Sprinting, Grounded;
+    public bool Sidearm;              // holding the short weapon
+
+    public static Pose Of(in PlayerState p, in Arms a, float yaw, float pitch) => Of(p, a.InHand, yaw, pitch) with { Sidearm = a.Held == 1 };
 
     public static Pose Of(in PlayerState p, in GunState g, float yaw, float pitch) => new()
     {
         Position = p.Position, Velocity = p.Velocity, Yaw = yaw, Pitch = pitch, Height = p.Height, Lean = p.Lean,
-        Aim = g.Aim, Lowered = g.Lowered, Reload = g.Reload, Stride = p.Stride, Sprinting = p.Sprinting, Grounded = p.Grounded,
+        Aim = g.Aim, Lowered = MathF.Max(g.Lowered, g.Away), Reload = g.Reload, Stride = p.Stride, Sprinting = p.Sprinting, Grounded = p.Grounded,
     };
 
     public static Pose Lerp(in Pose a, in Pose b, float t)
@@ -99,7 +102,7 @@ public static class Hitbox
         foreach (int side in (ReadOnlySpan<int>)[1, -1])
         {
             var shoulder = body.At(0.215f * side, 0.19f * body.Length, 0);
-            var grip = side > 0 ? new Vector3(0, -0.06f, 0.15f) : SupportHand(p.Reload);
+            var grip = side > 0 ? new Vector3(0, -0.06f, 0.15f) : SupportHand(p.Reload, p.Sidearm);
             var hand = Vector3.Lerp(gun + Vector3.Transform(grip, gunTurn), body.At(0.34f * side, 0.42f * body.Length, 0.1f), p.Limp);
             hand.Y = MathF.Max(hand.Y, 0.06f);
             var (elbow, wrist) = Limb.Reach(shoulder, hand, ArmBone, ArmBone, new(side * 0.45f, -1, 0.2f));
@@ -157,7 +160,7 @@ public static class Hitbox
     {
         static float Smooth(float t) => t * t * (3 - 2 * t);
         float aim = Smooth(p.Aim), low = Smooth(p.Lowered), load = Smooth(Math.Clamp(MathF.Min(p.Reload, 1 - p.Reload) * 7, 0, 1));
-        var hold = Vector3.Lerp(new(0.13f, 0, -0.33f), new(0.05f, 0.19f, -0.37f), aim);
+        var hold = Vector3.Lerp(p.Sidearm ? new(0.05f, 0.05f, -0.5f) : new(0.13f, 0, -0.33f), p.Sidearm ? new(0.02f, 0.19f, -0.55f) : new(0.05f, 0.19f, -0.37f), aim);
         hold = Vector3.Lerp(hold, new(0.08f, 0.1f, -0.62f), body.Tip);
         var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitX, p.Pitch);
         hold = Vector3.Transform(hold, turn);
@@ -172,9 +175,10 @@ public static class Hitbox
     }
 
     /// <summary>The left hand on the weapon: on the handguard, or fetching a magazine during a reload.</summary>
-    static Vector3 SupportHand(float reload)
+    static Vector3 SupportHand(float reload, bool sidearm)
     {
-        Vector3 guard = new(0, -0.05f, -0.13f), well = new(0, -0.17f, 0.03f), pouch = new(-0.1f, -0.38f, 0.22f);
+        // A sidearm is held in both hands, and its magazine goes in the grip.
+        Vector3 guard = sidearm ? new(-0.045f, -0.075f, 0.12f) : new(0, -0.05f, -0.13f), well = sidearm ? new(-0.01f, -0.18f, 0.16f) : new(0, -0.17f, 0.03f), pouch = new(-0.1f, -0.38f, 0.22f);
         float Part(float from, float to) { var t = Math.Clamp((reload - from) / (to - from), 0, 1); return t * t * (3 - 2 * t); }
         var hand = Vector3.Lerp(guard, well, Part(0.04f, 0.14f));
         hand = Vector3.Lerp(hand, pouch, Part(0.18f, 0.36f));

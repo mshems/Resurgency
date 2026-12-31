@@ -21,7 +21,7 @@ public sealed class Peer
     public Track Track { get; } = new();
 }
 
-public readonly record struct RemoteShot(byte From, Vector3 At, Vector3 Direction);
+public readonly record struct RemoteShot(byte From, int Slot, Vector3 At, Vector3 Direction);
 
 public readonly record struct DamageNews(Peer Victim, Peer? From, Zone Zone, float Amount, bool Stopped, bool Died);
 
@@ -107,18 +107,19 @@ public sealed class GameClient : IDisposable
         _server?.Send(_out, DeliveryMethod.Unreliable);
     }
 
-    public void SendShot(Vector3 at, Vector3 direction, double now)
+    /// <param name="slot">Which weapon fired: 0 primary, 1 sidearm.</param>
+    public void SendShot(int slot, Vector3 at, Vector3 direction, double now)
     {
         Begin(ToServer.Shot);
-        _out.Put(Clock(now)); _out.Put(at); _out.Put(direction);
+        _out.Put(Clock(now)); _out.Put((byte)slot); _out.Put(at); _out.Put(direction);
         Send();
     }
 
     /// <param name="life">The victim's life when hit, so a late report cannot hurt them after they respawn.</param>
-    public void SendHit(byte victim, byte life, Zone zone, float speed)
+    public void SendHit(byte victim, byte life, Zone zone, float speed, int slot = 0)
     {
         Begin(ToServer.Hit);
-        _out.Put(victim); _out.Put(life); _out.Put((byte)zone); _out.Put(speed);
+        _out.Put(victim); _out.Put(life); _out.Put((byte)slot); _out.Put((byte)zone); _out.Put(speed);
         Send();
     }
 
@@ -184,7 +185,7 @@ public sealed class GameClient : IDisposable
             {
                 var from = r.GetByte();
                 var time = r.GetUInt() / 1000.0;
-                _waiting.Add((time, new(from, r.GetVector(), r.GetVector())));
+                _waiting.Add((time, new(from, r.GetByte(), r.GetVector(), r.GetVector())));
                 break;
             }
             case ToClient.Damage:

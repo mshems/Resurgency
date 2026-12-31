@@ -151,7 +151,7 @@ public partial class Hud : CanvasLayer
         if ((_messageLeft -= dt) <= 0) _message.Text = "";
         var doing = !p.Grounded ? "Airborne" : p.Sprinting ? "Sprint" : stance.ToString();
         _status.Text = $"{doing}   {p.Speed:0.0} m/s   {kit.CarriedKg:0.0} kg";
-        _ammo.Text = g.ReloadLeft > 0 ? "Reloading" : $"{g.Rounds} / {kit.Weapon.MagazineRounds:0}  {kit.Ammo.Name}";
+        _ammo.Text = g.Away > 0 ? kit.Weapon.Name : g.ReloadLeft > 0 ? "Reloading" : $"{g.Rounds} / {kit.Weapon.MagazineRounds:0}  {kit.Ammo.Name}";
         _stamina.OffsetRight = _stamina.OffsetLeft + 220 * p.Stamina;
         _stamina.Color = p.Winded ? new("d9674a") : new("8fc7a8");
     }

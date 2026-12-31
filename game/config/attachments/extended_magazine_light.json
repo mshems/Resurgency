@@ -1,0 +1,12 @@
+{
+  "id": "attachment.extended_magazine_light",
+  "name": "45-round magazine",
+  "fits": "magazine.light_rifle",
+  "modifiers": [
+    { "stat": "magazine_rounds", "op": "set", "value": 45 },
+    { "stat": "look.magazine_mm", "op": "add", "value": 70 },
+    { "stat": "reload_time_s", "op": "mul", "value": 1.15 },
+    { "stat": "aim_time_s", "op": "mul", "value": 1.05 },
+    { "stat": "weight_kg", "op": "add", "value": 0.35 }
+  ]
+}

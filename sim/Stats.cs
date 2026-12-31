@@ -80,6 +80,8 @@ public sealed class WeaponStats
     [Limits(0.03, 2)] public required float AimTimeS { get; init; }
     [Limits(0.03, 2)] public required float AimOutTimeS { get; init; }
     [Limits(0.03, 2)] public required float SprintOutTimeS { get; init; }
+    /// <summary>Time to bring it up after switching to it.</summary>
+    [Limits(0.05, 3)] public required float DrawTimeS { get; init; }
     [Limits(1, 10)] public required float Zoom { get; init; }
     [Limits(0, 15)] public required float FreeAimDeg { get; init; }
     [Limits(0.02, 2)] public required float FreeAimReturnS { get; init; }
@@ -89,8 +91,25 @@ public sealed class WeaponStats
     /// <summary>1 is a bare muzzle. Scales how far the shot carries.</summary>
     [Limits(0.02, 2)] public required float Loudness { get; init; }
     public required RecoilStats Recoil { get; init; }
+    public bool Sidearm { get; init; }
+    public LookStats Look { get; init; } = new();
     public Dictionary<string, string[]> Slots { get; init; } = [];
 }
+
+public enum Shape { Rifle, Pistol }
+
+/// <summary>How the placeholder model is drawn. Changes nothing about how the weapon works.</summary>
+public sealed class LookStats
+{
+    public Shape Shape { get; init; }
+    [Limits(0, 600)] public float GuardMm { get; init; } = 230;
+    [Limits(0, 400)] public float StockMm { get; init; } = 160;
+    [Limits(20, 400)] public float MagazineMm { get; init; } = 140;
+    /// <summary>Color of the furniture, such as 6d7258.</summary>
+    public string Tint { get; init; } = "6d7258";
+}
+
+public enum Fitting { Plain, Suppressor, Grip, Dot, Scope }
 
 public sealed class AmmoStats
 {
@@ -121,16 +140,23 @@ public sealed class AttachmentStats
 {
     public required string Name { get; init; }
     public required string Fits { get; init; }
+    public Fitting Look { get; init; }
     public required Modifier[] Modifiers { get; init; }
+}
+
+public sealed class GunChoice
+{
+    public required string Weapon { get; init; }
+    public required string Ammo { get; init; }
+    public string[] Attachments { get; init; } = [];
 }
 
 public sealed class LoadoutStats
 {
     public required string Name { get; init; }
     public required string Movement { get; init; }
-    public required string Weapon { get; init; }
-    public required string Ammo { get; init; }
-    public string[] Attachments { get; init; } = [];
+    public required GunChoice Primary { get; init; }
+    public GunChoice? Sidearm { get; init; }
     public required string Armor { get; init; }
     [Limits(0, 60)] public required float GearWeightKg { get; init; }
 }
@@ -176,10 +202,23 @@ public sealed class MatchStats
     public required string Name { get; init; }
     [Limits(0, 60)] public required float RespawnS { get; init; }
     public required float[][] SpawnPoints { get; init; }
+    /// <summary>The loadout that self-made kits take their movement and gear weight from. Empty turns self-made kits off.</summary>
+    public string CustomFrom { get; init; } = "";
     public DummyStats[] Dummies { get; init; } = [];
 }
 
-/// <summary>Everything the simulation needs for one player, fully resolved.</summary>
+/// <summary>
+/// Everything the simulation needs for one player, fully resolved. Weapon, Ammo and Attachments are for the weapon in hand;
+/// Held gives the same kit with the other weapon in hand.
+/// </summary>
 public sealed record Kit(
     string Id, string Name, string WeaponId, MovementStats Movement, WeaponStats Weapon, AmmoStats Ammo, ArmorStats Armor,
-    IReadOnlyList<string> AttachmentNames, float CarriedKg);
+    IReadOnlyList<AttachmentStats> Attachments, float CarriedKg)
+{
+    public Kit? Sidearm { get; init; }
+
+    /// <param name="slot">0 for the primary, 1 for the sidearm.</param>
+    public Kit Held(int slot) => slot == 1 && Sidearm is not null ? Sidearm : this;
+
+    public float MuzzleSpeed => Ammo.MuzzleSpeed(Weapon.BarrelMm);
+}

@@ -10,12 +10,15 @@ public sealed class Rules
     public required IReadOnlyDictionary<string, MaterialStats> Materials { get; init; }
     public required BodyStats Body { get; init; }
     public required MatchStats Match { get; init; }
+    public required Catalog Catalog { get; init; }
+    readonly Dictionary<string, Kit?> _made = [];
 
     public static Rules Build(ConfigStore store)
     {
         var rules = new Rules
         {
             Store = store,
+            Catalog = new Catalog(store),
             Kits = store.Ids("loadout").ToDictionary(id => id, store.BuildKit),
             Materials = store.Ids("material").ToDictionary(id => id, store.Build<MaterialStats>),
             Body = store.Build<BodyStats>("body.human"),
@@ -28,10 +31,39 @@ public sealed class Rules
             throw new ConfigException("match: every position needs four numbers: x, y, z and facing");
         foreach (var dummy in rules.Match.Dummies)
             if (!rules.Kits.ContainsKey(dummy.Loadout)) throw new ConfigException($"match: {dummy.Name} uses unknown loadout \"{dummy.Loadout}\"");
+        if (rules.Match.CustomFrom != "" && !rules.Kits.ContainsKey(rules.Match.CustomFrom))
+            throw new ConfigException($"match: custom_from uses unknown loadout \"{rules.Match.CustomFrom}\"");
         return rules;
     }
 
-    public Kit KitOrFirst(string id) => Kits.TryGetValue(id, out var kit) ? kit : Kits.Values.First();
+    /// <summary>The kit for a loadout id or a self-made kit's text. Anything unusable becomes the standard kit.</summary>
+    public Kit KitOrFirst(string id)
+    {
+        if (Kits.TryGetValue(id, out var kit)) return kit;
+        if (!_made.TryGetValue(id, out var made))
+        {
+            // Everyone's kits are remembered, but not without end.
+            if (_made.Count > 200) _made.Clear();
+            _made[id] = made = Make(id);
+        }
+        return made ?? Kits.GetValueOrDefault(Match.CustomFrom) ?? Kits.Values.First();
+    }
+
+    Kit? Make(string id)
+    {
+        if (Match.CustomFrom == "" || !Pick.TryParse(id, out var pick)) return null;
+        try { return Store.BuildKit(pick, Match.CustomFrom, out _); }
+        catch (ConfigException) { return null; }
+    }
+
+    /// <summary>Which files set each number of a kit's primary weapon.</summary>
+    public IReadOnlyDictionary<string, List<string>> Origins(string id)
+    {
+        IReadOnlyDictionary<string, List<string>> origins;
+        if (Kits.ContainsKey(id) || !Pick.TryParse(id, out var pick)) Store.BuildKit(KitOrFirst(id).Id, out origins);
+        else Store.BuildKit(pick, Match.CustomFrom, out origins);
+        return origins;
+    }
 
     /// <summary>Rating of a stretch of material. Unknown materials cannot be shot through.</summary>
     public float Rating(string material, float metres) =>

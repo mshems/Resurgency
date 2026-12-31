@@ -11,7 +11,7 @@ public partial class Menu : CanvasLayer
     readonly Label _note = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new(560, 0) };
     readonly Button _resume = new() { Text = "Resume" }, _leave = new() { Text = "Leave match" };
     readonly VBoxContainer _start = new();
-    readonly HBoxContainer _loadouts = new();
+    readonly LoadoutScreen _loadouts = new();
 
     public event Action? Solo, Host, Join, Resume, Leave;
     public event Action<string>? Deploy;
@@ -38,7 +38,7 @@ public partial class Menu : CanvasLayer
         var panel = new PanelContainer();
         panel.AddThemeStyleboxOverride("panel", new StyleBoxFlat
         {
-            BgColor = new(0.1f, 0.11f, 0.12f, 0.9f), ContentMarginLeft = 32, ContentMarginRight = 32, ContentMarginTop = 26, ContentMarginBottom = 26,
+            BgColor = new(0.1f, 0.11f, 0.12f, 0.96f), ContentMarginLeft = 32, ContentMarginRight = 32, ContentMarginTop = 26, ContentMarginBottom = 26,
         });
         AddChild(panel);
         panel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.Center);
@@ -67,7 +67,7 @@ public partial class Menu : CanvasLayer
         Press(buttons, "Join server", () => Join?.Invoke());
         Press(buttons, "Host from this PC", () => Host?.Invoke());
 
-        _loadouts.AddThemeConstantOverride("separation", 10);
+        _loadouts.Deploy += id => Deploy?.Invoke(id);
         all.AddChild(_loadouts);
         var playing = new HBoxContainer();
         playing.AddThemeConstantOverride("separation", 10);
@@ -82,7 +82,7 @@ public partial class Menu : CanvasLayer
             Text = """
                 W A S D  move      Shift  sprint      Space  jump      C or Ctrl  crouch      Z  prone
                 Q / E  lean      Right mouse  aim      Left mouse  fire      R  reload
-                1 to 4  change loadout      T  redeploy      Tab  scores      F1  details and bullet trails      F2  trails only      Esc  menu
+                1 / 2 or wheel  switch weapon      L  loadout      T  redeploy      Tab  scores      F1  details and bullet trails      F2  trails only      Esc  menu
                 """,
         };
         help.AddThemeFontSizeOverride("font_size", 15);
@@ -93,6 +93,7 @@ public partial class Menu : CanvasLayer
         file.Load(Saved);
         _name.Text = file.GetValue("player", "name", "").AsString();
         _address.Text = file.GetValue("server", "address", "").AsString();
+        _kit = file.GetValue("player", "kit", "").AsString();
         Open(false);
     }
 
@@ -117,22 +118,20 @@ public partial class Menu : CanvasLayer
         var file = new ConfigFile();
         file.SetValue("player", "name", _name.Text);
         file.SetValue("server", "address", _address.Text);
+        file.SetValue("player", "kit", _kit);
         file.Save(Saved);
     }
 
     public string Note { set { _note.Text = value; _note.Visible = value != ""; } }
 
-    public void SetLoadouts(IEnumerable<(string Id, string Name)> loadouts)
-    {
-        foreach (var old in _loadouts.GetChildren()) { _loadouts.RemoveChild(old); old.QueueFree(); }
-        int n = 1;
-        foreach (var (id, name) in loadouts)
-        {
-            var button = new Button { Text = $"{n++}  {name}" };
-            button.Pressed += () => Deploy?.Invoke(id);
-            _loadouts.AddChild(button);
-        }
-    }
+    string _kit = "";
+
+    /// <summary>The last kit deployed with, remembered between sessions.</summary>
+    public string SavedKit { get => _kit; set { if (_kit != value) { _kit = value; Save(); } } }
+
+    public LoadoutScreen Loadouts => _loadouts;
+
+    public void Offer(Sim.Rules rules, string current) => _loadouts.Offer(rules, current);
 
     public void Open(bool playing, string note = "")
     {

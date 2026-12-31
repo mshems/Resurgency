@@ -98,7 +98,7 @@ public sealed class GameServer : IDisposable
             if (version != Protocol.Version) { Refuse($"This server runs version {Protocol.Version} and you have {version}. Use the same build."); return; }
             if (r.GetString(100) != _options.Password) { Refuse("Wrong password."); return; }
             var name = Clean(r.GetString(100));
-            var loadout = r.GetString(100);
+            var loadout = r.GetString(Pick.MaxLength);
             var id = Enumerable.Range(1, FirstDummy - 1).First(i => !_players.ContainsKey((byte)i));
             if (_players.Values.Count(p => p.Peer is not null) >= _options.MaxPlayers) { Refuse("The server is full."); return; }
             var peer = request.Accept();
@@ -181,32 +181,33 @@ public sealed class GameServer : IDisposable
             case ToServer.Shot:
             {
                 var time = r.GetUInt();
+                var slot = r.GetByte();
                 Vector3 at = r.GetVector(), direction = r.GetVector();
                 Begin(ToClient.Shot);
-                _out.Put(from.Id); _out.Put(time); _out.Put(at); _out.Put(direction);
+                _out.Put(from.Id); _out.Put(time); _out.Put(slot); _out.Put(at); _out.Put(direction);
                 SendAll(except: from);
                 break;
             }
             case ToServer.Hit:
             {
-                byte id = r.GetByte(), life = r.GetByte();
+                byte id = r.GetByte(), life = r.GetByte(), slot = r.GetByte();
                 var zone = (Zone)r.GetByte();
                 var speed = r.GetNumber();
                 if (!Enum.IsDefined(zone) || speed < 0 || speed > 3000) return;
-                if (_players.TryGetValue(id, out var victim) && victim.Alive && victim.Life == life) Hurt(victim, from, zone, speed);
+                if (_players.TryGetValue(id, out var victim) && victim.Alive && victim.Life == life) Hurt(victim, from, slot, zone, speed);
                 break;
             }
             case ToServer.Deploy:
-                from.Loadout = Rules.KitOrFirst(r.GetString(100)).Id;
+                from.Loadout = Rules.KitOrFirst(r.GetString(Pick.MaxLength)).Id;
                 Spawn(from);
                 break;
         }
     }
 
     /// <summary>The client says what was hit and how fast. The damage comes from the server's own files.</summary>
-    void Hurt(Player victim, Player from, Zone zone, float speed)
+    void Hurt(Player victim, Player from, int slot, Zone zone, float speed)
     {
-        var wound = Ballistics.Hit(Rules.KitOrFirst(from.Loadout).Ammo, Rules.KitOrFirst(victim.Loadout).Armor, Rules.Body, zone, speed);
+        var wound = Ballistics.Hit(Rules.KitOrFirst(from.Loadout).Held(slot).Ammo, Rules.KitOrFirst(victim.Loadout).Armor, Rules.Body, zone, speed);
         victim.Health = MathF.Max(0, victim.Health - wound.Damage);
         bool died = victim.Health < 0.5f;
         if (died)

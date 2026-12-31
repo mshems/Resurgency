@@ -1,0 +1,12 @@
+// See further, slower. The narrow view makes close fights harder.
+{
+  "id": "attachment.scope_3x",
+  "name": "3x scope",
+  "fits": "mount.sight",
+  "look": "scope",
+  "modifiers": [
+    { "stat": "zoom", "op": "set", "value": 3 },
+    { "stat": "aim_time_s", "op": "mul", "value": 1.25 },
+    { "stat": "weight_kg", "op": "add", "value": 0.5 }
+  ]
+}

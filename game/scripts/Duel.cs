@@ -24,14 +24,14 @@ public sealed class Sparring : IDisposable
     readonly Main _game;
     readonly List<(Round Round, byte Me)> _rounds = [];
     PlayerState _player;
-    GunState _gun;
+    Arms _arms;
 
     public Command Keys;
     /// <summary>Aim at the other player's chest, as seen on this player's own screen.</summary>
     public bool AimAtPlayer;
     public bool Alive => _client.Me is { Alive: true };
     public Vector3 Position => _player.Position.G();
-    public GunState Gun => _gun;
+    public GunState Gun => _arms.InHand;
 
     public Sparring(Main game, string name, string loadout)
     {
@@ -46,7 +46,7 @@ public sealed class Sparring : IDisposable
     {
         _player = PlayerState.Spawn(at.N(), Kit.Movement);
         if (stance == Stance.Crouch) _player.Height = Kit.Movement.CrouchHeight;
-        _gun = GunState.Fresh(Kit.Weapon);
+        _arms = Arms.Fresh(Kit);
     }
 
     public void Tick(double now, float dt)
@@ -60,18 +60,18 @@ public sealed class Sparring : IDisposable
             (Keys.Yaw, Keys.Pitch) = (Mathf.Atan2(-to.X, -to.Z), Mathf.Atan2(to.Y, new Vector2(to.X, to.Z).Length()));
         }
         Movement.Step(ref _player, Keys, Kit.Movement, Kit.CarriedKg, _game.World, dt);
-        var result = Sim.Gun.Step(ref _gun, Keys, _player, Kit, _game.World, dt);
+        var result = Arms.Step(ref _arms, Keys, _player, Kit, _game.World, dt);
         if (result.Fired)
         {
             var from = Movement.Eye(_player, Kit.Movement, Keys.Yaw);
-            _rounds.Add((new Round(from, result.Direction, Kit), _client.Me!.Id));
-            _client.SendShot(from, result.Direction, now);
+            _rounds.Add((new Round(from, result.Direction, Kit.Held(_arms.Held)), _client.Me!.Id));
+            _client.SendShot(_arms.Held, from, result.Direction, now);
         }
-        _client.SendPose(Pose.Of(_player, _gun, Keys.Yaw, Keys.Pitch), now);
+        _client.SendPose(Pose.Of(_player, _arms, Keys.Yaw, Keys.Pitch), now);
         var bodies = _client.Players.Values.Where(p => p != _client.Me && p.Alive && p.Track.Ready)
             .Select(p => new Body(p.Id, p.Track.At(now), _client.Rules!.KitOrFirst(p.Loadout))).ToList();
         foreach (var (round, _) in _rounds)
-            round.Step(_game.World, _client.Rules!, bodies, 9.81f, dt, null, b => _client.SendHit((byte)b.Id, _client.Players[(byte)b.Id].Life, b.Zone, b.Speed));
+            round.Step(_game.World, _client.Rules!, bodies, 9.81f, dt, null, b => _client.SendHit((byte)b.Id, _client.Players[(byte)b.Id].Life, b.Zone, b.Speed, round.Kit.Weapon.Sidearm ? 1 : 0));
         _rounds.RemoveAll(r => r.Round.Done);
     }
 
@@ -155,6 +155,7 @@ public partial class Duel(Main game) : Node
         if (part is "trails" or "all") await BulletTrails();
         if (part is "range") await Range();
         if (part is "fight" or "all") await Fight();
+        if (part is "loadouts") await Loadouts();
     }
 
     /// <summary>First-person animation: carrying, running, aiming, stances, lean and both reloads.</summary>
@@ -306,6 +307,86 @@ public partial class Duel(Main game) : Node
         Cut("Pink marks a hit that got through, blue one that armor stopped", new(49.5f, 0, -12.5f), 1.1f);
         await Do(2, default);
         game.DrawTrails = false;
+    }
+
+    /// <summary>Building a kit on the loadout screen, then using it.</summary>
+    async Task Loadouts()
+    {
+        var aim = new Command { Aim = true };
+        var screen = game.Menu.Loadouts;
+        async Task Wait(float seconds) { for (int i = 0; i < seconds * 60; i++) await Tick(); }
+        GunChoice Gun(string weapon, string ammo, params string[] parts) =>
+            new() { Weapon = "weapon." + weapon, Ammo = "ammo." + ammo, Attachments = [.. parts.Select(p => "attachment." + p)] };
+
+        game.Caption = "";
+        await Loadout("loadout.rifleman");
+        game.Menu.Open(true);
+        screen.Take("loadout.rifleman");
+        await Wait(1.8f);
+        var kit = screen.Current!;
+        screen.Change(kit = kit with { Primary = Gun("harrow_carbine", "light_rifle_ball", "dot_sight") });
+        await Wait(1.2f);
+        screen.Change(kit = kit with { Primary = Gun("harrow_carbine", "light_rifle_ball", "dot_sight", "extended_magazine_light") });
+        await Wait(1.2f);
+        screen.Change(kit = kit with { Primary = Gun("harrow_carbine", "light_rifle_ap", "dot_sight", "extended_magazine_light", "foregrip") });
+        await Wait(1.2f);
+        screen.Change(kit = kit with { Armor = "armor.soft" });
+        await Wait(1.6f);
+        game.Menu.Visible = false;
+        await Loadout(kit.ToString());
+
+        Cut("The kit in hand: dot sight, foregrip, 45 rounds", new(0, 0, 6));
+        await Do(0.9f, default);
+        Aim(new(0.5f, 1.4f, -20));
+        await Do(1.0f, aim);
+        for (int n = 0; n < 4; n++) { await Do(0.05f, aim with { Fire = true }); await Do(0.2f, aim); }
+        await Do(0.5f, default);
+        await Do(0.05f, new() { Reload = true });
+        await Do(game.Kit.Weapon.ReloadTimeS + 0.3f, default);
+
+        Cut("Switching to the sidearm and back", new(43, 0, -8));
+        await Do(0.5f, default);
+        await Do(0.05f, new() { Fire = true });
+        await Do(0.4f, default);
+        await Do(0.05f, new() { Weapon = 2 });
+        await Do(0.9f, default);
+        var bare = game.Client!.Players.Values.First(p => p.Id == 200);
+        Aim(Chest(bare));
+        await Do(0.6f, aim);
+        for (int n = 0; n < 6 && bare.Alive; n++) { await Do(0.05f, aim with { Fire = true }); await Do(0.28f, aim); }
+        await Do(0.4f, default);
+        await Do(0.05f, new() { Reload = true });
+        await Do(game.Kit.Weapon.ReloadTimeS + 0.2f, default);
+        await Do(0.05f, new() { Weapon = 1 });
+        await Do(1.2f, default);
+        GD.Print($"Loadouts: bare dummy {(bare.Alive ? "standing" : "down")}, sidearm used, holding {game.Kit.Weapon.Name}");
+
+        await Loadout("loadout.marksman");
+        Cut("A second caliber: marksman rifle with a 3x scope", new(32, 0, 0.5f));
+        await Do(0.9f, default);
+        Aim(new(32, 1.35f, -40));
+        await Do(1.3f, aim);
+        for (int n = 0; n < 3; n++) { await Do(0.05f, aim with { Fire = true }); await Do(0.6f, aim); }
+        await Do(0.4f, default);
+
+        var them = await Partner("loadout.scout");
+        Cut("How others see it", new(0, 0, 1));
+        _other!.Place(new(0.2f, 0, -2.2f));
+        _other.Keys = new() { Yaw = Mathf.Pi / 2 - 0.5f };
+        _follow = () => Chest(them) - new Vector3(0, 0.25f, 0);
+        await Do(0.8f, default);
+        _other.Keys.Weapon = 2;
+        await Do(1.0f, default);
+        _other.Keys.Aim = true;
+        await Do(0.6f, default);
+        for (int n = 0; n < 3; n++) { _other.Keys.Fire = true; await Do(0.05f, default); _other.Keys.Fire = false; await Do(0.25f, default); }
+        _other.Keys.Aim = false;
+        _other.Keys.Reload = true;
+        await Do(0.05f, default);
+        _other.Keys.Reload = false;
+        await Do(2.1f, default);
+        _other.Keys.Weapon = 1;
+        await Do(1.0f, default);
     }
 
     async Task Range()

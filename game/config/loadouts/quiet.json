@@ -3,9 +3,16 @@
   "id": "loadout.quiet",
   "name": "Quiet",
   "movement": "movement.infantry",
-  "weapon": "weapon.harrow_carbine",
-  "ammo": "ammo.light_rifle_subsonic",
-  "attachments": ["attachment.suppressor_light"],
+  "primary": {
+    "weapon": "weapon.harrow_carbine",
+    "ammo": "ammo.light_rifle_subsonic",
+    "attachments": ["attachment.suppressor_light"]
+  },
+  "sidearm": {
+    "weapon": "weapon.wren_pistol",
+    "ammo": "ammo.pistol_ball",
+    "attachments": ["attachment.suppressor_pistol"]
+  },
   "armor": "armor.soft",
-  "gear_weight_kg": 5.5
+  "gear_weight_kg": 4.6
 }

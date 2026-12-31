@@ -190,4 +190,33 @@ public class GunTests
         for (int i = 0; i < 30; i++) Gun.Step(ref g, default, p, _kit, wall, Dt);
         Assert.False(Gun.Step(ref g, new() { Fire = true }, p, _kit, wall, Dt).Fired);
     }
+
+    [Fact]
+    public void SwitchingWeaponsTakesTimeAndKeepsEachMagazine()
+    {
+        var p = PlayerState.Spawn(default, _kit.Movement);
+        var a = Arms.Fresh(_kit);
+        var world = new BoxWorld();
+        GunResult Tick(Command c) => Arms.Step(ref a, c, p, _kit, world, Dt);
+        Tick(new() { Fire = true });
+        Tick(default);
+        Assert.Equal(29, a.Primary.Rounds);
+        Tick(new() { Reload = true });
+        Tick(default);
+        Assert.True(a.Primary.ReloadLeft > 0);
+
+        int ticks = 1, shots = 0;
+        Tick(new() { Weapon = 2 });
+        while (a.Held == 0 || a.InHand.Away > 0) { shots += Tick(new() { Fire = true }).Fired ? 1 : 0; Assert.True(++ticks < 200); }
+        Assert.Equal(_kit.Weapon.DrawTimeS * 0.6f + _kit.Sidearm!.Weapon.DrawTimeS, ticks * Dt, 0.05f);
+        Assert.InRange(shots, 0, 1); // nothing leaves the barrel until the weapon is up
+        Assert.Equal((29, 0f), (a.Primary.Rounds, a.Primary.ReloadLeft));
+        for (int i = 0; i < 30; i++) Tick(default);
+        Tick(new() { Fire = true });
+        Assert.True(a.Sidearm.Rounds < 15);
+
+        Tick(new() { Weapon = 1 });
+        for (int i = 0; i < 90; i++) Tick(default);
+        Assert.Equal((0, 0f, 29), (a.Held, a.Primary.Away, a.InHand.Rounds));
+    }
 }

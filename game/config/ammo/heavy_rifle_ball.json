@@ -1,0 +1,12 @@
+// Heavier than the light rifle rounds: slower, but it holds its speed and gets through more.
+{
+  "id": "ammo.heavy_rifle_ball",
+  "name": "Heavy ball",
+  "caliber": "cal.heavy_rifle",
+  "reference_speed": 820,
+  "reference_barrel_mm": 560,
+  "speed_per_barrel_mm": 0.55,
+  "drag_per_m": 0.0008,
+  "penetration": 62,
+  "damage": 72
+}

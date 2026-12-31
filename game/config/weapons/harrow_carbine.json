@@ -5,6 +5,8 @@
   "caliber": "cal.light_rifle",
   "slots": {
     "muzzle": ["thread.light"],
-    "underbarrel": ["mount.rail"]
+    "underbarrel": ["mount.rail"],
+    "sight": ["mount.sight"],
+    "magazine": ["magazine.light_rifle"]
   }
 }

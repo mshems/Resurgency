@@ -3,9 +3,16 @@
   "id": "loadout.breacher",
   "name": "Breacher",
   "movement": "movement.infantry",
-  "weapon": "weapon.harrow_rifle",
-  "ammo": "ammo.light_rifle_ap",
-  "attachments": ["attachment.foregrip"],
+  "primary": {
+    "weapon": "weapon.harrow_rifle",
+    "ammo": "ammo.light_rifle_ap",
+    "attachments": ["attachment.foregrip"]
+  },
+  "sidearm": {
+    "weapon": "weapon.wren_pistol",
+    "ammo": "ammo.pistol_ball",
+    "attachments": []
+  },
   "armor": "armor.heavy_plate",
-  "gear_weight_kg": 8
+  "gear_weight_kg": 7.1
 }

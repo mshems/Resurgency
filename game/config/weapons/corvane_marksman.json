@@ -1,0 +1,25 @@
+// Long, heavy and one shot at a time. Its rounds keep their speed and beat plates far out.
+{
+  "id": "weapon.corvane_marksman",
+  "extends": ["base.rifle"],
+  "name": "Corvane marksman rifle",
+  "caliber": "cal.heavy_rifle",
+  "weight_kg": 5.1,
+  "barrel_mm": 560,
+  "length_m": 1.05,
+  "automatic": false,
+  "rounds_per_minute": 360,
+  "magazine_rounds": 20,
+  "reload_time_s": 3.2,
+  "aim_time_s": 0.36,
+  "draw_time_s": 0.8,
+  "aim_spread_deg": 0.025,
+  "hip_spread_deg": 1.4,
+  "loudness": 1.2,
+  "recoil": { "pitch_deg": 1.5, "yaw_deg": 0.5, "kick_back_m": 0.05 },
+  "look": { "guard_mm": 300, "stock_mm": 210, "magazine_mm": 110, "tint": "7a6a4f" },
+  "slots": {
+    "sight": ["mount.sight"],
+    "underbarrel": ["mount.rail"]
+  }
+}

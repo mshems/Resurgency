@@ -3,6 +3,8 @@
   "id": "match.yard",
   "name": "Test yard",
   "respawn_s": 3,
+  // Kits built on the loadout screen take their movement and gear weight from this one. Remove the line to allow only the listed loadouts.
+  "custom_from": "loadout.rifleman",
   "spawn_points": [
     [0, 0, 4, 0],
     [-20, 0, -2, 0],

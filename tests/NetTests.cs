@@ -166,6 +166,26 @@ public class NetTests
         Assert.Contains(a.Me!.Loadout, a.Rules!.Kits.Keys);
     }
 
+    [Fact]
+    public void ASelfMadeKitAndSidearmHitsGoThroughTheServer()
+    {
+        using var s = new Session();
+        var a = s.Join("Ana");
+        var mine = "my:weapon.corvane_marksman,ammo.heavy_rifle_ap,attachment.scope_3x;weapon.wren_pistol,ammo.pistol_hp;armor.none";
+        var b = s.Join("Ben", loadout: mine);
+        s.Until(() => a.Players.Count == 2 && a.Joined && b.Me is { Alive: true } && a.Players[b.Me.Id].Alive);
+        var victim = a.Players[b.Me!.Id];
+        Assert.Equal(mine, victim.Loadout);
+        a.SendHit(victim.Id, victim.Life, Zone.Legs, 370, slot: 1); // the rifleman's pistol: 30 x 0.75
+        s.Until(() => b.Me.Health < 100);
+        Assert.Equal(77.5f, b.Me.Health, 1);
+        RemoteShot? seen = null;
+        a.ShotSeen += shot => seen = shot;
+        b.SendShot(1, new(1, 2, 3), new(0, 0, -1), s.Now);
+        s.Until(() => seen is not null);
+        Assert.Equal(1, seen!.Value.Slot);
+    }
+
     /// <summary>The gate for milestone 2: 100 ms round trip with 2% loss.</summary>
     [Fact]
     public void MovementStaysSmoothOnABadLine()
@@ -189,7 +209,7 @@ public class NetTests
                 // Sprint one way, then the other, with a stop between.
                 var c = new Command { Yaw = (ticks / 90) % 2 == 0 ? 0 : MathF.PI, Forward = ticks % 90 < 75 ? 1 : 0 };
                 Movement.Step(ref online, c, kit.Movement, kit.CarriedKg, world, 1 / 60f);
-                b.SendPose(Pose.Of(online, default, c.Yaw, 0), next);
+                b.SendPose(Pose.Of(online, default(GunState), c.Yaw, 0), next);
                 path.Add((next, online.Position.Z));
                 ticks++;
                 next += 1 / 60.0;
