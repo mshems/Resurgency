@@ -33,6 +33,18 @@ public static class Course
     public static readonly Vector3 Spawn = new(0, 0, 4);
     static readonly Color Floor = new("8b9094"), Wall = new("a9adaf"), Climb = new("c79a4b"), Low = new("4f8f8b"), Lean = new("7d78a8");
 
+    static readonly Dictionary<string, Color> Looks = new()
+    {
+        ["material.concrete"] = new("a9adaf"), ["material.wood"] = new("a97c50"), ["material.sand"] = new("b8a77c"), ["material.steel"] = new("6f7c86"), ["material.plaster"] = new("d8d3c6"),
+    };
+
+    /// <summary>Builds a map file: the same boxes the server gives its bots.</summary>
+    public static void Build(Node3D root, Sim.MapStats map)
+    {
+        foreach (var b in map.Boxes)
+            Box(root, ((b.Min + b.Max) / 2).G(), (b.Max - b.Min).G(), Color.FromString(b.Color, Looks.GetValueOrDefault(b.Material, Wall)), b.Material);
+    }
+
     public static void Build(Node3D root)
     {
         // Yard and outer walls.

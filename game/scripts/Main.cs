@@ -22,6 +22,9 @@ public partial class Main : Node3D
     readonly Menu _menu = new();
     readonly Sounds _sounds = new();
     readonly Trails _trails = new();
+    readonly Objective _objective = new();
+    Node3D _place = new();
+    string? _built;
     readonly List<(Round Round, MeshInstance3D Mesh, bool Mine, int From)> _rounds = [];
     readonly Queue<MeshInstance3D> _marks = new();
     readonly Dictionary<byte, (Figure Figure, string Loadout)> _figures = [];
@@ -30,6 +33,7 @@ public partial class Main : Node3D
     GameServer? _server;
     GameClient? _client;
     double _now, _tickTime, _respawnAt;
+    bool _out;
     string _feelText = "", _originText = "", _hitText = "none yet", _wanted = "", _killedBy = "";
 
     PlayerState _player, _before;
@@ -51,6 +55,8 @@ public partial class Main : Node3D
     public PlayerState Player => _player;
     public GunState Gun => _arms.InHand;
     public int Held => _arms.Held;
+    public Arms Arms => _arms;
+    public Kit WholeKit => _kit;
     public GameClient? Client => _client;
     public Menu Menu => _menu;
     public GameServer? Server => _server;
@@ -73,7 +79,8 @@ public partial class Main : Node3D
     public override void _Ready()
     {
         AddLight();
-        Course.Build(this);
+        AddChild(_place);
+        BuildPlace(null);
         AddChild(_camera);
         _camera.Position = new(-6, 5, 10);
         _camera.LookAt(new(4, 0, -14));
@@ -84,11 +91,13 @@ public partial class Main : Node3D
         AddChild(_menu);
         AddChild(_sounds);
         AddChild(_trails);
+        AddChild(_objective);
         _hud.Visible = false;
         _world = new GodotWorld(GetWorld3D());
 
-        _menu.Solo += () => Start(hosting: false);
-        _menu.Host += () => Start(hosting: true);
+        _menu.Solo += () => { _match = _menu.Match; Start(hosting: false); };
+        _menu.Host += () => { _match = _menu.Match; Start(hosting: true); };
+        _menu.OfferMatches(ConfigFolder);
         _menu.Join += () => { var (host, port) = _menu.Address; Connect(host, port, _menu.PlayerName, _menu.Password); };
         _menu.Resume += Resume;
         _menu.Leave += () => Leave("");
@@ -102,11 +111,13 @@ public partial class Main : Node3D
             var name = Value("--name");
             Connect(parts[0], parts.Length > 1 ? int.Parse(parts[1]) : Protocol.DefaultPort, name == "" ? "Player" : name, Value("--password"));
         }
+        _match = Value("--match");
         if (OS.GetCmdlineUserArgs().Length == 0) _wanted = _menu.SavedKit;
-        if (args.Contains("--selftest") || args.Contains("--shots") || args.Contains("--demo") || args.Contains("--duel")) Start(hosting: false);
+        if (args.Contains("--selftest") || args.Contains("--shots") || args.Contains("--demo") || args.Contains("--duel") || args.Contains("--assault")) Start(hosting: false);
         if (args.Contains("--selftest") || args.Contains("--shots")) AddChild(new SelfTest(this, args.Contains("--shots")));
         if (args.Contains("--demo")) AddChild(new Demo(this));
         if (args.Contains("--duel")) AddChild(new Duel(this));
+        if (args.Contains("--assault")) AddChild(new CoOp(this));
         if (args.Contains("--menushot")) AddChild(new MenuShot());
         if (Value("--netcheck") is { Length: > 0 } role) AddChild(new NetCheck(this, role));
     }
@@ -116,6 +127,18 @@ public partial class Main : Node3D
         _client?.Dispose();
         _server?.Dispose();
         _world.Dispose();
+    }
+
+    /// <summary>Puts up the map the server is playing, or the test yard when it names none.</summary>
+    void BuildPlace(MapStats? map)
+    {
+        var plan = map is null ? "" : System.Text.Json.JsonSerializer.Serialize(map);
+        if (plan == _built) return;
+        _built = plan;
+        RemoveChild(_place);
+        _place.QueueFree();
+        AddChild(_place = new Node3D());
+        if (map is null) Course.Build(_place); else Course.Build(_place, map);
     }
 
     void AddLight()
@@ -137,6 +160,8 @@ public partial class Main : Node3D
 
     // ---- Starting and leaving a match ----
 
+    string _match = "";
+
     void Start(bool hosting)
     {
         try
@@ -144,7 +169,7 @@ public partial class Main : Node3D
             _server = new GameServer(new()
             {
                 Port = hosting ? Protocol.DefaultPort : 0, Password = hosting ? _menu.Password : "", MaxPlayers = hosting ? 16 : 2,
-                ConfigFolder = ConfigFolder, Log = line => GD.Print(line),
+                ConfigFolder = ConfigFolder, Match = _match, Log = line => GD.Print(line),
             });
         }
         catch (Exception e) when (e is ConfigException or IOException)
@@ -166,6 +191,7 @@ public partial class Main : Node3D
         client.PlayerLeft += p => { RemoveFigure(p.Id); _hud.Feed($"{p.Name} left"); };
         client.ShotSeen += OnShotSeen;
         client.Damaged += OnDamaged;
+        client.RoundChanged += OnRound;
         _menu.Note = $"Connecting to {host}...";
         client.Connect(host, port, name, password, _wanted);
     }
@@ -196,6 +222,7 @@ public partial class Main : Node3D
     void Choose(string loadout)
     {
         _wanted = loadout;
+        if (_client?.Rules?.Match.Assault is not null) _hud.Say("You get this kit now if you have just arrived, or otherwise when you come back");
         if (Script is null) _menu.SavedKit = loadout;
         _client?.Deploy(loadout);
     }
@@ -205,6 +232,7 @@ public partial class Main : Node3D
     void OnSettings(string problem)
     {
         var rules = _client!.Rules!;
+        BuildPlace(rules.Map);
         _menu.Offer(rules, _wanted);
         foreach (var id in _figures.Keys.ToList()) RemoveFigure(id);
         if (_client.Me is { } me && Kit is not null) UseKit(me.Loadout);
@@ -252,6 +280,19 @@ public partial class Main : Node3D
         Launch(new Round(shot.At, shot.Direction, kit), mine: false, shot.From);
     }
 
+    void OnRound(RoundState before, RoundState now)
+    {
+        var points = _client!.Rules!.Match.Assault!.Points;
+        if (now.Phase == Phase.Live && before.Phase != Phase.Live) _hud.Announce($"Take point {points[0].Name}: {points[0].Title}");
+        else if (now.Phase == Phase.Live && now.Point > before.Point)
+        {
+            _hud.Announce($"{points[before.Point].Title} taken. Next: {points[now.Point].Name}, {points[now.Point].Title}");
+            _sounds.Play("steel");
+        }
+        else if (now.Phase == Phase.Won && before.Phase != Phase.Won) _hud.Announce("Every point taken. Your side wins.", 10);
+        else if (now.Phase == Phase.Lost && before.Phase != Phase.Lost) _hud.Announce(now.TimeLeft <= 0 ? "Out of time. The bots held." : "Everyone is down. The bots held.", 10);
+    }
+
     static string ShotSound(Kit kit) => kit.Weapon.Loudness < 0.6f ? "muffled" : kit.Weapon.Look.Shape == Shape.Pistol ? "pistol" : "shot";
 
     void OnDamaged(DamageNews news)
@@ -266,6 +307,7 @@ public partial class Main : Node3D
             if (news.Died)
             {
                 _respawnAt = _now + _client.Rules!.Match.RespawnS;
+                _out = _client.Rules.Match.Assault is not null && _client.Round.Respawns == 0;
                 _killedBy = news.From == me ? "You died" : $"{by} got you";
             }
         }
@@ -506,6 +548,9 @@ public partial class Main : Node3D
         if (_client is not { Joined: true } || Kit is null) return;
         ShowOthers(dt);
         ShowSelf(dt);
+        var assault = _client.Rules!.Match.Assault;
+        _objective.Show(_client.Round, assault, _camera.GlobalPosition);
+        _hud.Round = assault is null ? "" : RoundText(_client.Round, assault);
         bool scores = Script is null && Input.IsPhysicalKeyPressed(Key.Tab);
         _hud.Scores = scores ? ScoreText() : null;
         if (_hud.DetailsVisible) _hud.Details = DetailText();
@@ -519,7 +564,7 @@ public partial class Main : Node3D
             var kit = _client.Rules!.KitOrFirst(p.Loadout);
             if (!_figures.TryGetValue(p.Id, out var entry))
             {
-                entry = (new Figure(p.Id, kit), p.Loadout);
+                entry = (new Figure(p.Id, kit, p.Team, p.Team != 0 && p.Team == _client.Me!.Team ? p.Name : ""), p.Loadout);
                 AddChild(entry.Figure);
                 _figures[p.Id] = entry;
             }
@@ -561,14 +606,25 @@ public partial class Main : Node3D
         shown.Stride = _before.Stride + Mathf.AngleDifference(_before.Stride, _player.Stride) * t;
         _gunView.Show(Gun, shown, Kit, new(_yaw, _pitch), dt);
         _hud.Show(_player, Gun, Kit, _stance, _client.Me.Health, dt);
-        if (!alive && _respawnAt > _now) _hud.Big = $"{_killedBy}\nBack in {Math.Ceiling(_respawnAt - _now):0}";
+        if (!alive && _out) _hud.Big = $"{_killedBy}\nNo respawns left. You return when a point is taken";
+        else if (!alive && _respawnAt > _now) _hud.Big = $"{_killedBy}\nBack in {Math.Ceiling(_respawnAt - _now):0}";
     }
 
     public void ShowForShot(bool details) => _hud.DetailsVisible = details;
 
+    static string RoundText(RoundState round, AssaultStats assault)
+    {
+        if (round.Phase == Phase.Won) return "ROUND WON";
+        if (round.Phase == Phase.Lost) return "ROUND LOST";
+        if (round.Phase != Phase.Live || round.Point >= assault.Points.Length) return "";
+        var point = assault.Points[round.Point];
+        var state = round.Contested ? "contested, clear the bots out" : round.Progress > 0 ? $"taking, {round.Progress * 100:0}%" : "get inside the ring";
+        return $"{point.Name}  {point.Title}: {state}\n{(int)round.TimeLeft / 60}:{(int)round.TimeLeft % 60:00}     Respawns {round.Respawns}     Bots {round.BotsLeft}";
+    }
+
     string ScoreText()
     {
-        var rows = _client!.Players.Values.Where(p => p.Id < 200).OrderByDescending(p => p.Kills).ThenBy(p => p.Deaths);
+        var rows = _client!.Players.Values.Where(p => p.Id < 200 && !p.IsBot).OrderByDescending(p => p.Kills).ThenBy(p => p.Deaths);
         return $"{"",-26}{"Kills",6}{"Deaths",8}\n" + string.Join("\n", rows.Select(p => $"{(p == _client.Me ? "> " : "  ") + p.Name,-26}{p.Kills,6}{p.Deaths,8}")) + $"\n\nPing {_client.PingMs} ms";
     }
 

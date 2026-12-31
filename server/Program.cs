@@ -16,6 +16,7 @@ if (args.Contains("--help"))
           --port 7777          UDP port to listen on
           --password text      what friends must type to join (or set RESURGENCY_PASSWORD)
           --max-players 16
+          --match depot        what to play: a file in config/match (yard is the default)
           --config folder      settings; the default is the config folder beside this program
           --no-dummies         leave out the practice targets
           --bad-line 50,2      for testing: add 50 ms each way and lose 2% of packets
@@ -34,7 +35,7 @@ try
     using var server = new GameServer(new()
     {
         Port = bad is null ? port : 0, Password = password, MaxPlayers = Math.Clamp(most, 1, 32), Dummies = !args.Contains("--no-dummies"),
-        ConfigFolder = Option("--config", Path.Combine(AppContext.BaseDirectory, "config")), Log = Log,
+        Match = Option("--match", ""), ConfigFolder = Option("--config", Path.Combine(AppContext.BaseDirectory, "config")), Log = Log,
     });
     using var line = bad is null ? null : new BadLine(server.Port, (int)bad[0], (int)(bad[0] / 5), bad[1] / 100, new(System.Net.IPAddress.Any, port));
     if (line is not null) Log($"Bad line for testing: {bad![0]} ms each way, {bad[1]}% loss");

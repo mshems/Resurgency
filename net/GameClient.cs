@@ -12,6 +12,8 @@ public sealed class Peer
 {
     public required byte Id { get; init; }
     public string Name { get; set; } = "";
+    public byte Team { get; set; }
+    public bool IsBot => Id is >= 100 and < 200;
     public string Loadout { get; set; } = "";
     public byte Life { get; set; }
     public bool Alive { get; set; }
@@ -42,6 +44,9 @@ public sealed class GameClient : IDisposable
     public IReadOnlyDictionary<byte, Peer> Players => _players;
     public bool Joined => Rules is not null && Me is not null;
     public int PingMs { get; private set; }
+    public RoundState Round { get; private set; }
+    /// <summary>The co-op round moved on. Gives the state before and after.</summary>
+    public event Action<RoundState, RoundState>? RoundChanged;
 
     public event Action<string>? Disconnected;
     /// <summary>New settings arrived. The text is a problem with the server's files, or empty.</summary>
@@ -146,16 +151,17 @@ public sealed class GameClient : IDisposable
             case ToClient.Settings:
             {
                 var problem = r.GetString();
+                var match = r.GetString();
                 var pack = new byte[r.GetInt()];
                 r.GetBytes(pack, pack.Length);
-                Rules = Rules.Build(ConfigStore.Unpack(pack));
+                Rules = Rules.Build(ConfigStore.Unpack(pack), match);
                 SettingsChanged?.Invoke(problem);
                 break;
             }
             case ToClient.Joined:
             {
                 var id = r.GetByte();
-                _players[id] = new Peer { Id = id, Name = r.GetString(), Loadout = r.GetString(), Kills = r.GetUShort(), Deaths = r.GetUShort() };
+                _players[id] = new Peer { Id = id, Name = r.GetString(), Team = r.GetByte(), Loadout = r.GetString(), Kills = r.GetUShort(), Deaths = r.GetUShort() };
                 break;
             }
             case ToClient.Left:
@@ -186,6 +192,13 @@ public sealed class GameClient : IDisposable
                 var from = r.GetByte();
                 var time = r.GetUInt() / 1000.0;
                 _waiting.Add((time, new(from, r.GetByte(), r.GetVector(), r.GetVector())));
+                break;
+            }
+            case ToClient.Round:
+            {
+                var before = Round;
+                Round = new((Phase)r.GetByte(), r.GetByte(), r.GetFloat(), r.GetBool(), r.GetFloat(), r.GetUShort(), r.GetByte());
+                RoundChanged?.Invoke(before, Round);
                 break;
             }
             case ToClient.Damage:

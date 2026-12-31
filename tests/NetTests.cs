@@ -14,9 +14,9 @@ public sealed class Session : IDisposable
     public BadLine? Line { get; }
     public double Now => _clock.Elapsed.TotalSeconds;
 
-    public Session(int oneWayMs = 0, int jitterMs = 0, double loss = 0, string password = "", string? config = null, int max = 16)
+    public Session(int oneWayMs = 0, int jitterMs = 0, double loss = 0, string password = "", string? config = null, int max = 16, string match = "")
     {
-        Server = new GameServer(new() { Port = 0, Password = password, ConfigFolder = config ?? Shipped.Folder, Dummies = false, MaxPlayers = max });
+        Server = new GameServer(new() { Port = 0, Password = password, ConfigFolder = config ?? Shipped.Folder, Dummies = false, MaxPlayers = max, Match = match });
         _open.Add(Server);
         if (oneWayMs > 0 || loss > 0) _open.Add(Line = new BadLine(Server.Port, oneWayMs, jitterMs, loss));
     }
@@ -184,6 +184,31 @@ public class NetTests
         b.SendShot(1, new(1, 2, 3), new(0, 0, -1), s.Now);
         s.Until(() => seen is not null);
         Assert.Equal(1, seen!.Value.Slot);
+    }
+
+    /// <summary>One player in a real co-op round: bots arrive on the other side, cannot be hurt by each other, and find an intruder.</summary>
+    [Fact]
+    public void BotsDefendAgainstAnIntruder()
+    {
+        using var s = new Session(match: "depot");
+        var a = s.Join("Ana", loadout: "loadout.scout");
+        s.Until(() => a.Joined && a.Me!.Alive && a.Round.Phase == Phase.Live && a.Players.Values.Count(p => p.IsBot && p.Alive) == 5);
+        Assert.Equal((1, 0, 6), (a.Me!.Team, a.Round.Point, a.Round.Respawns));
+        var bots = a.Players.Values.Where(p => p.IsBot).ToList();
+        Assert.All(bots, b => Assert.Equal(2, b.Team));
+        // Stand in the open in front of the gatehouse until they deal with it.
+        var pose = new Pose { Position = new(0, 0, 11), Yaw = 0, Height = 1.75f, Grounded = true };
+        s.Until(() => a.Me.Deaths > 0, 25, () => a.SendPose(pose, s.Now));
+        Assert.Contains(bots, b => b.Kills > 0);
+        s.Until(() => a.Me.Alive, 9);
+        s.Until(() => a.Round.Respawns == 5, 2);
+
+        // And they can be killed; a replacement uses up the reserve.
+        var left = a.Round.BotsLeft;
+        var victim = bots.First(b => b.Alive);
+        a.SendHit(victim.Id, victim.Life, Zone.Head, 796);
+        a.SendHit(victim.Id, victim.Life, Zone.Head, 796);
+        s.Until(() => a.Me.Kills == 1 && a.Round.BotsLeft == left - 1);
     }
 
     /// <summary>The gate for milestone 2: 100 ms round trip with 2% loss.</summary>

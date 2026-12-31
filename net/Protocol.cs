@@ -7,14 +7,14 @@ namespace Resurgency.Net;
 /// <summary>Shared message layout. Raise Version whenever it changes, so mismatched copies are told to update.</summary>
 public static class Protocol
 {
-    public const int Version = 3;
+    public const int Version = 4;
     public const string Magic = "RSG";
     public const int DefaultPort = 7777;
     public const float SendInterval = 1 / 30f;
     public const int MaxName = 24;
 
     public enum ToServer : byte { Pose, Shot, Hit, Deploy }
-    public enum ToClient : byte { Welcome, Settings, Joined, Left, Spawned, Poses, Shot, Damage }
+    public enum ToClient : byte { Welcome, Settings, Joined, Left, Spawned, Poses, Shot, Damage, Round }
 
     public static NetDataWriter Hello(string name, string password, string loadout, int version = Version)
     {

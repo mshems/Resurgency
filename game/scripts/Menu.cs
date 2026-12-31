@@ -60,10 +60,15 @@ public partial class Menu : CanvasLayer
         Row("Password", _password);
         _address.PlaceholderText = "for example 203.0.113.5 or 203.0.113.5:7777";
         _name.MaxLength = Protocol.MaxName;
+        var row = new HBoxContainer();
+        row.AddChild(new Label { Text = "Match to play", CustomMinimumSize = new(150, 0) });
+        _matches.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        row.AddChild(_matches);
+        _start.AddChild(row);
         var buttons = new HBoxContainer();
         buttons.AddThemeConstantOverride("separation", 10);
         _start.AddChild(buttons);
-        Press(buttons, "Practice alone", () => Solo?.Invoke());
+        Press(buttons, "Play alone", () => Solo?.Invoke());
         Press(buttons, "Join server", () => Join?.Invoke());
         Press(buttons, "Host from this PC", () => Host?.Invoke());
 
@@ -123,6 +128,26 @@ public partial class Menu : CanvasLayer
     }
 
     public string Note { set { _note.Text = value; _note.Visible = value != ""; } }
+
+    readonly OptionButton _matches = new();
+    readonly List<string> _matchIds = [];
+
+    /// <summary>The match chosen for playing alone or hosting. Someone else's server decides its own.</summary>
+    public string Match => _matches.Selected >= 0 && _matches.Selected < _matchIds.Count ? _matchIds[_matches.Selected] : "";
+
+    public void OfferMatches(string folder)
+    {
+        try
+        {
+            var store = Sim.ConfigStore.Load(folder);
+            foreach (var id in store.Ids("match"))
+            {
+                _matchIds.Add(id);
+                _matches.AddItem(store.Build<Sim.MatchStats>(id).Name);
+            }
+        }
+        catch (Sim.ConfigException e) { Note = e.Message; }
+    }
 
     Label _title = null!;
     string _kit = "";

@@ -1,0 +1,352 @@
+using System.Numerics;
+
+namespace Resurgency.Sim;
+
+/// <summary>What a bot may know about someone else: only what it could see or hear is used.</summary>
+public readonly record struct Contact(int Id, Pose Pose, Vector3 Head, Vector3 Chest);
+
+/// <summary>
+/// Plays a soldier by producing the same input a person does. It sees through a view cone with a delay, hears shots,
+/// aims with an error that settles, and walks on the map's grid. All of its limits come from a bot file.
+/// </summary>
+public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random)
+{
+    public enum Doing { Guard, Fight, Hide, Search }
+
+    const float Think = 0.1f;
+    sealed class Memory { public float Noticed; public double SeenAt = -100; public Vector3 At, Going; public bool Visible; }
+
+    readonly Dictionary<int, Memory> _known = [];
+    List<Vector3> _path = [];
+    Vector3 _going, _lookAt, _stuckAt, _eye, _aimedAt;
+    double _now, _nextThink, _nextLook, _nextWander, _nextPath, _stuckSince, _hideUntil, _searchUntil, _nextErrorAt, _burstAt, _strafeAt;
+    float _yaw, _pitch, _onTarget, _strafe;
+    Vector2 _error, _wantedError;
+    int _target = -1, _burst;
+    bool _crouch;
+
+    public Doing State { get; private set; }
+    /// <summary>The place to hold, and how far it may wander from there.</summary>
+    public Vector3 Post { get; set; }
+    public float PostRadius { get; set; } = 6;
+    public int Target => _target;
+    public Vector2 View => new(_yaw, _pitch);
+
+    public void Spawn(Vector3 at, float yaw, double now)
+    {
+        _known.Clear();
+        _path.Clear();
+        (_yaw, _pitch, _target, _burst, _onTarget, _crouch, State) = (yaw, 0, -1, 0, 0, false, Doing.Guard);
+        (_going, _stuckAt, _stuckSince, _hideUntil, _searchUntil, _nextWander, _nextThink) = (at, at, now, 0, 0, 0, now + random.NextSingle() * Think);
+        _lookAt = at + Movement.Forward(yaw) * 10;
+        _now = now;
+    }
+
+    /// <summary>Recoil moves the view, as it does for a person.</summary>
+    public void Kick(Vector2 kick) { _yaw += kick.X; _pitch = Math.Clamp(_pitch + kick.Y, -1.4f, 1.4f); }
+
+    /// <summary>Tells it where the view really is, when something else applies recoil.</summary>
+    public void Look(Vector2 view) => (_yaw, _pitch) = (view.X, view.Y);
+
+    /// <summary>A shot was heard. Louder weapons carry further, and the bot only learns roughly where it came from.</summary>
+    public void Hear(int who, Vector3 at, float loudness, Vector3 self)
+    {
+        var far = Vector3.Distance(at, self);
+        if (far > stats.HearingM * loudness) return;
+        Suspect(who, at + new Vector3(random.NextSingle() - 0.5f, 0, random.NextSingle() - 0.5f) * (far * 0.2f));
+    }
+
+    /// <summary>Being hit tells it where to look, and that standing there was a mistake.</summary>
+    public void Hurt(int by, Vector3 from, float health)
+    {
+        Suspect(by, from);
+        if (health < stats.CarefulBelowHealth && _now > _hideUntil + 4) _hideUntil = _now + 2.5 + random.NextSingle() * 2;
+    }
+
+    void Suspect(int who, Vector3 at)
+    {
+        var m = Know(who);
+        if (m.Visible) return;
+        (m.At, m.Going, m.SeenAt) = (at, default, _now);
+        m.Noticed = MathF.Max(m.Noticed, 0.5f);
+        if (_target < 0) _target = who;
+    }
+
+    public void Forget(int who) { _known.Remove(who); if (_target == who) _target = -1; }
+
+    Memory Know(int id) => _known.TryGetValue(id, out var m) ? m : _known[id] = new();
+
+    public Command Tick(in PlayerState p, in Arms arms, Kit kit, float health, IReadOnlyList<Contact> others, double now, float dt)
+    {
+        _now = now;
+        var eye = _eye = Movement.Eye(p, kit.Movement, _yaw);
+        // Someone who died or left since the last look is gone at once.
+        if (_target >= 0 && !others.Any(o => o.Id == Target)) Forget(_target);
+        if (now >= _nextThink)
+        {
+            _nextThink = now + Think;
+            Look(eye, others);
+            Choose(p, arms, kit, health, eye, others);
+        }
+        var c = new Command { Stance = _crouch ? Stance.Crouch : Stance.Stand };
+        var gun = arms.InHand;
+        var held = kit.Held(arms.Held);
+        var seen = _target >= 0 && _known.TryGetValue(_target, out var m) ? m : null;
+        bool visible = seen is { Visible: true, Noticed: >= 1 };
+
+        Walk(ref c, p, visible, now);
+        Face(ref c, p, kit, held, eye, seen, visible, others, now, dt);
+
+        // Weapons: reload when it is quiet or empty; draw the sidearm if caught empty up close.
+        if (seen is not null && visible && arms.Primary.Rounds == 0 && Vector3.Distance(eye, seen.At) < 14 && kit.Sidearm is not null && arms.Sidearm.Rounds > 0) c.Weapon = 2;
+        else if (!visible && now - (seen?.SeenAt ?? -100) > 1.5) c.Weapon = 1;
+        bool low = gun.Rounds < held.Weapon.MagazineRounds * 0.4f;
+        if (gun.Rounds == 0 || (low && !visible && now - (seen?.SeenAt ?? -100) > 2)) c.Reload = true;
+        if (visible) Shoot(ref c, gun, held, now);
+        else _burst = 0;
+        return c;
+    }
+
+    // ---- Noticing ----
+
+    void Look(Vector3 eye, IReadOnlyList<Contact> others)
+    {
+        var ahead = Gun.Aim(_yaw, _pitch);
+        var edge = MathF.Cos(stats.ViewDeg / 2 * MathF.PI / 180);
+        foreach (var id in _known.Keys.ToList()) if (others.All(o => o.Id != id)) Forget(id);
+        foreach (var other in others)
+        {
+            var way = other.Chest - eye;
+            var far = way.Length();
+            bool inView = far < stats.SightM && Vector3.Dot(way / MathF.Max(far, 0.01f), ahead) > edge;
+            bool clear = inView && (Clear(eye, other.Chest) || Clear(eye, other.Head));
+            var m = Know(other.Id);
+            m.Visible = clear;
+            if (clear)
+            {
+                // Near and moving people are noticed soonest; someone far off, low and still takes several times longer.
+                var obvious = Math.Clamp(1.6f - far / stats.SightM * 1.3f, 0.3f, 1.6f) * (other.Pose.Velocity.Length() > 2 ? 1.25f : 0.85f) * (other.Pose.Height < 1.3f ? 0.75f : 1);
+                m.Noticed = MathF.Min(1, m.Noticed + Think / stats.ReactionS * obvious);
+                (m.At, m.Going) = (other.Chest, other.Pose.Velocity);
+                if (m.Noticed >= 1) m.SeenAt = _now;
+            }
+            else m.Noticed = MathF.Max(0, m.Noticed - Think / 6);
+        }
+    }
+
+    bool Clear(Vector3 from, Vector3 to) => !world.Ray(from, to).Hit;
+
+    // ---- Deciding ----
+
+    void Choose(in PlayerState p, in Arms arms, Kit kit, float health, Vector3 eye, IReadOnlyList<Contact> others)
+    {
+        var before = _target;
+        var from = eye;
+        var best = _known.Where(k => k.Value.Noticed >= 1 && k.Value.Visible).OrderBy(k => Vector3.Distance(k.Value.At, from) - (k.Key == before ? 5 : 0)).FirstOrDefault();
+        if (best.Value is not null) _target = best.Key;
+        else if (_target >= 0 && _known.TryGetValue(_target, out var old) && _now - old.SeenAt > 12) _target = -1;
+        if (_target != before) (_onTarget, _burst) = (0, 0);
+        var seen = _target >= 0 ? _known.GetValueOrDefault(_target) : null;
+        bool visible = seen is { Visible: true, Noticed: >= 1 };
+        bool empty = arms.Primary.ReloadLeft > 0 || arms.Primary.Rounds == 0;
+
+        if (seen is not null && (_now < _hideUntil || (empty && visible && arms.Held == 0)))
+        {
+            if (State != Doing.Hide || Arrived(p)) { if (State != Doing.Hide) TakeCover(p, seen.At); }
+            State = Doing.Hide;
+            _crouch = Arrived(p) && !visible;
+            return;
+        }
+        if (visible)
+        {
+            if (State != Doing.Fight) { _path.Clear(); _strafeAt = 0; }
+            State = Doing.Fight;
+            var far = Vector3.Distance(eye, seen!.At);
+            if (_now > _strafeAt)
+            {
+                // Far off it settles low and still; close up it keeps moving from side to side.
+                _strafeAt = _now + 0.5 + random.NextSingle() * 0.9;
+                _strafe = far < 22 && random.NextSingle() < 0.7f ? (random.Next(2) * 2 - 1) * (far < 10 ? 1 : 0.6f) : 0;
+                _crouch = far > 15 && random.NextSingle() < 0.5f && Clear(p.Position + new Vector3(0, kit.Movement.CrouchHeight - 0.12f, 0), seen.At);
+            }
+            return;
+        }
+        if (seen is not null)
+        {
+            var quiet = _now - seen.SeenAt;
+            if (State is Doing.Fight or Doing.Guard or Doing.Hide)
+            {
+                // Lost sight: hold the angle for a moment, then maybe go and look.
+                if (quiet < 1.6) { _path.Clear(); _crouch = false; State = Doing.Fight; return; }
+                bool near = Vector3.Distance(seen.At, Post) < PostRadius + 14;
+                if (near && random.NextSingle() < stats.Bravery) { State = Doing.Search; _searchUntil = _now + 9; Go(p, seen.At); }
+                else { State = Doing.Search; _searchUntil = _now + 5; Go(p, SpotNearPost(seen.At)); }
+            }
+            if (State == Doing.Search && _now < _searchUntil && !Arrived(p)) { _crouch = false; return; }
+        }
+        if (State != Doing.Guard) { State = Doing.Guard; _nextWander = 0; }
+
+        // Guarding: stand somewhere useful near the post, and move now and then.
+        if (_now > _nextWander || Vector3.Distance(_going, Post) > PostRadius + 3)
+        {
+            _nextWander = _now + 7 + random.NextSingle() * 9;
+            Go(p, SpotNearPost(null));
+        }
+        _crouch = false;
+    }
+
+    /// <summary>A place around the post, beside cover, that can see something: the threat if there is one, otherwise far.</summary>
+    Vector3 SpotNearPost(Vector3? threat)
+    {
+        var best = Post;
+        var score = float.MinValue;
+        foreach (var spot in nav.Around(Post, PostRadius, 10, random, besideCover: true))
+        {
+            var eye = spot + new Vector3(0, 1.6f, 0);
+            float worth = random.NextSingle() * 0.4f;
+            if (threat is { } t) worth += Clear(eye, t) ? 1 : 0;
+            else
+                for (int i = 0; i < 6; i++)
+                {
+                    var angle = i * MathF.Tau / 6;
+                    var hit = world.Ray(eye, eye + new Vector3(MathF.Cos(angle), 0, MathF.Sin(angle)) * 25);
+                    worth += (hit.Hit ? Vector3.Distance(eye, hit.Point) : 25) / 150;
+                }
+            if (worth > score) (score, best) = (worth, spot);
+        }
+        return best;
+    }
+
+    /// <summary>The nearest spot the threat cannot see.</summary>
+    void TakeCover(in PlayerState p, Vector3 threat)
+    {
+        foreach (var spot in nav.Around(p.Position, 11, 26, random, besideCover: true))
+        {
+            if (Vector3.Distance(spot, threat) < 5) continue;
+            if (Clear(threat, spot + new Vector3(0, 1.0f, 0)) || Clear(threat, spot + new Vector3(0, 0.4f, 0))) continue;
+            Go(p, spot);
+            if (_path.Count > 0) return;
+        }
+        _path.Clear();
+        _going = p.Position;
+    }
+
+    // ---- Moving ----
+
+    void Go(in PlayerState p, Vector3 to)
+    {
+        _path = nav.Path(p.Position, to) ?? [];
+        _going = _path.Count > 0 ? _path[^1] : p.Position;
+        (_stuckAt, _stuckSince) = (p.Position, _now);
+    }
+
+    bool Arrived(in PlayerState p) => _path.Count == 0;
+
+    void Walk(ref Command c, in PlayerState p, bool visible, double now)
+    {
+        if (State == Doing.Fight) { c.Right = _strafe; return; }
+        while (_path.Count > 0 && Flat(_path[0] - p.Position) < (_path.Count > 1 ? 0.45f : 0.3f)) _path.RemoveAt(0);
+        if (_path.Count == 0) return;
+        // Not getting anywhere: plan again from here.
+        if (Vector3.Distance(p.Position, _stuckAt) > 0.5f) (_stuckAt, _stuckSince) = (p.Position, now);
+        else if (now - _stuckSince > 1.2 && now > _nextPath) { _nextPath = now + 1; Go(p, now - _stuckSince > 4 ? Post : _going); if (_path.Count == 0) return; }
+
+        var way = _path[0] - p.Position;
+        var heading = MathF.Atan2(-way.X, -way.Z);
+        var turn = MathF.IEEERemainder(heading - _yaw, MathF.Tau);
+        (c.Forward, c.Right) = (MathF.Cos(turn), -MathF.Sin(turn));
+        var left = Flat(way) + (_path.Count > 1 ? 5 : 0);
+        c.Sprint = !visible && MathF.Abs(turn) < 0.5f && left > 4 && (State == Doing.Hide || Vector3.Distance(p.Position, Post) > PostRadius + 6) && p.Stamina > 0.3f;
+    }
+
+    static float Flat(Vector3 v) => new Vector2(v.X, v.Z).Length();
+
+    // ---- Aiming ----
+
+    void Face(ref Command c, in PlayerState p, Kit kit, Kit held, Vector3 eye, Memory? seen, bool visible, IReadOnlyList<Contact> others, double now, float dt)
+    {
+        Vector3 at;
+        if (visible)
+        {
+            var target = others.First(o => o.Id == _target);
+            // Prefer the chest; take the head when that is all that shows.
+            at = Clear(eye, target.Chest) ? target.Chest : target.Head;
+            var flight = Vector3.Distance(eye, at) / held.MuzzleSpeed;
+            at += target.Pose.Velocity * flight + new Vector3(0, 4.9f * flight * flight, 0);
+            _onTarget += dt;
+        }
+        else
+        {
+            _onTarget = MathF.Max(0, _onTarget - dt * 0.7f);
+            if (seen is not null && now - seen.SeenAt < 6) at = seen.At;
+            else if (_path.Count > 0) at = Ahead(p, eye);
+            else
+            {
+                if (now > _nextLook) { _nextLook = now + 1.5 + random.NextSingle() * 2.5; _lookAt = Scan(eye); }
+                at = _lookAt;
+            }
+        }
+        // The error drifts between random points, starts large on a new target and settles with time.
+        if (now > _nextErrorAt)
+        {
+            _nextErrorAt = now + 0.25 + random.NextSingle() * 0.25;
+            var angle = random.NextSingle() * MathF.Tau;
+            _wantedError = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * MathF.Sqrt(random.NextSingle());
+        }
+        _error = Vector2.Lerp(_error, _wantedError, 1 - MathF.Exp(-dt * 7));
+        var size = stats.AimErrorDeg * MathF.PI / 180 * (1 + (stats.FirstShotError - 1) * MathF.Exp(-_onTarget / stats.SettleS)) * (p.Speed > 1 ? 1.4f : 1);
+        var way = at - eye;
+        var (yaw, pitch) = (MathF.Atan2(-way.X, -way.Z) + _error.X * size, MathF.Atan2(way.Y, Flat(way)) + _error.Y * size);
+
+        // Turn quickly at first and ease in, no faster than a wrist can.
+        var most = stats.TurnDegS * MathF.PI / 180 * dt;
+        var share = 1 - MathF.Exp(-dt * 12);
+        _yaw += Math.Clamp(MathF.IEEERemainder(yaw - _yaw, MathF.Tau) * share, -most, most);
+        _pitch += Math.Clamp((pitch - _pitch) * share, -most, most);
+        _yaw = MathF.IEEERemainder(_yaw, MathF.Tau);
+        (c.Yaw, c.Pitch) = (_yaw, _pitch);
+        c.Aim = (visible && Vector3.Distance(eye, at) > 5) || (State == Doing.Fight && seen is not null);
+        _aimedAt = at;
+    }
+
+    Vector3 Ahead(in PlayerState p, Vector3 eye)
+    {
+        var next = _path[Math.Min(_path.Count - 1, Flat(_path[0] - p.Position) < 2 ? 1 : 0)];
+        return next with { Y = next.Y + (eye.Y - p.Position.Y) };
+    }
+
+    /// <summary>Somewhere worth watching: a random direction, but rarely a nearby wall.</summary>
+    Vector3 Scan(Vector3 eye)
+    {
+        var best = _lookAt;
+        float most = 0;
+        for (int i = 0; i < 5; i++)
+        {
+            var angle = random.NextSingle() * MathF.Tau;
+            var way = new Vector3(MathF.Cos(angle), 0, MathF.Sin(angle));
+            var hit = world.Ray(eye, eye + way * 40);
+            var far = hit.Hit ? Vector3.Distance(eye, hit.Point) : 40;
+            if (far > most) (most, best) = (far, eye + way * far);
+        }
+        return best;
+    }
+
+    void Shoot(ref Command c, in GunState gun, Kit held, double now)
+    {
+        if (now < _burstAt) return;
+        var off = MathF.Abs(MathF.IEEERemainder(MathF.Atan2(-(_aimedAt.X - _eye.X), -(_aimedAt.Z - _eye.Z)) - _yaw, MathF.Tau));
+        var far = Vector3.Distance(_aimedAt, _eye);
+        // Pull the trigger once roughly lined up, as a person would, not only when it is perfect.
+        if (off > MathF.Max(0.035f, 0.5f / MathF.Max(far, 1)) || (far > 9 && gun.Aim < 0.9f)) return;
+        if (!held.Weapon.Automatic && gun.TriggerHeld) return;
+        c.Fire = true;
+        if (gun.Shots != _lastShots) { _lastShots = gun.Shots; _burst++; }
+        var length = held.Weapon.Automatic ? stats.BurstRounds * (far < 10 ? 2.5f : far > 35 ? 0.6f : 1) : 1;
+        if (_burst < length) return;
+        c.Fire = false;
+        _burst = 0;
+        _burstAt = now + stats.BurstPauseS * (0.6 + random.NextSingle() * 0.8) * (held.Weapon.Automatic ? 1 : 0.5);
+    }
+
+    int _lastShots;
+}

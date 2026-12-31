@@ -43,6 +43,10 @@ public partial class Hud : CanvasLayer
         _big = Text(26, Control.LayoutPreset.CenterTop, new(-300, 210));
         _big.CustomMinimumSize = new(600, 0);
         _big.HorizontalAlignment = HorizontalAlignment.Center;
+        _round = Text(19, Control.LayoutPreset.TopWide, new(0, 18));
+        _round.HorizontalAlignment = HorizontalAlignment.Center;
+        _news = Text(28, Control.LayoutPreset.TopWide, new(0, 130));
+        _news.HorizontalAlignment = HorizontalAlignment.Center;
         _hit = Text(26, Control.LayoutPreset.Center, new(-30, -20));
         _hit.CustomMinimumSize = new(60, 40);
         (_hit.HorizontalAlignment, _hit.VerticalAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Center);
@@ -62,6 +66,13 @@ public partial class Hud : CanvasLayer
     ColorRect _pain = null!;
     readonly List<(string Text, float Left)> _lines = [];
     float _hitLeft;
+
+    Label _round = null!, _news = null!;
+    float _newsLeft;
+    /// <summary>The co-op objective line.</summary>
+    public string Round { set => _round.Text = value; }
+
+    public void Announce(string text, float seconds = 5) => (_news.Text, _newsLeft) = (text, seconds);
 
     public string Big { set => _big.Text = value; }
     public string? Scores { set { _scorePanel.Visible = value is not null; if (value is not null) _scores.Text = value; } }
@@ -148,6 +159,7 @@ public partial class Hud : CanvasLayer
             if (_lines[i].Left <= 0) _lines.RemoveAt(i);
         }
         _feed.Text = string.Join("\n", _lines.Select(l => l.Text));
+        if ((_newsLeft -= dt) <= 0) _news.Text = "";
         if ((_messageLeft -= dt) <= 0) _message.Text = "";
         var doing = !p.Grounded ? "Airborne" : p.Sprinting ? "Sprint" : stance.ToString();
         _status.Text = $"{doing}   {p.Speed:0.0} m/s   {kit.CarriedKg:0.0} kg";

@@ -1,0 +1,12 @@
+// Steers the player in recordings and automatic checks, so one player can hold their own.
+{
+  "id": "bot.partner",
+  "extends": ["bot.regular"],
+  "name": "Partner",
+  "sight_m": 90,
+  "reaction_s": 0.25,
+  "aim_error_deg": 0.6,
+  "first_shot_error": 2.5,
+  "settle_s": 0.5,
+  "bravery": 0.8
+}

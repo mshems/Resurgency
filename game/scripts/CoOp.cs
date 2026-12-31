@@ -1,0 +1,71 @@
+using Godot;
+using Resurgency.Sim;
+
+namespace Resurgency.Game;
+
+/// <summary>
+/// Plays a co-op round by itself, for recording and for checking that a round can be finished:
+/// godot --path game -- --assault --match depot [--seconds 90]
+/// The local player is steered by the same bot code, so it gets shot, takes cover and reloads like anyone else.
+/// </summary>
+public partial class CoOp(Main game) : Node
+{
+    readonly Random _random = new(11);
+    Bot? _brain;
+    BoxWorld? _world;
+    NavGrid? _nav;
+    int _life = -1, _ticks, _most = 60 * 60 * 10, _taken;
+    Phase _end;
+    bool _heard;
+
+    public override void _Ready()
+    {
+        var args = OS.GetCmdlineUserArgs();
+        if (Array.IndexOf(args, "--seconds") is >= 0 and var i && i + 1 < args.Length) _most = int.Parse(args[i + 1]) * 60;
+        game.Script = () => new();
+    }
+
+    public override void _PhysicsProcess(double delta)
+    {
+        if (game.Client is not { Joined: true, Me: { } me } client || client.Rules!.Match.Assault is not { } assault) return;
+        if (_ticks == 0) game.Client.RoundChanged += (a, b) => { _taken = Math.Max(_taken, b.Point); if (b.Phase is Phase.Won or Phase.Lost && _end == Phase.None) { _end = b.Phase; _most = Math.Min(_most, _ticks + 240); } };
+        if (_ticks++ > _most) { Finish(client); return; }
+        _world ??= client.Rules.Map!.World();
+        _nav ??= new NavGrid(_world, client.Rules.Map!, game.Kit.Movement);
+        if (!me.Alive || game.Kit is null) return;
+        if (_life != me.Life)
+        {
+            _life = me.Life;
+            // A little sharper than the bots it faces, being alone.
+            _brain = new Bot(client.Rules.Store.Build<BotStats>("bot.partner"), _nav, _world, _random);
+            _brain.Spawn(game.Player.Position, game.View.X, game.Now);
+            game.Script = () => Steer(assault);
+            if (_heard) return;
+            _heard = true;
+            client.Damaged += news => { if (news.Victim == client.Me && news.From is { } by) _brain.Hurt(by.Id, by.Track.Ready ? by.Track.At(game.Now).Position + new System.Numerics.Vector3(0, 1.3f, 0) : default, news.Victim.Health); };
+        }
+    }
+
+    Command Steer(AssaultStats assault)
+    {
+        var client = game.Client!;
+        var point = assault.Points[Math.Min(client.Round.Point, assault.Points.Length - 1)];
+        // Once near the point, go right inside it.
+        (_brain!.Post, _brain.PostRadius) = (new(point.At[0], point.At[1], point.At[2]), point.RadiusM * 0.7f);
+        var seen = client.Players.Values.Where(p => p.IsBot && p.Alive && p.Track.Ready).Select(p =>
+        {
+            var pose = p.Track.At(game.Now);
+            var parts = Hitbox.Parts(pose, game.Kit.Movement);
+            return new Contact(p.Id, pose, parts[0].Centre, parts[1].Centre);
+        }).ToList();
+        _brain.Look(game.View.N());
+        return _brain.Tick(game.Player, game.Arms, game.WholeKit, client.Me!.Health, seen, game.Now, 1 / 60f);
+    }
+
+    void Finish(Net.GameClient client)
+    {
+        GD.Print($"COOP {(_end == Phase.None ? "stopped" : _end.ToString().ToLowerInvariant())} after {_ticks / 60} s: {_taken} points taken, {client.Me!.Kills} kills, {client.Me.Deaths} deaths");
+        SetPhysicsProcess(false);
+        GetTree().Quit();
+    }
+}

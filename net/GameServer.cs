@@ -13,6 +13,8 @@ public sealed record ServerOptions
     public int MaxPlayers { get; init; } = 16;
     public required string ConfigFolder { get; init; }
     public bool Dummies { get; init; } = true;
+    /// <summary>Which match file to play, such as "depot". Empty is the test yard.</summary>
+    public string Match { get; init; } = "";
     public Action<string> Log { get; init; } = _ => { };
 }
 
@@ -21,7 +23,7 @@ public sealed record ServerOptions
 /// health, spawning and score, and passes everything else along.
 /// It uses no engine code and takes its time from the caller, so it runs the same on a Linux box, inside the game or in a test.
 /// </summary>
-public sealed class GameServer : IDisposable
+public sealed partial class GameServer : IDisposable
 {
     public sealed class Player
     {
@@ -29,6 +31,12 @@ public sealed class GameServer : IDisposable
         public required string Name { get; init; }
         public NetPeer? Peer { get; init; }
         public DummyStats? Dummy { get; init; }
+        public Soldier? Bot { get; init; }
+        /// <summary>1 for players on the same side, 2 for bots, 0 when everyone is on their own.</summary>
+        public byte Team { get; set; }
+        public string NextLoadout { get; set; } = "";
+        public double SpawnedAt { get; set; }
+        public Vector3 SpawnedFrom { get; set; }
         public required string Loadout { get; set; }
         public float Health { get; set; }
         public byte Life { get; set; }
@@ -41,7 +49,7 @@ public sealed class GameServer : IDisposable
         public bool PoseFresh { get; set; }
     }
 
-    const int FirstDummy = 200;
+    const int FirstBot = 100, FirstDummy = 200;
     readonly ServerOptions _options;
     readonly EventBasedNetListener _listener = new();
     readonly NetManager _net;
@@ -60,13 +68,14 @@ public sealed class GameServer : IDisposable
     {
         _options = options;
         _stamp = ConfigStore.Stamp(options.ConfigFolder);
-        Rules = Rules.Build(ConfigStore.Load(options.ConfigFolder));
+        Rules = Rules.Build(ConfigStore.Load(options.ConfigFolder), options.Match);
         _net = new NetManager(_listener) { AutoRecycle = true, DisconnectTimeout = 8000 };
         _listener.ConnectionRequestEvent += OnRequest;
         _listener.PeerDisconnectedEvent += (peer, info) => Leave(peer, info.Reason.ToString());
         _listener.NetworkReceiveEvent += OnMessage;
         if (!_net.Start(options.Port)) throw new IOException($"UDP port {options.Port} is already in use");
         AddDummies();
+        PrepareRound();
     }
 
     public void Dispose() => _net.Stop(true);
@@ -78,9 +87,10 @@ public sealed class GameServer : IDisposable
         CheckSettings();
         foreach (var p in _players.Values.ToList())
         {
-            if (!p.Alive && now >= p.RespawnAt) Spawn(p);
+            if (!p.Alive && now >= p.RespawnAt && MayReturn(p)) Spawn(p);
             if (p.Dummy is not null && p.Alive) MoveDummy(p);
         }
+        RunRound(now);
         if (now < _nextSend) return;
         _nextSend = Math.Max(_nextSend + SendInterval, now);
         SendPoses();
@@ -99,11 +109,11 @@ public sealed class GameServer : IDisposable
             if (r.GetString(100) != _options.Password) { Refuse("Wrong password."); return; }
             var name = Clean(r.GetString(100));
             var loadout = r.GetString(Pick.MaxLength);
-            var id = Enumerable.Range(1, FirstDummy - 1).First(i => !_players.ContainsKey((byte)i));
+            var id = Enumerable.Range(1, FirstBot - 1).First(i => !_players.ContainsKey((byte)i));
             if (_players.Values.Count(p => p.Peer is not null) >= _options.MaxPlayers) { Refuse("The server is full."); return; }
             var peer = request.Accept();
             if (peer is null) return;
-            Join(new Player { Id = (byte)id, Name = name, Peer = peer, Loadout = Rules.KitOrFirst(loadout).Id });
+            Join(new Player { Id = (byte)id, Name = name, Peer = peer, Loadout = Rules.KitOrFirst(loadout).Id, Team = (byte)(_round is null ? 0 : 1) });
         }
         catch (Exception e) when (e is not ConfigException) { request.RejectForce(); }
 
@@ -140,6 +150,7 @@ public sealed class GameServer : IDisposable
             Send(player.Peer);
         }
         _options.Log($"{player.Name} joined ({_players.Values.Count(p => p.Peer is not null)} online)");
+        SendRound(player.Peer);
         Spawn(player);
     }
 
@@ -186,6 +197,7 @@ public sealed class GameServer : IDisposable
                 Begin(ToClient.Shot);
                 _out.Put(from.Id); _out.Put(time); _out.Put(slot); _out.Put(at); _out.Put(direction);
                 SendAll(except: from);
+                HeardShot(from, slot, at);
                 break;
             }
             case ToServer.Hit:
@@ -198,8 +210,7 @@ public sealed class GameServer : IDisposable
                 break;
             }
             case ToServer.Deploy:
-                from.Loadout = Rules.KitOrFirst(r.GetString(Pick.MaxLength)).Id;
-                Spawn(from);
+                Redeploy(from, Rules.KitOrFirst(r.GetString(Pick.MaxLength)).Id);
                 break;
         }
     }
@@ -207,6 +218,7 @@ public sealed class GameServer : IDisposable
     /// <summary>The client says what was hit and how fast. The damage comes from the server's own files.</summary>
     void Hurt(Player victim, Player from, int slot, Zone zone, float speed)
     {
+        if (victim.Team != 0 && victim.Team == from.Team && victim != from) return;
         var wound = Ballistics.Hit(Rules.KitOrFirst(from.Loadout).Held(slot).Ammo, Rules.KitOrFirst(victim.Loadout).Armor, Rules.Body, zone, speed);
         victim.Health = MathF.Max(0, victim.Health - wound.Damage);
         bool died = victim.Health < 0.5f;
@@ -217,6 +229,7 @@ public sealed class GameServer : IDisposable
             if (victim != from) from.Kills++;
             victim.RespawnAt = _now + Rules.Match.RespawnS;
         }
+        victim.Bot?.Brain.Hurt(from.Id, from.Pose.Position + new Vector3(0, 1.3f, 0), victim.Health);
         Begin(ToClient.Damage);
         _out.Put(victim.Id); _out.Put(from.Id); _out.Put((byte)zone); _out.Put(wound.Damage); _out.Put(wound.Stopped);
         _out.Put(victim.Health); _out.Put(died); _out.Put((ushort)from.Kills); _out.Put((ushort)victim.Deaths);
@@ -227,12 +240,15 @@ public sealed class GameServer : IDisposable
 
     void Spawn(Player p)
     {
-        var at = p.Dummy?.At ?? PickSpawn(p);
+        var at = p.Dummy?.At ?? RoundSpawn(p) ?? PickSpawn(p);
+        if (p.NextLoadout != "") (p.Loadout, p.NextLoadout) = (p.NextLoadout, "");
+        (p.SpawnedAt, p.SpawnedFrom) = (_now, new(at[0], at[1], at[2]));
         p.Health = Rules.Body.Health;
         p.Life++;
         p.Alive = true;
         p.PoseFresh = false;
         p.Pose = new Pose { Position = new(at[0], at[1], at[2]), Yaw = at[3] * MathF.PI / 180, Height = Rules.KitOrFirst(p.Loadout).Movement.StandHeight, Grounded = true };
+        p.Bot?.Spawn(p, Rules.KitOrFirst(p.Loadout), _now);
         WriteSpawn(p, p.Pose);
         SendAll();
     }
@@ -294,13 +310,16 @@ public sealed class GameServer : IDisposable
         _stamp = stamp;
         try
         {
-            var next = Rules.Build(ConfigStore.Load(_options.ConfigFolder));
+            var next = Rules.Build(ConfigStore.Load(_options.ConfigFolder), _options.Match);
+            static string Text(object? o) => System.Text.Json.JsonSerializer.Serialize(o);
+            bool roundChanged = Text(next.Match.Assault) != Text(Rules.Match.Assault) || Text(next.Map) != Text(Rules.Map) || Text(next.Bot) != Text(Rules.Bot);
             var dummiesChanged = System.Text.Json.JsonSerializer.Serialize(next.Match.Dummies) != System.Text.Json.JsonSerializer.Serialize(Rules.Match.Dummies);
             Rules = next;
             Problem = "";
             _options.Log("Settings reloaded");
             SendSettings(null);
             if (dummiesChanged) AddDummies();
+            if (roundChanged) PrepareRound();
         }
         catch (Exception e) when (e is ConfigException or IOException)
         {
@@ -314,6 +333,7 @@ public sealed class GameServer : IDisposable
     {
         Begin(ToClient.Settings);
         _out.Put(Problem);
+        _out.Put(Rules.MatchId);
         var pack = Rules.Store.Pack();
         _out.Put(pack.Length);
         _out.Put(pack);
@@ -327,7 +347,7 @@ public sealed class GameServer : IDisposable
     void Describe(Player p)
     {
         Begin(ToClient.Joined);
-        _out.Put(p.Id); _out.Put(p.Name); _out.Put(p.Loadout); _out.Put((ushort)p.Kills); _out.Put((ushort)p.Deaths);
+        _out.Put(p.Id); _out.Put(p.Name); _out.Put(p.Team); _out.Put(p.Loadout); _out.Put((ushort)p.Kills); _out.Put((ushort)p.Deaths);
     }
 
     void WriteSpawn(Player p, in Pose at)

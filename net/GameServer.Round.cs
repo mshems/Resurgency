@@ -1,0 +1,221 @@
+using System.Numerics;
+using LiteNetLib;
+using Resurgency.Sim;
+using static Resurgency.Net.Protocol;
+
+namespace Resurgency.Net;
+
+/// <summary>A bot's body: the same movement and weapon simulation a player's own game runs, but on the server.</summary>
+public sealed class Soldier(Bot brain)
+{
+    public Bot Brain { get; } = brain;
+    public PlayerState State;
+    public Arms Arms;
+
+    public void Spawn(GameServer.Player p, Kit kit, double now)
+    {
+        State = PlayerState.Spawn(p.Pose.Position, kit.Movement);
+        Arms = Arms.Fresh(kit);
+        Brain.Spawn(p.Pose.Position, p.Pose.Yaw, now);
+    }
+}
+
+/// <summary>Co-op rounds against bots. Everything here is idle in matches without an assault.</summary>
+public sealed partial class GameServer
+{
+    const float Dt = 1 / 60f, Gravity = 9.81f;
+    static readonly string[] BotNames = ["Aster", "Brant", "Corin", "Dorrin", "Ellis", "Farrow", "Garrick", "Hale", "Ivers", "Joss", "Kestrel", "Lorne", "Marrow", "Nyle", "Orrin", "Pike"];
+
+    Assault? _round;
+    BoxWorld? _world;
+    NavGrid? _nav;
+    readonly List<(Round Round, Player From)> _botRounds = [];
+    double _botClock, _nextRound;
+    RoundState _sent;
+
+    public Assault? CurrentRound => _round;
+
+    IEnumerable<Player> Humans => _players.Values.Where(p => p.Peer is not null);
+    IEnumerable<Player> Bots => _players.Values.Where(p => p.Bot is not null);
+
+    /// <summary>Sets the map up for a new round. Called at the start and when the files change.</summary>
+    void PrepareRound()
+    {
+        foreach (var bot in Bots.ToList()) Remove(bot);
+        _botRounds.Clear();
+        _round = null;
+        if (Rules.Match.Assault is not { } assault) { foreach (var p in Humans) p.Team = 0; return; }
+        _world = Rules.Map!.World();
+        _nav = new NavGrid(_world, Rules.Map, Rules.Kits.Values.First().Movement);
+        _round = new Assault(assault);
+        foreach (var p in Humans) p.Team = 1;
+        _options.Log($"{Rules.Match.Name}: {assault.Points.Length} points, {_nav.Count} places to stand");
+    }
+
+    void Remove(Player p)
+    {
+        _players.Remove(p.Id);
+        Begin(ToClient.Left);
+        _out.Put(p.Id);
+        SendAll();
+    }
+
+    void BeginRound()
+    {
+        var players = Humans.Count();
+        _round!.Start(players);
+        _botRounds.Clear();
+        foreach (var bot in Bots.ToList()) Remove(bot);
+        FillBots();
+        foreach (var p in Humans.ToList()) if (_now - p.SpawnedAt > 0.5 || !p.Alive) Spawn(p);
+        _options.Log($"Round started with {players} {(players == 1 ? "player" : "players")} and {Bots.Count()} bots");
+    }
+
+    void FillBots()
+    {
+        var want = Assault.Bots(Rules.Match.Assault!, Humans.Count());
+        for (int i = Bots.Count(); i < want; i++)
+        {
+            var id = (byte)Enumerable.Range(FirstBot, 100).First(n => !_players.ContainsKey((byte)n));
+            var kits = Rules.Bot!.Loadouts;
+            var bot = new Player
+            {
+                Id = id, Name = BotNames[(id - FirstBot) % BotNames.Length], Team = 2, Loadout = kits[_random.Next(kits.Length)],
+                Bot = new Soldier(new Bot(Rules.Bot, _nav!, _world!, _random)),
+            };
+            _players[id] = bot;
+            Describe(bot);
+            SendAll();
+            Spawn(bot);
+        }
+    }
+
+    bool MayReturn(Player p)
+    {
+        if (_round is null || p.Dummy is not null) return true;
+        if (_round.Phase != Phase.Live) return _round.Phase == Phase.None;
+        return p.Bot is null ? _round.UseRespawn() : _round.UseReinforcement();
+    }
+
+    float[]? RoundSpawn(Player p)
+    {
+        if (_round is null) return null;
+        var points = Rules.Match.Assault!.Points;
+        if (p.Bot is null)
+        {
+            var last = _round.Phase == Phase.None ? 0 : Math.Min(_round.Point, points.Length);
+            var list = last == 0 ? Rules.Match.SpawnPoints : points[last - 1].Spawn;
+            // Avoid standing inside a friend.
+            return list.MaxBy(at => Humans.Where(o => o != p && o.Alive).Select(o => Vector3.Distance(o.Pose.Position, new(at[0], at[1], at[2]))).DefaultIfEmpty(_random.NextSingle() * 0.01f).Min());
+        }
+        // Defenders arrive where nobody is looking, if there is such a place.
+        var from = _round.Current.From;
+        bool Seen(float[] at) => Humans.Any(h => h.Alive && !_world!.Ray(h.Pose.Position + new Vector3(0, 1.6f, 0), new Vector3(at[0], at[1] + 1.3f, at[2])).Hit);
+        var ways = from.Where(at => !Seen(at) && Bots.All(b => b == p || !b.Alive || Vector3.Distance(b.Pose.Position, new(at[0], at[1], at[2])) > 1)).ToArray();
+        if (ways.Length == 0) ways = from;
+        var pick = ways[_random.Next(ways.Length)];
+        return pick;
+    }
+
+    void Redeploy(Player p, string loadout)
+    {
+        // During a round a new kit waits for the next life, unless the player has only just arrived.
+        bool fresh = p.Alive && _now - p.SpawnedAt < 15 && Vector3.Distance(p.Pose.Position, p.SpawnedFrom) < 5;
+        p.NextLoadout = loadout;
+        if (_round is null || (fresh && _round.Phase != Phase.Lost)) Spawn(p);
+    }
+
+    void HeardShot(Player from, int slot, Vector3 at)
+    {
+        if (_round is null) return;
+        var loudness = Rules.KitOrFirst(from.Loadout).Held(slot).Weapon.Loudness;
+        foreach (var bot in Bots.Where(b => b.Alive)) bot.Bot!.Brain.Hear(from.Id, at, loudness, bot.Pose.Position);
+    }
+
+    void RunRound(double now)
+    {
+        if (_round is null) return;
+        if (!Humans.Any())
+        {
+            if (_round.Phase != Phase.None) { _round.Stop(); foreach (var bot in Bots.ToList()) Remove(bot); _botRounds.Clear(); }
+            _botClock = now;
+            return;
+        }
+        if (_round.Phase == Phase.None || (_round.Phase != Phase.Live && _round.RestartIn <= 0)) BeginRound();
+        if (now - _botClock > 0.25) _botClock = now - 0.25;
+        while (_botClock + Dt <= now)
+        {
+            _botClock += Dt;
+            StepRound();
+        }
+        var state = new RoundState(_round.Phase, _round.Point, _round.Progress, _round.Contested, _round.TimeLeft, _round.Respawns, Bots.Count(b => b.Alive) + _round.Reinforcements);
+        bool changed = state.Phase != _sent.Phase || state.Point != _sent.Point || state.Respawns != _sent.Respawns || state.BotsLeft != _sent.BotsLeft;
+        if (!changed && now < _nextRound) return;
+        (_sent, _nextRound) = (state, now + 0.2);
+        SendRound(null);
+    }
+
+    void SendRound(NetPeer? to)
+    {
+        if (_round is null) return;
+        Begin(ToClient.Round);
+        _out.Put((byte)_sent.Phase); _out.Put((byte)_sent.Point); _out.Put(_sent.Progress); _out.Put(_sent.Contested);
+        _out.Put(_sent.TimeLeft); _out.Put((ushort)_sent.Respawns); _out.Put((byte)Math.Min(255, _sent.BotsLeft));
+        if (to is null) SendAll(); else Send(to);
+    }
+
+    void StepRound()
+    {
+        var humans = Humans.Where(h => h.Alive).ToList();
+        var bots = Bots.Where(b => b.Alive).ToList();
+        var taken = _round!.Step(Dt, Humans.Count(), humans.Select(h => h.Pose.Position), bots.Select(b => b.Pose.Position));
+        if (taken)
+        {
+            _options.Log($"Point {_round.Point} taken");
+            if (_round.Phase == Phase.Live)
+            {
+                FillBots();
+                foreach (var p in Humans.Where(h => !h.Alive).ToList()) Spawn(p);
+            }
+        }
+        if (_round.Phase is Phase.Won or Phase.Lost && _sent.Phase == Phase.Live && _round.RestartIn == Rules.Match.Assault!.RestartS) _options.Log(_round.Phase == Phase.Won ? "Round won" : "Round lost");
+
+        var contacts = humans.Select(h =>
+        {
+            var parts = Hitbox.Parts(h.Pose, Rules.KitOrFirst(h.Loadout).Movement);
+            return new Contact(h.Id, h.Pose, parts[0].Centre, parts[1].Centre);
+        }).ToList();
+        var point = _round.Current;
+        foreach (var p in bots)
+        {
+            var (soldier, kit) = (p.Bot!, Rules.KitOrFirst(p.Loadout));
+            (soldier.Brain.Post, soldier.Brain.PostRadius) = (new(point.At[0], point.At[1], point.At[2]), point.RadiusM + 4);
+            // Running feet can be heard close by.
+            foreach (var h in humans)
+                if (h.Pose.Velocity.Length() > 5 && Vector3.Distance(h.Pose.Position, p.Pose.Position) < 12) soldier.Brain.Hear(h.Id, h.Pose.Position + new Vector3(0, 1.3f, 0), 10, p.Pose.Position);
+            var c = soldier.Brain.Tick(soldier.State, soldier.Arms, kit, p.Health, contacts, _now, Dt);
+            Movement.Step(ref soldier.State, c, kit.Movement, kit.CarriedKg, _world!, Dt);
+            var shot = Arms.Step(ref soldier.Arms, c, soldier.State, kit, _world!, Dt);
+            soldier.Brain.Kick(shot.ViewKick);
+            var time = (uint)(_now * 1000);
+            if (shot.Fired)
+            {
+                var from = Movement.Eye(soldier.State, kit.Movement, c.Yaw);
+                _botRounds.Add((new Round(from, shot.Direction, kit.Held(soldier.Arms.Held)), p));
+                Begin(ToClient.Shot);
+                _out.Put(p.Id); _out.Put(time); _out.Put((byte)soldier.Arms.Held); _out.Put(from); _out.Put(shot.Direction);
+                SendAll();
+            }
+            (p.Pose, p.PoseTime, p.PoseFresh) = (Pose.Of(soldier.State, soldier.Arms, c.Yaw, c.Pitch), time, true);
+        }
+
+        if (_botRounds.Count == 0) return;
+        var bodies = _players.Values.Where(p => p.Alive).Select(p => new Body(p.Id, p.Pose, Rules.KitOrFirst(p.Loadout))).ToList();
+        foreach (var (round, from) in _botRounds)
+            round.Step(_world!, Rules, bodies.Where(b => b.Id != from.Id).ToList(), Gravity, Dt, null, hit =>
+            {
+                if (_players.TryGetValue((byte)hit.Id, out var victim) && victim.Alive) Hurt(victim, from, round.Kit.Weapon.Sidearm ? 1 : 0, hit.Zone, hit.Speed);
+            });
+        _botRounds.RemoveAll(r => r.Round.Done);
+    }
+}

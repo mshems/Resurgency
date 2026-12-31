@@ -13,16 +13,24 @@ public partial class Figure : Node3D
     readonly GunModel[] _guns;
     GunModel _gun;
     readonly float _twist;
+    readonly Label3D? _name;
     Spring _kick = new(30, 0.7f);
     Pose _pose;
     float _dead, _drop, _flinch, _flash, _bolt;
 
     public static Color Cloth(int id) => Colors[id % Colors.Length];
 
-    public Figure(int id, Kit kit)
+    /// <param name="team">2 for bots, who all dress alike.</param>
+    /// <param name="name">Shown above the head of someone on your side.</param>
+    public Figure(int id, Kit kit, int team = 0, string name = "")
     {
         TopLevel = true;
-        var cloth = Cloth(id);
+        var cloth = team == 2 ? new Color("8a4a3a").Lightened(id % 4 * 0.04f) : Cloth(id);
+        if (name != "") AddChild(_name = new Label3D
+        {
+            Text = name, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FixedSize = true, PixelSize = 0.0007f, FontSize = 32, OutlineSize = 8,
+            Modulate = new("a8d8ff"), OutlineModulate = new("23272b"), NoDepthTest = true,
+        });
         _twist = GD.Randf() * 2 - 1;
         foreach (var part in Hitbox.Parts(new Pose { Height = kit.Movement.StandHeight }, kit.Movement))
         {
@@ -65,6 +73,7 @@ public partial class Figure : Node3D
         if (alive) (_pose, _dead) = (pose, 0);
         else Collapse(m, dt);
         Visible = _dead < 2.3f;
+        if (_name is not null) (_name.Visible, _name.Position) = (alive, _pose.Position.G() + new Vector3(0, _pose.Height + 0.35f, 0));
         _flinch = Mathf.Max(0, _flinch - dt * 6);
         _bolt = Mathf.Max(0, _bolt - dt * 16);
         _flash -= dt;
