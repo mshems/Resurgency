@@ -95,6 +95,25 @@ public class NetTests
     }
 
     [Fact]
+    public void ChatReachesEveryoneCleaned()
+    {
+        using var s = new Session();
+        var (a, b) = (s.Join("Ana"), s.Join("Ben"));
+        var heard = new List<string>();
+        b.Said += (who, line, team) => heard.Add($"{who.Name}|{line}|{team}");
+        a.Said += (who, line, _) => heard.Add($"own {who.Name}|{line}");
+        s.Until(() => a.Players.Count == 2 && b.Players.Count == 2 && b.Joined);
+        a.Say("  \n\t ");
+        a.Say("push\nnow " + new string('x', 400));
+        s.Until(() => heard.Count == 2);
+        s.For(0.2);
+        Assert.Equal(2, heard.Count);
+        var line = "pushnow " + new string('x', 152);
+        Assert.Contains($"Ana|{line}|False", heard);
+        Assert.Contains($"own Ana|{line}", heard);
+    }
+
+    [Fact]
     public void ServerFilesReplaceTheClients()
     {
         var folder = Directory.CreateTempSubdirectory("resurgency").FullName;

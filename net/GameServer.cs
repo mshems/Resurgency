@@ -167,8 +167,8 @@ public sealed partial class GameServer : IDisposable
 
     static string Clean(string name)
     {
-        name = new string(name.Where(c => !char.IsControl(c)).ToArray()).Trim();
-        return name.Length == 0 ? "Player" : name[..Math.Min(name.Length, MaxName)];
+        name = Protocol.Clean(name, MaxName);
+        return name.Length == 0 ? "Player" : name;
     }
 
     void Join(Player player)
@@ -277,6 +277,17 @@ public sealed partial class GameServer : IDisposable
             case ToServer.Vote:
                 Voted(from, r.GetString(MaxId));
                 break;
+            case ToServer.Say:
+            {
+                bool team = r.GetBool();
+                var line = Protocol.Clean(r.GetString(1000), MaxLine);
+                if (line == "") return;
+                Begin(ToClient.Said);
+                _out.Put(from.Id); _out.Put(team); _out.Put(line);
+                if (!team || from.Team == 0) SendAll();
+                else foreach (var p in Humans.Where(p => p.Team == from.Team).ToList()) Send(p.Peer!);
+                break;
+            }
             case ToServer.Deploy:
                 Redeploy(from, Rules.KitOrFirst(r.GetString(Pick.MaxLength)).Id);
                 break;

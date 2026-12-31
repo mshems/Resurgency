@@ -70,6 +70,8 @@ public sealed class GameClient : IDisposable
     public event Action<DamageNews>? Damaged;
     public event Action<ThrowNews>? ThrowSeen;
     public event Action<BurstNews>? BurstSeen;
+    /// <summary>Someone typed a line. True when only their side can read it.</summary>
+    public event Action<Peer, string, bool>? Said;
 
     public GameClient()
     {
@@ -168,6 +170,14 @@ public sealed class GameClient : IDisposable
         Send();
     }
 
+    /// <summary>Text chat, to everyone or to your own side.</summary>
+    public void Say(string line, bool team = false)
+    {
+        Begin(ToServer.Say);
+        _out.Put(team); _out.Put(Clean(line, MaxLine));
+        Send();
+    }
+
     /// <summary>Respawn now with this loadout.</summary>
     public void Deploy(string loadout)
     {
@@ -247,6 +257,14 @@ public sealed class GameClient : IDisposable
                 var before = Round;
                 Round = new((Phase)r.GetByte(), r.GetByte(), r.GetFloat(), r.GetBool(), r.GetFloat(), r.GetUShort(), r.GetByte(), r.GetFloat());
                 RoundChanged?.Invoke(before, Round);
+                break;
+            }
+            case ToClient.Said:
+            {
+                var who = _players.GetValueOrDefault(r.GetByte());
+                bool team = r.GetBool();
+                var line = r.GetString();
+                if (who is not null) Said?.Invoke(who, line, team);
                 break;
             }
             case ToClient.Votes:

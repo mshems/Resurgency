@@ -119,6 +119,7 @@ public partial class Main : Node3D
             FindBodies();
             _client?.SendBurst(key, g.Id, g.Position, g.Stats.Blast is { } blast ? Blast.Hits(_world, blast, g.Position, _bodies) : []);
         };
+        _hud.Typed += (line, team) => _client?.Say(line, team);
         _hud.Visible = false;
         _world = new GodotWorld(GetWorld3D());
 
@@ -223,6 +224,7 @@ public partial class Main : Node3D
         client.ShotSeen += OnShotSeen;
         client.Damaged += OnDamaged;
         client.RoundChanged += OnRound;
+        client.Said += (who, line, team) => { _hud.Talk($"{(team ? "[team] " : "")}{who.Name}: {line}"); _sounds.Play("click"); };
         client.ThrowSeen += t => { if (client.Rules!.Catalog.Grenades.TryGetValue(t.Id, out var stats)) _thrown.Show(t, stats); };
         client.BurstSeen += b =>
         {
@@ -244,6 +246,7 @@ public partial class Main : Node3D
             foreach (var id in _figures.Keys.ToList()) RemoveFigure(id);
             ClearRounds();
             _hud.Results = null;
+            _hud.StopTyping();
             _hud.Visible = _gunView.Visible = false;
             Input.MouseMode = Input.MouseModeEnum.Visible;
             _menu.Open(false, why);
@@ -370,6 +373,7 @@ public partial class Main : Node3D
             _pendingKick += new Vector2(news.Amount % 2 < 1 ? 0.012f : -0.012f, 0.012f);
             if (news.Died)
             {
+                (_diedAt, _watching) = (_now, 0);
                 _respawnAt = _now + _client.Rules!.Match.RespawnS;
                 _out = _client.Rules.Match.Assault is not null && _client.Round.Respawns == 0;
                 _killedBy = news.From == me ? news.Blast ? "Your own grenade got you" : "You died" : news.Blast ? $"{by} got you with a grenade" : $"{by} got you";
@@ -413,6 +417,9 @@ public partial class Main : Node3D
                 _yaw -= move.ScreenRelative.X * scale;
                 _pitch = Mathf.Clamp(_pitch - move.ScreenRelative.Y * scale, -1.5f, 1.5f);
                 break;
+            case InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } when playing && !Playing:
+                WatchNext();
+                break;
             case InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } when playing:
                 _weaponPressed = _arms.Wanted == 0 ? 2 : 1;
                 break;
@@ -421,6 +428,7 @@ public partial class Main : Node3D
                 {
                     case Key.Escape when playing: Input.MouseMode = Input.MouseModeEnum.Visible; _menu.Open(true); break;
                     case Key.Escape: Resume(); break;
+                    case Key.Y or Key.U or Key.Enter when playing: _hud.StartTyping(toTeam: key.PhysicalKeycode == Key.U); GetViewport().SetInputAsHandled(); break;
                     case Key.C or Key.Ctrl: _stance = _stance == Stance.Crouch ? Stance.Stand : Stance.Crouch; break;
                     case Key.Z: _stance = _stance == Stance.Prone ? Stance.Stand : Stance.Prone; break;
                     case Key.Shift or Key.Space: _stance = Stance.Stand; break;
@@ -452,7 +460,7 @@ public partial class Main : Node3D
     Command ReadInput()
     {
         var c = new Command { Yaw = _yaw, Pitch = _pitch, Stance = _stance };
-        if (Input.MouseMode != Input.MouseModeEnum.Captured) return c;
+        if (Input.MouseMode != Input.MouseModeEnum.Captured || _hud.Typing) return c;
         static float Axis(Key plus, Key minus) =>
             (Input.IsPhysicalKeyPressed(plus) ? 1 : 0) - (Input.IsPhysicalKeyPressed(minus) ? 1 : 0);
         c.Forward = Axis(Key.W, Key.S);
@@ -502,6 +510,8 @@ public partial class Main : Node3D
         if (_client!.Round.Phase == Phase.Ready) (c.Forward, c.Right, c.Jump, c.Sprint, c.Fire, c.Grenade) = (0, 0, false, false, false, 0);
 
         _before = _player;
+        // Practice does not run out of magazines.
+        if (_client.Rules!.Match.Assault is null && Gun.Spare.Count == 0) _arms.Resupply(_kit);
         _nerves.Step(_client.Rules!.Body.Suppression, ref _player, dt);
         Movement.Step(ref _player, c, Kit.Movement, Kit.CarriedKg, _world, dt);
         if (_player.LandingPenalty == 1 && _before.LandingPenalty < 1) _sounds.Play("land");
@@ -718,6 +728,8 @@ public partial class Main : Node3D
         eye.Y = _eyeY;
         _camera.Position = eye;
         _camera.Rotation = new(_pitch, _yaw, -shown.Lean * Mathf.DegToRad(Kit.Movement.LeanDeg) + (alive ? 0 : 0.5f));
+        var watched = alive ? null : Watched();
+        if (watched is not null) WatchFrom(watched);
         float zoom = float.Lerp(1, Kit.Weapon.Zoom, alive ? Gun.Aim : 0);
         _camera.Fov = Mathf.RadToDeg(2 * Mathf.Atan(Mathf.Tan(Mathf.DegToRad(FieldOfView / 2)) / zoom));
 
@@ -733,8 +745,45 @@ public partial class Main : Node3D
         if (_client.Round is { Phase: Phase.Ready } r) _hud.Big = $"{_client.Rules!.Match.Name}\n{_client.Level} bots, {_client.Round.BotsLeft} to beat at the first point\nStarts in {Math.Ceiling(r.NextIn):0}\n\nL  change your loadout";
         else if (_client.Round.Phase == Phase.Live && alive) _hud.Big = "";
         if (_client.Round.Phase is not (Phase.Live or Phase.None)) return;
-        if (!alive && _out) _hud.Big = $"{_killedBy}\nNo respawns left. You return when a point is taken";
-        else if (!alive && _respawnAt > _now) _hud.Big = $"{_killedBy}\nBack in {Math.Ceiling(_respawnAt - _now):0}";
+        var watching = watched is null ? "" : $"\nWatching {watched.Name}" + (Mates.Count() > 1 ? ", click for the next" : "");
+        if (!alive && _out) _hud.Big = $"{_killedBy}\nNo respawns left. You return when a point is taken{watching}";
+        else if (!alive && _respawnAt > _now) _hud.Big = $"{_killedBy}\nBack in {Math.Ceiling(_respawnAt - _now):0}{watching}";
+    }
+
+    // ---- Watching friends while down ----
+
+    double _diedAt;
+    byte _watching;
+
+    IEnumerable<Net.Peer> Mates => _client!.Players.Values.Where(p => p != _client.Me && p.Alive && p.Team != 0 && p.Team == _client.Me!.Team && p.Track.Ready).OrderBy(p => p.Id);
+
+    /// <summary>Who the camera follows while the player is down: someone on the same side, the nearest at first.</summary>
+    public Net.Peer? Watched()
+    {
+        if (_now < _diedAt + 1.5) return null;
+        var mates = Mates.ToList();
+        var who = mates.Find(p => p.Id == _watching) ?? mates.MinBy(p => Num.Vector3.Distance(p.Track.Latest.Position, _player.Position));
+        _watching = who?.Id ?? 0;
+        return who;
+    }
+
+    void WatchNext()
+    {
+        var mates = Mates.ToList();
+        if (mates.Count > 0) _watching = (mates.Find(p => p.Id > _watching) ?? mates[0]).Id;
+    }
+
+    /// <summary>Over their shoulder, closer when a wall is in the way.</summary>
+    void WatchFrom(Net.Peer who)
+    {
+        var pose = who.Track.At(_now);
+        var turn = Basis.FromEuler(new(pose.Pitch, pose.Yaw, 0));
+        var head = pose.Position.G() + new Vector3(0, pose.Height - 0.05f, 0);
+        var to = head + turn * new Vector3(0.45f, 0.25f, 1.9f);
+        var wall = _world.Ray(head.N(), to.N());
+        if (wall.Hit) to = head.Lerp(wall.Point.G(), 0.85f);
+        _camera.Position = to;
+        _camera.Basis = turn;
     }
 
     public void ShowForShot(bool details) => _hud.DetailsVisible = details;
