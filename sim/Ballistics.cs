@@ -18,6 +18,11 @@ public sealed class Rules
     public BotStats? Bot { get; private init; }
 
     /// <param name="match">Which match file to play; empty picks the test yard.</param>
+    (string Id, string Name)[]? _rounds;
+    /// <summary>The co-op matches that can be played next, in a fixed order.</summary>
+    public IReadOnlyList<(string Id, string Name)> Rounds => _rounds ??=
+        Store.Ids("match").Select(id => (Id: id, Stats: Store.Build<MatchStats>(id))).Where(m => m.Stats.Assault is not null).Select(m => (m.Id, m.Stats.Name)).ToArray();
+
     public static Rules Build(ConfigStore store, string match = "")
     {
         if (match == "") match = store.Ids("match").LastOrDefault() ?? throw new ConfigException("no match file found");

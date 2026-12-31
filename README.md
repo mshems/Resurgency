@@ -8,7 +8,7 @@ Built so far: movement, online play, gunplay, loadouts, and a first co-op round 
 
 **Windows:** unzip the build and run `Resurgency.exe`. Windows may warn that the program is unsigned; choose More info, then Run anyway.
 
-**Alone:** pick a match and choose Play alone. *Depot assault* and *Market assault* are rounds against bots: stand inside the ring at each of the three points until it is taken. In the test yard, the COVER lane shows what each material stops, and the ARMOR lane has a dummy for each armor level.
+**Alone:** pick a match and choose Play alone. *Depot assault* and *Market assault* are rounds against bots: stand inside the ring at each of the three points until it is taken. Each round starts with a short countdown and ends with the scores, where number keys vote for the next match. In the test yard, the COVER lane shows what each material stops, and the ARMOR lane has a dummy for each armor level.
 
 **With friends:** one person runs the server or chooses Host from this PC. Everyone else types that address, and the password if there is one, and chooses Join server. All copies must be the same version.
 
@@ -34,7 +34,7 @@ Unpack `Resurgency-server-linux.tar.gz` on any 64-bit Linux machine. Nothing els
 RESURGENCY_PASSWORD=pick-one ./resurgency-server --port 7777
 ```
 
-Open UDP port 7777 in the machine's firewall, and forward it on the router if the server is at home. `resurgency.service` is a ready-made systemd unit with setup steps inside. Add `--match depot` or `--match market` for a co-op round against bots; without it the server runs the test yard. `--help` lists the options.
+Open UDP port 7777 in the machine's firewall, and forward it on the router if the server is at home. `resurgency.service` is a ready-made systemd unit with setup steps inside. Add `--match depot` or `--match market` for a co-op round against bots; without it the server runs the test yard. After each co-op round the players vote on the next one, so the server does not need a restart to change maps. `--help` lists the options.
 
 The server's `config` folder decides everything for everyone who joins: movement, weapons, ammo, armor and spawn points. Edits apply to a running match.
 
@@ -53,7 +53,7 @@ Edit and save any file in `config` (`game/config` in the source). The running ga
 - `loadouts/`: ready-made kits. A new file here appears on the loadout screen.
 - `maps/`: a map as a list of boxes, each with a material. Server and players build the same one from it.
 - `bots/`: how well bots see, hear, turn and aim, how bold they are, and how they work together
-- `match/depot.json`, `match/market.json`: the co-op rounds: points, time limit, respawns, and how many bots per player
+- `match/depot.json`, `match/market.json`: the co-op rounds: points, time limit, respawns, how many bots per player, and how long the countdown and results last
 - `match/yard.json`: respawn time, spawn points, practice dummies, and whether players may build their own kits (`custom_from`)
 
 A new weapon, part or round needs only a file, and the loadout screen offers it by itself. On that screen, point at a number to see which files set it.

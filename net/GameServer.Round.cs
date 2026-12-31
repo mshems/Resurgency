@@ -50,12 +50,13 @@ public sealed partial class GameServer
         _botRounds.Clear();
         _flying.Clear();
         _round = null;
-        if (Rules.Match.Assault is not { } assault) { foreach (var p in Humans) p.Team = 0; return; }
+        if (Rules.Match.Assault is not { } assault) { foreach (var p in Humans.ToList()) { p.Team = 0; Describe(p); SendAll(); } return; }
         _world = Rules.Map!.World();
         _nav = new NavGrid(_world, Rules.Map, Rules.Kits.Values.First().Movement);
         _round = new Assault(assault);
         _squad = new Squad(Rules.Bot!, _nav, _world, _random);
         foreach (var p in Humans) p.Team = 1;
+        foreach (var p in Humans.ToList()) { Describe(p); SendAll(); }
         _options.Log($"{Rules.Match.Name}: {assault.Points.Length} points, {_nav.Count} places to stand");
     }
 
@@ -70,13 +71,21 @@ public sealed partial class GameServer
     void BeginRound()
     {
         var players = Humans.Count();
+        foreach (var p in Humans.ToList())
+        {
+            (p.Kills, p.Deaths, p.Taken, p.Vote) = (0, 0, 0, "");
+            Describe(p);
+            SendAll();
+        }
+        SendVotes();
+        _smoke.Clear();
         _round!.Start(players);
         _botRounds.Clear();
         _flying.Clear();
         foreach (var bot in Bots.ToList()) Remove(bot);
         FillBots();
         foreach (var p in Humans.ToList()) if (_now - p.SpawnedAt > 0.5 || !p.Alive) Spawn(p);
-        _options.Log($"Round started with {players} {(players == 1 ? "player" : "players")} and {Bots.Count()} bots");
+        _options.Log($"Round set up for {players} {(players == 1 ? "player" : "players")} and {Bots.Count()} bots");
     }
 
     void FillBots()
@@ -101,7 +110,7 @@ public sealed partial class GameServer
     bool MayReturn(Player p)
     {
         if (_round is null || p.Dummy is not null) return true;
-        if (_round.Phase != Phase.Live) return _round.Phase == Phase.None;
+        if (_round.Phase != Phase.Live) return !_round.Over;
         return p.Bot is null ? _round.UseRespawn() : _round.UseReinforcement();
     }
 
@@ -130,7 +139,7 @@ public sealed partial class GameServer
         // During a round a new kit waits for the next life, unless the player has only just arrived.
         bool fresh = p.Alive && _now - p.SpawnedAt < 15 && Vector3.Distance(p.Pose.Position, p.SpawnedFrom) < 5;
         p.NextLoadout = loadout;
-        if (_round is null || (fresh && _round.Phase != Phase.Lost)) Spawn(p);
+        if (_round is null || _round.Phase == Phase.Ready || (fresh && !_round.Over)) Spawn(p);
     }
 
     void HeardShot(Player from, int slot, Vector3 at)
@@ -149,14 +158,19 @@ public sealed partial class GameServer
             _botClock = now;
             return;
         }
-        if (_round.Phase == Phase.None || (_round.Phase != Phase.Live && _round.RestartIn <= 0)) BeginRound();
+        if (_round.Phase == Phase.None || (_round.Over && _round.NextIn <= 0))
+        {
+            NextMatch();
+            if (_round is null) return;
+            BeginRound();
+        }
         if (now - _botClock > 0.25) _botClock = now - 0.25;
         while (_botClock + Dt <= now)
         {
             _botClock += Dt;
             StepRound();
         }
-        var state = new RoundState(_round.Phase, _round.Point, _round.Progress, _round.Contested, _round.TimeLeft, _round.Respawns, Bots.Count(b => b.Alive) + _round.Reinforcements);
+        var state = new RoundState(_round.Phase, _round.Point, _round.Progress, _round.Contested, _round.TimeLeft, _round.Respawns, Bots.Count(b => b.Alive) + _round.Reinforcements, _round.NextIn);
         bool changed = state.Phase != _sent.Phase || state.Point != _sent.Point || state.Respawns != _sent.Respawns || state.BotsLeft != _sent.BotsLeft;
         if (!changed && now < _nextRound) return;
         (_sent, _nextRound) = (state, now + 0.2);
@@ -168,8 +182,44 @@ public sealed partial class GameServer
         if (_round is null) return;
         Begin(ToClient.Round);
         _out.Put((byte)_sent.Phase); _out.Put((byte)_sent.Point); _out.Put(_sent.Progress); _out.Put(_sent.Contested);
-        _out.Put(_sent.TimeLeft); _out.Put((ushort)_sent.Respawns); _out.Put((byte)Math.Min(255, _sent.BotsLeft));
+        _out.Put(_sent.TimeLeft); _out.Put((ushort)_sent.Respawns); _out.Put((byte)Math.Min(255, _sent.BotsLeft)); _out.Put(_sent.NextIn);
         if (to is null) SendAll(); else Send(to);
+    }
+
+    // ---- The next match ----
+
+    void Voted(Player from, string match)
+    {
+        if (_round is not { Over: true } || Rules.Rounds.All(m => m.Id != match)) return;
+        from.Vote = match;
+        SendVotes();
+        if (Humans.All(p => p.Vote != "")) _round.Hurry(3);
+    }
+
+    void SendVotes()
+    {
+        var votes = Humans.Where(p => p.Vote != "").ToList();
+        Begin(ToClient.Votes);
+        _out.Put((byte)votes.Count);
+        foreach (var p in votes) { _out.Put(p.Id); _out.Put(p.Vote); }
+        SendAll();
+    }
+
+    /// <summary>Moves to the match with the most votes. A tie is drawn by lot, and with no votes the same one is played again.</summary>
+    void NextMatch()
+    {
+        var votes = Humans.Where(p => p.Vote != "").GroupBy(p => p.Vote).ToList();
+        if (votes.Count == 0) return;
+        var most = votes.Max(g => g.Count());
+        var tied = votes.Where(g => g.Count() == most).ToList();
+        var next = tied[_random.Next(tied.Count)].Key;
+        if (next == Rules.MatchId) return;
+        try { Rules = Rules.Build(Rules.Store, next); }
+        catch (ConfigException e) { _options.Log($"Cannot play {next}: {e.Message}"); return; }
+        _match = next;
+        SendSettings(null);
+        AddDummies();
+        PrepareRound();
     }
 
     void StepRound()
@@ -180,15 +230,18 @@ public sealed partial class GameServer
         if (taken)
         {
             _options.Log($"Point {_round.Point} taken");
+            var held = Rules.Match.Assault!.Points[_round.Point - 1];
+            foreach (var p in humans.Where(h => Assault.Inside(held, h.Pose.Position))) { p.Taken++; Describe(p); SendAll(); }
             if (_round.Phase == Phase.Live)
             {
                 FillBots();
                 foreach (var p in Humans.Where(h => !h.Alive).ToList()) Spawn(p);
             }
         }
-        if (_round.Phase is Phase.Won or Phase.Lost && _sent.Phase == Phase.Live && _round.RestartIn == Rules.Match.Assault!.RestartS) _options.Log(_round.Phase == Phase.Won ? "Round won" : "Round lost");
+        if (_round.Over && _sent.Phase == Phase.Live && _round.NextIn == Rules.Match.Assault!.RestartS) _options.Log(_round.Phase == Phase.Won ? "Round won" : "Round lost");
 
-        var contacts = humans.Select(h =>
+        // Outside the fight itself bots only see each other, so they take their places and hold them.
+        var contacts = (_round.Phase == Phase.Live ? humans : []).Select(h =>
         {
             var parts = Hitbox.Parts(h.Pose, Rules.KitOrFirst(h.Loadout).Movement);
             return new Contact(h.Id, h.Pose, parts[0].Centre, parts[1].Centre);
@@ -201,7 +254,7 @@ public sealed partial class GameServer
         {
             var (soldier, kit) = (p.Bot!, Rules.KitOrFirst(p.Loadout));
             // Running feet can be heard close by.
-            foreach (var h in humans)
+            foreach (var h in _round.Phase == Phase.Live ? humans : [])
                 if (h.Pose.Velocity.Length() > 5 && Vector3.Distance(h.Pose.Position, p.Pose.Position) < 12) soldier.Brain.Hear(h.Id, h.Pose.Position + new Vector3(0, 1.3f, 0), 10, p.Pose.Position);
             var c = soldier.Brain.Tick(soldier.State, soldier.Arms, kit, p.Health, contacts, _now, Dt);
             Movement.Step(ref soldier.State, c, kit.Movement, kit.CarriedKg, _world!, Dt);

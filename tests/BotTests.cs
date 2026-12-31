@@ -211,6 +211,12 @@ public class BotTests
     {
         var round = new Assault(Assault);
         round.Start(1);
+        // Nothing counts until the countdown ends, and friends who arrive during it bring their respawns.
+        Assert.Equal((Phase.Ready, Assault.StartS), (round.Phase, round.NextIn));
+        var alone = round.Respawns;
+        while (round.Phase == Phase.Ready) round.Step(Dt, 3, [V(Assault.Points[0].At)], []);
+        Assert.Equal((Phase.Live, 0f, Assault.TimeLimitS), (round.Phase, round.Progress, round.TimeLeft));
+        Assert.Equal(alone + 2 * (int)Assault.RespawnsPerPlayer, round.Respawns);
         var spare = round.Respawns;
         for (int n = 0; n < Assault.Points.Length; n++)
         {
@@ -226,6 +232,7 @@ public class BotTests
         Assert.True(round.Respawns > spare);
 
         round.Start(1);
+        while (round.Phase == Phase.Ready) round.Step(Dt, 1, [], []);
         while (round.UseRespawn()) { }
         round.Step(Dt, 1, [], []);
         Assert.Equal(Phase.Lost, round.Phase);

@@ -61,6 +61,10 @@ public partial class Hud : CanvasLayer
         _pain.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         AddChild(_pain);
         MoveChild(_pain, 0);
+        _resultPanel = Panel(out _results, 20);
+        _resultPanel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.Center);
+        _resultPanel.GrowHorizontal = _resultPanel.GrowVertical = Control.GrowDirection.Both;
+        _resultPanel.Visible = false;
         var scores = Panel(out _scores, 18);
         scores.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.Center);
         scores.GrowHorizontal = scores.GrowVertical = Control.GrowDirection.Both;
@@ -89,6 +93,11 @@ public partial class Hud : CanvasLayer
 
     public string Big { set => _big.Text = value; }
     public string? Scores { set { _scorePanel.Visible = value is not null; if (value is not null) _scores.Text = value; } }
+
+    Label _results = null!;
+    PanelContainer _resultPanel = null!;
+    /// <summary>The screen between rounds, or null to put it away.</summary>
+    public string? Results { set { _resultPanel.Visible = value is not null; if (value is not null) _results.Text = value; } }
 
     public void Feed(string line)
     {

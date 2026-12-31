@@ -44,6 +44,9 @@ public sealed partial class GameServer : IDisposable
         public double RespawnAt { get; set; }
         public int Kills { get; set; }
         public int Deaths { get; set; }
+        /// <summary>Points this player stood in when they were taken.</summary>
+        public int Taken { get; set; }
+        public string Vote { get; set; } = "";
         public Pose Pose { get; set; }
         public uint PoseTime { get; set; }
         public bool PoseFresh { get; set; }
@@ -56,6 +59,7 @@ public sealed partial class GameServer : IDisposable
     readonly Dictionary<byte, Player> _players = [];
     readonly NetDataWriter _out = new();
     readonly Random _random = new();
+    string _match;
     double _now, _nextSend, _nextCheck;
     long _stamp;
 
@@ -67,8 +71,9 @@ public sealed partial class GameServer : IDisposable
     public GameServer(ServerOptions options)
     {
         _options = options;
+        _match = options.Match;
         _stamp = ConfigStore.Stamp(options.ConfigFolder);
-        Rules = Rules.Build(ConfigStore.Load(options.ConfigFolder), options.Match);
+        Rules = Rules.Build(ConfigStore.Load(options.ConfigFolder), _match);
         _net = new NetManager(_listener) { AutoRecycle = true, DisconnectTimeout = 8000 };
         _listener.ConnectionRequestEvent += OnRequest;
         _listener.PeerDisconnectedEvent += (peer, info) => Leave(peer, info.Reason.ToString());
@@ -157,6 +162,7 @@ public sealed partial class GameServer : IDisposable
             Send(player.Peer);
         }
         SendRound(player.Peer);
+        SendVotes();
         Spawn(player);
     }
 
@@ -167,6 +173,7 @@ public sealed partial class GameServer : IDisposable
         _out.Put(player.Id);
         SendAll();
         _options.Log($"{player.Name} left ({why})");
+        SendVotes();
     }
 
     // ---- Messages ----
@@ -233,6 +240,9 @@ public sealed partial class GameServer : IDisposable
                 if (Rules.Catalog.Grenades.TryGetValue(id, out var stats)) Went(from, key, id, stats, at, hits);
                 break;
             }
+            case ToServer.Vote:
+                Voted(from, r.GetString(MaxId));
+                break;
             case ToServer.Deploy:
                 Redeploy(from, Rules.KitOrFirst(r.GetString(Pick.MaxLength)).Id);
                 break;
@@ -285,6 +295,8 @@ public sealed partial class GameServer : IDisposable
 
     void Hurt(Player victim, Player from, Zone zone, Wound wound, bool blast)
     {
+        // Nobody is hurt before the round starts or while the results are up.
+        if (_round is { Phase: not Phase.Live }) return;
         if (victim.Team != 0 && victim.Team == from.Team && victim != from) return;
         victim.Health = MathF.Max(0, victim.Health - wound.Damage);
         bool died = victim.Health < 0.5f;
@@ -376,7 +388,7 @@ public sealed partial class GameServer : IDisposable
         _stamp = stamp;
         try
         {
-            var next = Rules.Build(ConfigStore.Load(_options.ConfigFolder), _options.Match);
+            var next = Rules.Build(ConfigStore.Load(_options.ConfigFolder), _match);
             static string Text(object? o) => System.Text.Json.JsonSerializer.Serialize(o);
             bool roundChanged = Text(next.Match.Assault) != Text(Rules.Match.Assault) || Text(next.Map) != Text(Rules.Map) || Text(next.Bot) != Text(Rules.Bot);
             var dummiesChanged = System.Text.Json.JsonSerializer.Serialize(next.Match.Dummies) != System.Text.Json.JsonSerializer.Serialize(Rules.Match.Dummies);
@@ -413,7 +425,7 @@ public sealed partial class GameServer : IDisposable
     void Describe(Player p)
     {
         Begin(ToClient.Joined);
-        _out.Put(p.Id); _out.Put(p.Name); _out.Put(p.Team); _out.Put(p.Loadout); _out.Put((ushort)p.Kills); _out.Put((ushort)p.Deaths);
+        _out.Put(p.Id); _out.Put(p.Name); _out.Put(p.Team); _out.Put(p.Loadout); _out.Put((ushort)p.Kills); _out.Put((ushort)p.Deaths); _out.Put((byte)p.Taken);
     }
 
     void WriteSpawn(Player p, in Pose at)

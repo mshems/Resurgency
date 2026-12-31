@@ -192,7 +192,7 @@ public class NetTests
     {
         using var s = new Session(match: "depot");
         var a = s.Join("Ana", loadout: "loadout.scout");
-        s.Until(() => a.Joined && a.Me!.Alive && a.Round.Phase == Phase.Live && a.Players.Values.Count(p => p.IsBot && p.Alive) == 5);
+        s.Until(() => a.Joined && a.Me!.Alive && a.Round.Phase == Phase.Live && a.Players.Values.Count(p => p.IsBot && p.Alive) == 5, 12);
         Assert.Equal((1, 0, 6), (a.Me!.Team, a.Round.Point, a.Round.Respawns));
         var bots = a.Players.Values.Where(p => p.IsBot).ToList();
         Assert.All(bots, b => Assert.Equal(2, b.Team));
@@ -209,6 +209,63 @@ public class NetTests
         // Bots pick their kits at random and some helmets stop this round, so keep hitting until it is down.
         for (int i = 0; i < 20; i++) a.SendHit(victim.Id, victim.Life, Zone.Head, 796);
         s.Until(() => a.Me.Kills == 1 && a.Round.BotsLeft == left - 1);
+    }
+
+    /// <summary>A copy of the shipped files with quick rounds and no bots.</summary>
+    static string QuickRounds()
+    {
+        var folder = Directory.CreateTempSubdirectory("resurgency").FullName;
+        foreach (var file in Directory.GetFiles(Shipped.Folder, "*.json", SearchOption.AllDirectories))
+        {
+            var to = Path.Combine(folder, Path.GetRelativePath(Shipped.Folder, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            var text = File.ReadAllText(file);
+            if (text.Contains("\"assault\""))
+                foreach (var (name, value) in new[] { ("bots", "0"), ("bots_per_extra_player", "0"), ("reinforcements", "0"), ("reinforcements_per_extra_player", "0"), ("start_s", "1"), ("take_s", "0.5") })
+                    text = System.Text.RegularExpressions.Regex.Replace(text, $"\"{name}\": [0-9.]+", $"\"{name}\": {value}");
+            File.WriteAllText(to, text);
+        }
+        return folder;
+    }
+
+    [Fact]
+    public void ARoundEndsInAVoteForTheNextMatch()
+    {
+        var folder = QuickRounds();
+        try
+        {
+            using var s = new Session(config: folder, match: "depot");
+            var a = s.Join("Ana");
+            var b = s.Join("Ben");
+            s.Until(() => a.Joined && b.Joined && a.Players.Count == 2 && a.Round.Phase == Phase.Ready && a.Me!.Alive && b.Me!.Alive);
+            // Nobody can be hurt before it starts.
+            a.SendHit(a.Me!.Id, a.Me.Life, Zone.Head, 800);
+            a.Vote("match.market");
+            s.Until(() => a.Round.Phase == Phase.Live);
+            Assert.True(a.Me.Alive && a.Votes.Count == 0);
+            // One of them stands in each point until the round is won.
+            s.Until(() => b.Round.Phase == Phase.Won, 15, () =>
+            {
+                var at = a.Rules!.Match.Assault!.Points[Math.Min(a.Round.Point, 2)].At;
+                a.SendPose(new Pose { Position = new(at[0], at[1], at[2]), Height = 1.75f, Grounded = true }, s.Now);
+            });
+            s.Until(() => b.Players[a.Me!.Id].Taken == 3);
+            Assert.Equal((3, 0), (b.Round.Point, b.Me!.Taken));
+
+            a.Vote("match.nothing");
+            a.Vote("match.yard");
+            a.Vote("match.market");
+            s.Until(() => b.Votes.Count == 1);
+            Assert.Equal("match.market", b.Votes[a.Me!.Id]);
+            Assert.True(b.Round.NextIn > 10);
+            // Once everyone has chosen, it does not wait.
+            b.Vote("match.market");
+            s.Until(() => b.Rules!.MatchId == "match.market" && b.Round.Phase == Phase.Ready && b.Me!.Alive);
+            Assert.Equal((0, 0, 0), (b.Players[a.Me!.Id].Taken, b.Votes.Count, b.Round.Point));
+            Assert.Equal(1, b.Me!.Team);
+            s.Until(() => a.Round.Phase == Phase.Live);
+        }
+        finally { Directory.Delete(folder, true); }
     }
 
     /// <summary>The gate for milestone 2: 100 ms round trip with 2% loss.</summary>

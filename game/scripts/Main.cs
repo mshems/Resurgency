@@ -154,15 +154,16 @@ public partial class Main : Node3D
     }
 
     /// <summary>Puts up the map the server is playing, or the test yard when it names none.</summary>
-    void BuildPlace(MapStats? map)
+    bool BuildPlace(MapStats? map)
     {
         var plan = map is null ? "" : System.Text.Json.JsonSerializer.Serialize(map);
-        if (plan == _built) return;
+        if (plan == _built) return false;
         _built = plan;
         RemoveChild(_place);
         _place.QueueFree();
         AddChild(_place = new Node3D());
         if (map is null) Course.Build(_place); else Course.Build(_place, map);
+        return true;
     }
 
     void AddLight()
@@ -212,7 +213,7 @@ public partial class Main : Node3D
         client.Disconnected += why => { GD.Print($"Disconnected: {why}"); Leave(why); };
         client.SettingsChanged += OnSettings;
         client.Spawned += OnSpawned;
-        client.PlayerLeft += p => { RemoveFigure(p.Id); _hud.Feed($"{p.Name} left"); };
+        client.PlayerLeft += p => { RemoveFigure(p.Id); if (!p.IsBot) _hud.Feed($"{p.Name} left"); };
         client.ShotSeen += OnShotSeen;
         client.Damaged += OnDamaged;
         client.RoundChanged += OnRound;
@@ -235,13 +236,23 @@ public partial class Main : Node3D
             _server?.Dispose();
             (_client, _server) = (null, null);
             foreach (var id in _figures.Keys.ToList()) RemoveFigure(id);
-            foreach (var r in _rounds) r.Mesh.QueueFree();
-            _rounds.Clear();
-            _thrown.Clear();
+            ClearRounds();
+            _hud.Results = null;
             _hud.Visible = _gunView.Visible = false;
             Input.MouseMode = Input.MouseModeEnum.Visible;
             _menu.Open(false, why);
         }).CallDeferred();
+    }
+
+    /// <summary>Takes away flying rounds, grenades, smoke and bullet marks.</summary>
+    void ClearRounds()
+    {
+        foreach (var r in _rounds) r.Mesh.QueueFree();
+        _rounds.Clear();
+        foreach (var m in _marks) m.QueueFree();
+        _marks.Clear();
+        _trails.Wipe();
+        _thrown.Clear();
     }
 
     void Resume()
@@ -260,15 +271,18 @@ public partial class Main : Node3D
 
     // ---- News from the server ----
 
+    string _playing = "";
+
     void OnSettings(string problem)
     {
         var rules = _client!.Rules!;
-        BuildPlace(rules.Map);
+        if (BuildPlace(rules.Map)) ClearRounds();
         _menu.Offer(rules, _wanted);
         foreach (var id in _figures.Keys.ToList()) RemoveFigure(id);
         if (_client.Me is { } me && Kit is not null) UseKit(me.Loadout);
         if (problem != "") _hud.Say("Config problem, keeping the last good values:\n" + problem, problem: true);
-        else if (_hud.Visible) _hud.Say("Config reloaded");
+        else if (_hud.Visible && rules.MatchId == _playing) _hud.Say("Config reloaded");
+        _playing = rules.MatchId;
     }
 
     void UseKit(string loadout)
@@ -314,14 +328,17 @@ public partial class Main : Node3D
     void OnRound(RoundState before, RoundState now)
     {
         var points = _client!.Rules!.Match.Assault!.Points;
+        if (now.Phase == Phase.Ready && before.Phase != Phase.Ready) { ClearRounds(); _hud.Announce("", 0); }
+        // One beep for each of the last three seconds.
+        if (now.Phase == Phase.Ready && now.NextIn <= 3 && Math.Ceiling(now.NextIn) < Math.Ceiling(before.NextIn)) _sounds.Play("click");
+        if (now.Phase == Phase.Live && before.Phase == Phase.Ready) _sounds.Play("steel");
         if (now.Phase == Phase.Live && before.Phase != Phase.Live) _hud.Announce($"Take point {points[0].Name}: {points[0].Title}");
         else if (now.Phase == Phase.Live && now.Point > before.Point)
         {
             _hud.Announce($"{points[before.Point].Title} taken. Next: {points[now.Point].Name}, {points[now.Point].Title}");
             _sounds.Play("steel");
         }
-        else if (now.Phase == Phase.Won && before.Phase != Phase.Won) _hud.Announce("Every point taken. Your side wins.", 10);
-        else if (now.Phase == Phase.Lost && before.Phase != Phase.Lost) _hud.Announce(now.TimeLeft <= 0 ? "Out of time. The bots held." : "Everyone is down. The bots held.", 10);
+        else if (now.Phase is Phase.Won or Phase.Lost && before.Phase == Phase.Live) { _hud.Announce("", 0); _hud.Big = ""; _sounds.Play("steel"); }
     }
 
     void Shake(Vector3 at, BlastStats blast)
@@ -401,12 +418,22 @@ public partial class Main : Node3D
                     case Key.F1: _hud.DetailsVisible = !_hud.DetailsVisible; DrawTrails = _hud.DetailsVisible; break;
                     case Key.F3 when _server is not null: LookDown(_overhead is null); break;
                     case Key.F2: DrawTrails = !DrawTrails; break;
+                    case >= Key.Key1 and <= Key.Key9 when Over: Vote(key.PhysicalKeycode - Key.Key1); break;
                     case Key.Key1: _weaponPressed = 1; break;
                     case Key.Key2: _weaponPressed = 2; break;
                     case Key.L when playing: Input.MouseMode = Input.MouseModeEnum.Visible; _menu.Open(true); break;
                 }
                 break;
         }
+    }
+
+    bool Over => _client is { Round.Phase: Phase.Won or Phase.Lost };
+
+    /// <summary>Asks for the next match, by its place in the list on the results screen.</summary>
+    void Vote(long choice)
+    {
+        var rounds = _client!.Rules!.Rounds;
+        if (choice < rounds.Count) _client.Vote(rounds[(int)choice].Id);
     }
 
     Command ReadInput()
@@ -457,6 +484,9 @@ public partial class Main : Node3D
         Command c;
         if (Script is not null) { c = Script(); (_yaw, _pitch, _stance) = (c.Yaw, c.Pitch, c.Stance); }
         else c = ReadInput();
+
+        // Before the round starts players may look, aim, crouch and reload, but not leave or fire.
+        if (_client!.Round.Phase == Phase.Ready) (c.Forward, c.Right, c.Jump, c.Sprint, c.Fire, c.Grenade) = (0, 0, false, false, false, 0);
 
         _before = _player;
         Movement.Step(ref _player, c, Kit.Movement, Kit.CarriedKg, _world, dt);
@@ -611,7 +641,8 @@ public partial class Main : Node3D
         var assault = _client.Rules!.Match.Assault;
         _objective.Show(_client.Round, assault, _camera.GlobalPosition);
         _hud.Round = assault is null ? "" : RoundText(_client.Round, assault);
-        bool scores = Script is null && Input.IsPhysicalKeyPressed(Key.Tab);
+        _hud.Results = assault is not null && Over ? ResultText(_client.Round, assault) : null;
+        bool scores = !Over && Script is null && Input.IsPhysicalKeyPressed(Key.Tab);
         _hud.Scores = scores ? ScoreText() : null;
         if (_hud.DetailsVisible) _hud.Details = DetailText();
     }
@@ -670,6 +701,9 @@ public partial class Main : Node3D
         string Kind(bool blast, string key) => Left(blast) is > 0 and var n ? $"{key}  {n} {(blast ? "frag" : "smoke")}     " : "";
         _hud.Grenades = _inHand is null ? (Kind(true, "G") + Kind(false, "F")).TrimEnd() : $"{_inHand.Stats.Name}: let go to throw";
         _hud.Show(_player, Gun, Kit, _stance, _client.Me.Health, dt);
+        if (_client.Round is { Phase: Phase.Ready } r) _hud.Big = $"{_client.Rules!.Match.Name}\nStarts in {Math.Ceiling(r.NextIn):0}\n\nL  change your loadout";
+        else if (_client.Round.Phase == Phase.Live && alive) _hud.Big = "";
+        if (_client.Round.Phase is not (Phase.Live or Phase.None)) return;
         if (!alive && _out) _hud.Big = $"{_killedBy}\nNo respawns left. You return when a point is taken";
         else if (!alive && _respawnAt > _now) _hud.Big = $"{_killedBy}\nBack in {Math.Ceiling(_respawnAt - _now):0}";
     }
@@ -678,18 +712,40 @@ public partial class Main : Node3D
 
     static string RoundText(RoundState round, AssaultStats assault)
     {
-        if (round.Phase == Phase.Won) return "ROUND WON";
-        if (round.Phase == Phase.Lost) return "ROUND LOST";
         if (round.Phase != Phase.Live || round.Point >= assault.Points.Length) return "";
         var point = assault.Points[round.Point];
         var state = round.Contested ? "contested, clear the bots out" : round.Progress > 0 ? $"taking, {round.Progress * 100:0}%" : "get inside the ring";
         return $"{point.Name}  {point.Title}: {state}\n{(int)round.TimeLeft / 60}:{(int)round.TimeLeft % 60:00}     Respawns {round.Respawns}     Bots {round.BotsLeft}";
     }
 
-    string ScoreText()
+    /// <summary>How the round went, who did what, and the matches to choose from.</summary>
+    string ResultText(RoundState round, AssaultStats assault)
     {
-        var rows = _client!.Players.Values.Where(p => p.Id < 200 && !p.IsBot).OrderByDescending(p => p.Kills).ThenBy(p => p.Deaths);
-        return $"{"",-26}{"Kills",6}{"Deaths",8}\n" + string.Join("\n", rows.Select(p => $"{(p == _client.Me ? "> " : "  ") + p.Name,-26}{p.Kills,6}{p.Deaths,8}")) + $"\n\nPing {_client.PingMs} ms";
+        var why = round.Phase == Phase.Won ? "Every point taken" : round.TimeLeft <= 0 ? "Out of time" : "Everyone was down with no respawns left";
+        var took = (int)(assault.TimeLimitS - round.TimeLeft);
+        var text = new StringBuilder()
+            .AppendLine($"{(round.Phase == Phase.Won ? "ROUND WON" : "ROUND LOST")}   {_client!.Rules!.Match.Name}")
+            .AppendLine($"{why}\n")
+            .AppendLine($"Time {took / 60}:{took % 60:00}     Points {round.Point} of {assault.Points.Length}     Respawns left {round.Respawns}\n")
+            .AppendLine(Table())
+            .AppendLine("\nNEXT MATCH   press a number to vote");
+        var rounds = _client.Rules.Rounds;
+        for (int i = 0; i < Math.Min(9, rounds.Count); i++)
+        {
+            var votes = _client.Votes.Count(v => v.Value == rounds[i].Id);
+            bool mine = _client.Votes.GetValueOrDefault(_client.Me!.Id) == rounds[i].Id;
+            text.AppendLine($"{(mine ? ">" : " ")} {i + 1}  {rounds[i].Name,-36}{(votes == 0 ? "" : votes == 1 ? "1 vote" : $"{votes} votes")}");
+        }
+        return text.Append($"\nStarts in {Math.Max(0, Math.Ceiling(round.NextIn)):0}. With no votes, the same match is played again.").ToString();
+    }
+
+    string ScoreText() => Table() + $"\n\nPing {_client!.PingMs} ms";
+
+    string Table()
+    {
+        var rows = _client!.Players.Values.Where(p => p.Id < 200 && !p.IsBot).OrderByDescending(p => p.Kills).ThenBy(p => p.Deaths).ToList();
+        bool points = _client.Rules!.Match.Assault is not null;
+        return $"{"",-26}{"Kills",6}{"Deaths",8}{(points ? $"{"Points",8}" : "")}\n" + string.Join("\n", rows.Select(p => $"{(p == _client.Me ? "> " : "  ") + p.Name,-26}{p.Kills,6}{p.Deaths,8}{(points ? $"{p.Taken,8}" : "")}"));
     }
 
     string DetailText() => new StringBuilder()

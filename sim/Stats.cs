@@ -275,6 +275,9 @@ public sealed class AssaultStats
     [Limits(0, 200)] public required float Respawns { get; init; }
     [Limits(0, 50)] public float RespawnsPerPlayer { get; init; }
     [Limits(0, 50)] public float RespawnsPerPoint { get; init; }
+    /// <summary>Players wait this long at the start, while the bots take their places.</summary>
+    [Limits(0, 60)] public float StartS { get; init; }
+    /// <summary>How long the results stay up. Shorter once everyone has voted for the next match.</summary>
     [Limits(1, 120)] public required float RestartS { get; init; }
     [Limits(0, 24)] public required float Bots { get; init; }
     [Limits(0, 10)] public float BotsPerExtraPlayer { get; init; }

@@ -2,10 +2,11 @@ using System.Numerics;
 
 namespace Resurgency.Sim;
 
-public enum Phase : byte { None, Live, Won, Lost }
+public enum Phase : byte { None, Live, Won, Lost, Ready }
 
 /// <summary>Where a co-op round stands. Sent to everyone.</summary>
-public readonly record struct RoundState(Phase Phase, int Point, float Progress, bool Contested, float TimeLeft, int Respawns, int BotsLeft);
+/// <param name="NextIn">Seconds until it starts, or until the next one after it has ended.</param>
+public readonly record struct RoundState(Phase Phase, int Point, float Progress, bool Contested, float TimeLeft, int Respawns, int BotsLeft, float NextIn);
 
 /// <summary>
 /// The rules of a co-op round, apart from any networking: take each point in turn by holding it with no defender inside.
@@ -20,17 +21,28 @@ public sealed class Assault(AssaultStats stats)
     public float TimeLeft { get; private set; }
     public int Respawns { get; private set; }
     public int Reinforcements { get; private set; }
-    public float RestartIn { get; private set; }
+    /// <summary>Seconds until the round starts, or after it, until the next one.</summary>
+    public float NextIn { get; private set; }
+    public bool Over => Phase is Phase.Won or Phase.Lost;
     public PointStats Current => stats.Points[Math.Min(Point, stats.Points.Length - 1)];
 
     public static int Bots(AssaultStats s, int players) => Math.Clamp((int)(s.Bots + s.BotsPerExtraPlayer * Math.Max(0, players - 1)), 0, 40);
 
     public void Start(int players)
     {
-        (Phase, Point, Progress, Contested, TimeLeft) = (Phase.Live, 0, 0, false, stats.TimeLimitS);
+        (Phase, Point, Progress, Contested, TimeLeft, NextIn) = (Phase.Ready, 0, 0, false, stats.TimeLimitS, stats.StartS);
+        Supply(players);
+        if (NextIn <= 0) Phase = Phase.Live;
+    }
+
+    void Supply(int players)
+    {
         Respawns = (int)(stats.Respawns + stats.RespawnsPerPlayer * players);
         Refill(players);
     }
+
+    /// <summary>Everyone has chosen the next match, so there is no need to wait.</summary>
+    public void Hurry(float seconds) { if (Over) NextIn = MathF.Min(NextIn, seconds); }
 
     public void Stop() => Phase = Phase.None;
 
@@ -45,7 +57,13 @@ public sealed class Assault(AssaultStats stats)
     /// <summary>Returns true when a point was just taken.</summary>
     public bool Step(float dt, int players, IEnumerable<Vector3> alive, IEnumerable<Vector3> defenders)
     {
-        if (Phase is Phase.Won or Phase.Lost) { RestartIn -= dt; return false; }
+        if (Over) { NextIn -= dt; return false; }
+        if (Phase == Phase.Ready)
+        {
+            // Counted again here, so friends who arrive during the countdown bring their share.
+            if ((NextIn -= dt) <= 0) { Phase = Phase.Live; Supply(players); }
+            return false;
+        }
         if (Phase != Phase.Live) return false;
         TimeLeft = MathF.Max(0, TimeLeft - dt);
         var point = Current;
@@ -66,5 +84,5 @@ public sealed class Assault(AssaultStats stats)
         return false;
     }
 
-    void End(Phase how) => (Phase, RestartIn) = (how, stats.RestartS);
+    void End(Phase how) => (Phase, NextIn) = (how, stats.RestartS);
 }

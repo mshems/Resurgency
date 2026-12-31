@@ -20,6 +20,8 @@ public sealed class Peer
     public float Health { get; set; }
     public int Kills { get; set; }
     public int Deaths { get; set; }
+    /// <summary>Points this player stood in when they were taken.</summary>
+    public int Taken { get; set; }
     public Track Track { get; } = new();
 }
 
@@ -51,6 +53,9 @@ public sealed class GameClient : IDisposable
     public bool Joined => Rules is not null && Me is not null;
     public int PingMs { get; private set; }
     public RoundState Round { get; private set; }
+    readonly Dictionary<byte, string> _votes = [];
+    /// <summary>Who wants to play which match next.</summary>
+    public IReadOnlyDictionary<byte, string> Votes => _votes;
     /// <summary>The co-op round moved on. Gives the state before and after.</summary>
     public event Action<RoundState, RoundState>? RoundChanged;
 
@@ -153,6 +158,14 @@ public sealed class GameClient : IDisposable
         Send();
     }
 
+    /// <summary>While the results are up: play this match next.</summary>
+    public void Vote(string match)
+    {
+        Begin(ToServer.Vote);
+        _out.Put(match);
+        Send();
+    }
+
     /// <summary>Respawn now with this loadout.</summary>
     public void Deploy(string loadout)
     {
@@ -186,7 +199,8 @@ public sealed class GameClient : IDisposable
             case ToClient.Joined:
             {
                 var id = r.GetByte();
-                _players[id] = new Peer { Id = id, Name = r.GetString(), Team = r.GetByte(), Loadout = r.GetString(), Kills = r.GetUShort(), Deaths = r.GetUShort() };
+                if (!_players.TryGetValue(id, out var p)) _players[id] = p = new Peer { Id = id };
+                (p.Name, p.Team, p.Loadout, p.Kills, p.Deaths, p.Taken) = (r.GetString(), r.GetByte(), r.GetString(), r.GetUShort(), r.GetUShort(), r.GetByte());
                 break;
             }
             case ToClient.Left:
@@ -228,10 +242,14 @@ public sealed class GameClient : IDisposable
             case ToClient.Round:
             {
                 var before = Round;
-                Round = new((Phase)r.GetByte(), r.GetByte(), r.GetFloat(), r.GetBool(), r.GetFloat(), r.GetUShort(), r.GetByte());
+                Round = new((Phase)r.GetByte(), r.GetByte(), r.GetFloat(), r.GetBool(), r.GetFloat(), r.GetUShort(), r.GetByte(), r.GetFloat());
                 RoundChanged?.Invoke(before, Round);
                 break;
             }
+            case ToClient.Votes:
+                _votes.Clear();
+                for (int n = r.GetByte(); n > 0; n--) _votes[r.GetByte()] = r.GetString();
+                break;
             case ToClient.Damage:
             {
                 byte victimId = r.GetByte(), fromId = r.GetByte();

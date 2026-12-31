@@ -6,7 +6,7 @@ logs=$(mktemp -d); port=7801; failed=0
 dotnet build server --nologo -v q >/dev/null && dotnet build game/Resurgency.csproj --nologo -v q >/dev/null || { echo "Build failed"; exit 1; }
 [ -d game/.godot/imported ] || [ -d game/.godot/editor ] || godot --headless --path game --import >/dev/null 2>&1
 timeout 120 godot --headless --path game --fixed-fps 60 -- --selftest >"$logs/course" 2>&1 & course=$!
-timeout 200 godot --headless --path game --fixed-fps 60 -- --assault --match depot >"$logs/coop" 2>&1 & coop=$!
+timeout 400 godot --headless --path game --fixed-fps 60 -- --assault --match depot --then market >"$logs/coop" 2>&1 & coop=$!
 dotnet server/bin/Debug/net10.0/resurgency-server.dll --config game/config --port $port --password check --no-dummies --bad-line 50,2 >"$logs/server" 2>&1 & server=$!
 sleep 1
 join() { timeout 70 godot --headless --path game -- --connect 127.0.0.1:$port --password check --name "$1" --netcheck "$1" >"$logs/$1" 2>&1; }
