@@ -8,18 +8,19 @@
   "spawn_points": [ [0, 0, 2, 0], [-3, 0, 0, 90], [3, 0, 1, 270], [0, 0, -2, 0], [-3.5, 0, 3, 180] ],
   "assault": {
     "time_limit_s": 1800,
-    "respawns": 3,
+    // More than on the market, because the crane is open on every side.
+    "respawns": 5,
     "respawns_per_player": 2,
     "start_s": 10,
     "restart_s": 25,
     // How many waves must be beaten. Each is this share of "bots" and grows by wave_growth from one to the next.
-    "waves": 7,
+    "waves": 6,
     "counter_share": 0.3,
     "wave_growth": 0.1,
     // The quiet before each wave.
     "counter_delay_s": 12,
     "counter_s": 60,
-    "respawns_per_hold": 2,
+    "respawns_per_hold": 3,
     "team_size": 0,
     "team_respawn_s": 25,
     "bots": 5,
@@ -28,7 +29,7 @@
     "bot_respawn_s": 7,
     "bot": "bot.regular",
     "points": [
-      { "name": "A", "title": "Crane", "at": [0, 0, 0], "radius_m": 7, "take_s": 35,
+      { "name": "A", "title": "Crane", "at": [0, 0, 0], "radius_m": 7, "take_s": 50,
         "from": [ [0, 0, -42, 180], [-22, 0, -22, 180], [20, 0, -36, 180], [0, 0, 44, 0], [20, 0, 36, 0], [-24, 0, 24, 0], [36, 0, -2, 90], [-36, 0, 1, 270] ],
         "spawn": [ [0, 0, 2, 0], [-3, 0, 0, 90], [3, 0, 1, 270], [0, 0, -2, 0], [-3.5, 0, 3, 180] ] }
     ]
