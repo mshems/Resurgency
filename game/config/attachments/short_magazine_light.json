@@ -1,0 +1,14 @@
+// Fewer rounds, quicker hands.
+{
+  "id": "attachment.short_magazine_light",
+  "name": "20-round magazine",
+  "fits": "magazine.light_rifle",
+  "modifiers": [
+    { "stat": "magazine_rounds", "op": "set", "value": 20 },
+    { "stat": "look.magazine_mm", "op": "add", "value": -45 },
+    { "stat": "reload_time_s", "op": "mul", "value": 0.85 },
+    { "stat": "aim_time_s", "op": "mul", "value": 0.94 },
+    { "stat": "magazine_kg", "op": "add", "value": -0.15 },
+    { "stat": "weight_kg", "op": "add", "value": -0.15 }
+  ]
+}

@@ -1,0 +1,14 @@
+// Keeps small weapons level.
+{
+  "id": "attachment.compensator_pistol",
+  "name": "Pistol compensator",
+  "fits": "thread.pistol",
+  "look": "brake",
+  "modifiers": [
+    { "stat": "recoil.pitch_deg", "op": "mul", "value": 0.78 },
+    { "stat": "recoil.yaw_deg", "op": "mul", "value": 0.88 },
+    { "stat": "loudness", "op": "mul", "value": 1.2 },
+    { "stat": "length_m", "op": "add", "value": 0.03 },
+    { "stat": "weight_kg", "op": "add", "value": 0.08 }
+  ]
+}

@@ -1,0 +1,12 @@
+// Brings the weapon up sooner, and holds it down less than a foregrip.
+{
+  "id": "attachment.angled_grip",
+  "name": "Angled grip",
+  "fits": "mount.rail",
+  "look": "grip",
+  "modifiers": [
+    { "stat": "aim_time_s", "op": "mul", "value": 0.88 },
+    { "stat": "recoil.yaw_deg", "op": "mul", "value": 0.88 },
+    { "stat": "weight_kg", "op": "add", "value": 0.15 }
+  ]
+}

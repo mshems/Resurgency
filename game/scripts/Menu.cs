@@ -80,8 +80,12 @@ public partial class Menu : CanvasLayer
         Press(buttons, "Host from this PC", () => Host?.Invoke());
 
         // Outside the start page, so it can be changed in the middle of a match and seen at once.
-        Choice("Look", _looks, all);
-        Choice("Picture quality", _quality, all);
+        // Side by side, because the loadout screen needs the height.
+        var picture = new HBoxContainer();
+        picture.AddThemeConstantOverride("separation", 24);
+        all.AddChild(picture);
+        Choice("Look", _looks, picture);
+        Choice("Picture quality", _quality, picture);
         foreach (var (_, label) in Style.Offered) _looks.AddItem(label);
         foreach (var label in new[] { "High", "Low, for a higher frame rate" }) _quality.AddItem(label);
         _loadouts.Deploy += id => Deploy?.Invoke(id);
@@ -94,10 +98,10 @@ public partial class Menu : CanvasLayer
         playing.AddChild(_resume);
         playing.AddChild(_leave);
 
-        var sound = new HBoxContainer();
-        sound.AddChild(new Label { Text = "Volume", CustomMinimumSize = new(150, 0) });
+        var sound = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        sound.AddChild(new Label { Text = "Volume", CustomMinimumSize = new(80, 0) });
         sound.AddChild(_volume);
-        all.AddChild(sound);
+        playing.AddChild(sound);
         _volume.ValueChanged += _ => VolumeChanged?.Invoke(Volume);
         _volume.DragEnded += _ => Save();
 
@@ -107,7 +111,7 @@ public partial class Menu : CanvasLayer
                 W A S D  move      Shift  sprint      Space  jump      C or Ctrl  crouch      Z  prone
                 Q / E  lean      Right mouse  aim      Left mouse  fire      R  reload
                 1 / 2 or wheel  switch weapon      G / F  frag, smoke (hold, let go)      L  loadout      T  redeploy
-                Tab  scores      1 to 9  vote for the next match      F5 to F8  vote for the bots      Esc  menu
+                Tab  scores      1 to 9, 0  vote for the next match      F5 to F8  vote for the bots      Esc  menu
                 F1  details and bullet trails      F2  trails only      F3  bots from above
                 """,
         };
@@ -147,7 +151,7 @@ public partial class Menu : CanvasLayer
 
     void Choice(string text, OptionButton from, Container? into = null)
     {
-        var row = new HBoxContainer();
+        var row = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         row.AddChild(new Label { Text = text, CustomMinimumSize = new(150, 0) });
         from.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         row.AddChild(from);
@@ -243,6 +247,7 @@ public partial class Menu : CanvasLayer
     {
         Visible = true;
         Note = note;
+        _note.Visible = note != "";
         _start.Visible = _title.Visible = !playing;
         _loadouts.Visible = _resume.Visible = _leave.Visible = playing;
     }

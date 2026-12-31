@@ -1,0 +1,14 @@
+// Quiet for a heavy round, which is not very quiet. Long and front-heavy.
+{
+  "id": "attachment.suppressor_heavy",
+  "name": "Heavy suppressor",
+  "fits": "thread.heavy",
+  "look": "suppressor",
+  "modifiers": [
+    { "stat": "loudness", "op": "mul", "value": 0.42 },
+    { "stat": "aim_time_s", "op": "mul", "value": 1.15 },
+    { "stat": "length_m", "op": "add", "value": 0.2 },
+    { "stat": "weight_kg", "op": "add", "value": 0.65 },
+    { "stat": "recoil.pitch_deg", "op": "mul", "value": 0.9 }
+  ]
+}

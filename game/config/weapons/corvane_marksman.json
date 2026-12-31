@@ -21,6 +21,7 @@
   "recoil": { "pitch_deg": 1.5, "yaw_deg": 0.5, "kick_back_m": 0.05 },
   "look": { "guard_mm": 300, "stock_mm": 210, "magazine_mm": 110, "tint": "7a6a4f" },
   "slots": {
+    "muzzle": ["thread.heavy"],
     "sight": ["mount.sight"],
     "underbarrel": ["mount.rail"]
   }

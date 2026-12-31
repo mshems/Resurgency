@@ -11,7 +11,7 @@ public partial class LoadoutScreen : HBoxContainer
 {
     static readonly Color Better = new("8fd3a6"), Worse = new("ff9d85"), Quiet = new("c9ccc6");
     readonly HBoxContainer _presets = new();
-    readonly GridContainer _choices = new() { Columns = 2 }, _numbers = new() { Columns = 3 };
+    readonly GridContainer _choices = new() { Columns = 4 }, _numbers = new() { Columns = 3 };
     readonly Label _hits = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new(430, 0) };
     readonly Node3D _stand = new();
     readonly SubViewport _view = new() { Size = new(860, 300), OwnWorld3D = true, TransparentBg = true, Msaa3D = Viewport.Msaa.Msaa4X };
@@ -123,8 +123,11 @@ public partial class LoadoutScreen : HBoxContainer
         Empty(_choices);
         var (c, p) = (_rules!.Catalog, _pick!);
         GunRows("Weapon", p.Primary, false, gun => Change(_pick! with { Primary = gun! }));
+        NewLine();
         GunRows("Sidearm", p.Sidearm, true, gun => Change(_pick! with { Sidearm = gun }));
+        NewLine();
         Row("Armor", c.Armor.OrderBy(a => a.Value.WeightKg).Select(a => (a.Key, a.Value.Name)), p.Armor, id => Change(_pick! with { Armor = id }));
+        NewLine();
         for (int i = 0; i < Slots; i++)
         {
             int slot = i;
@@ -169,11 +172,14 @@ public partial class LoadoutScreen : HBoxContainer
         }
     }
 
+    /// <summary>Two choices share a line. This leaves the rest of the line empty.</summary>
+    void NewLine() { while (_choices.GetChildCount() % _choices.Columns != 0) _choices.AddChild(new Control()); }
+
     void Row(string title, IEnumerable<(string Id, string Name)> options, string chosen, Action<string> changed)
     {
-        _choices.AddChild(new Label { Text = title });
+        _choices.AddChild(new Label { Text = title.Trim() });
         var list = options.ToList();
-        var button = new OptionButton { CustomMinimumSize = new(250, 0) };
+        var button = new OptionButton { CustomMinimumSize = new(215, 0) };
         foreach (var (_, name) in list) button.AddItem(name);
         button.Selected = list.FindIndex(o => o.Id == chosen);
         // The rows are rebuilt by a change, so let the button finish first.

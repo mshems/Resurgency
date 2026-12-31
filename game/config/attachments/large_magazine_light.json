@@ -1,0 +1,15 @@
+// Holds a doorway alone. You feel it with every step and every reload.
+{
+  "id": "attachment.large_magazine_light",
+  "name": "60-round magazine",
+  "fits": "magazine.light_rifle",
+  "modifiers": [
+    { "stat": "magazine_rounds", "op": "set", "value": 60 },
+    { "stat": "look.magazine_mm", "op": "add", "value": 105 },
+    { "stat": "reload_time_s", "op": "mul", "value": 1.35 },
+    { "stat": "aim_time_s", "op": "mul", "value": 1.14 },
+    { "stat": "draw_time_s", "op": "mul", "value": 1.15 },
+    { "stat": "magazine_kg", "op": "add", "value": 0.55 },
+    { "stat": "weight_kg", "op": "add", "value": 0.7 }
+  ]
+}
