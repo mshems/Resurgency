@@ -124,8 +124,8 @@ public partial class Main : Node3D
         _hud.Visible = false;
         _world = new GodotWorld(GetWorld3D());
 
-        _menu.Solo += () => { (_match, _level, _bots) = (_menu.Match, _menu.Level, _menu.Bots); Start(hosting: false); };
-        _menu.Host += () => { (_match, _level, _bots) = (_menu.Match, _menu.Level, _menu.Bots); Start(hosting: true); };
+        _menu.Solo += () => { (_match, _level, _bots, _team) = (_menu.Match, _menu.Level, _menu.Bots, _menu.Team); Start(hosting: false); };
+        _menu.Host += () => { (_match, _level, _bots, _team) = (_menu.Match, _menu.Level, _menu.Bots, _menu.Team); Start(hosting: true); };
         _menu.OfferMatches(ConfigFolder);
         _menu.Join += () => { var (host, port) = _menu.Address; Connect(host, port, _menu.PlayerName, _menu.Password); };
         _menu.Resume += Resume;
@@ -143,6 +143,7 @@ public partial class Main : Node3D
         _match = Value("--match");
         _level = Value("--level");
         int.TryParse(Value("--bots"), out _bots);
+        if (int.TryParse(Value("--team"), out var team)) _team = team;
         if (OS.GetCmdlineUserArgs().Length == 0) _wanted = _menu.SavedKit;
         if (args.Contains("--selftest") || args.Contains("--shots") || args.Contains("--demo") || args.Contains("--duel") || args.Contains("--assault") && !args.Contains("--connect")) Start(hosting: false);
         if (args.Contains("--selftest") || args.Contains("--shots")) AddChild(new SelfTest(this, args.Contains("--shots")));
@@ -203,7 +204,7 @@ public partial class Main : Node3D
     // ---- Starting and leaving a match ----
 
     string _match = "", _level = "";
-    int _bots;
+    int _bots, _team = -1;
 
     void Start(bool hosting)
     {
@@ -212,7 +213,7 @@ public partial class Main : Node3D
             _server = new GameServer(new()
             {
                 Port = hosting ? Protocol.DefaultPort : 0, Password = hosting ? _menu.Password : "", MaxPlayers = hosting ? 16 : 2,
-                ConfigFolder = ConfigFolder, Match = _match, Level = _level, Bots = _bots, Report = OS.GetCmdlineUserArgs().Contains("--report"), Log = line => GD.Print(line),
+                ConfigFolder = ConfigFolder, Match = _match, Level = _level, Bots = _bots, Team = _team, Report = OS.GetCmdlineUserArgs().Contains("--report"), Log = line => GD.Print(line),
             });
         }
         catch (Exception e) when (e is ConfigException or IOException)
@@ -358,9 +359,20 @@ public partial class Main : Node3D
         if (now.Phase == Phase.Ready && now.NextIn <= 3 && Math.Ceiling(now.NextIn) < Math.Ceiling(before.NextIn)) _sounds.Play("click");
         if (now.Phase == Phase.Live && before.Phase == Phase.Ready) _sounds.Play("steel");
         if (now.Phase == Phase.Live && before.Phase != Phase.Live) _hud.Announce($"Take point {points[0].Name}: {points[0].Title}");
+        else if (now.Phase == Phase.Live && now.Holding && !before.Holding)
+        {
+            _hud.Announce($"{points[now.Point].Title} taken. Hold it, they are coming back!");
+            _sounds.Play("steel");
+            if (Playing) { _arms.Resupply(_kit); _hud.Say("Magazines and grenades restocked"); }
+        }
+        else if (now.Phase == Phase.Live && before.Holding && !now.Holding && now.Point == before.Point)
+        {
+            _hud.Announce($"{points[now.Point].Title} is lost. Take it again");
+            _sounds.Play("steel");
+        }
         else if (now.Phase == Phase.Live && now.Point > before.Point)
         {
-            _hud.Announce($"{points[before.Point].Title} taken. Next: {points[now.Point].Name}, {points[now.Point].Title}");
+            _hud.Announce($"{points[before.Point].Title} {(before.Holding ? "held" : "taken")}. Next: {points[now.Point].Name}, {points[now.Point].Title}");
             _sounds.Play("steel");
             if (Playing) { _arms.Resupply(_kit); _hud.Say("Magazines and grenades restocked"); }
         }
@@ -845,6 +857,11 @@ public partial class Main : Node3D
     {
         if (round.Phase != Phase.Live || round.Point >= assault.Points.Length) return "";
         var point = assault.Points[round.Point];
+        if (round.Holding)
+        {
+            var threat = round.Contested ? "they are inside, clear them out" : round.Progress > 0 ? $"they are taking it back, {round.Progress * 100:0}%" : "hold it";
+            return $"{point.Name}  {point.Title}: {threat}\nHold for {Math.Ceiling(round.NextIn):0} s     Respawns {round.Respawns}     Bots {round.BotsLeft}";
+        }
         var state = round.Contested ? "contested, clear the bots out" : round.Progress > 0 ? $"taking, {round.Progress * 100:0}%" : "get inside the ring";
         return $"{point.Name}  {point.Title}: {state}\n{(int)round.TimeLeft / 60}:{(int)round.TimeLeft % 60:00}     Respawns {round.Respawns}     Bots {round.BotsLeft}";
     }
