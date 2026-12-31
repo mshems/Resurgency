@@ -136,7 +136,7 @@ public partial class Gallery(Main game) : Node
             }
             return;
         }
-        (eye.Position, eye.Fov) = shot == "passing" ? (new Vector3(-1.2f, 1.35f, 31.5f), 60f) : (new Vector3(-1.2f, 1.6f, 31.6f), 50f);
+        (eye.Position, eye.Fov) = shot == "passing" ? (new Vector3(-1.2f, 1.35f, 31.5f), 48f) : (new Vector3(-1.2f, 1.6f, 31.6f), 44f);
         eye.LookAt(shot == "passing" ? new(-1.2f, 0.95f, 26) : new(-1.2f, 0.7f, 26));
         var people = new List<(Figure Figure, Pose Pose, float Start)>();
         void Add(Vector3 at, float facing, bool foe, float pace, float slant = 0, float height = 0, float aim = 1, float lowered = 0, float start = 0)
