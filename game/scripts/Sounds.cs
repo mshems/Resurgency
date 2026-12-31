@@ -28,6 +28,8 @@ public partial class Sounds : Node
         Make("clink", 0.09f, -14, t => Mathf.Sin(t * 6900) * Mathf.Exp(-t * 60) * 0.4f + Noise() * Mathf.Exp(-t * 110) * 0.5f);
         Make("pin", 0.12f, -16, t => Mathf.Sin(t * 9800) * Mathf.Exp(-t * 50) * 0.35f + (t > 0.05f ? Noise() * Mathf.Exp(-(t - 0.05f) * 120) * 0.5f : 0));
         Make("throw", 0.2f, -18, t => Noise() * Mathf.Sin(Mathf.Min(1, t * 5) * Mathf.Pi) * 0.35f);
+        Make("crack", 0.09f, -9, t => Noise() * Mathf.Exp(-t * 130) + Mathf.Sin(t * 15000) * Mathf.Exp(-t * 170) * 0.5f);
+        Make("whiz", 0.22f, -15, t => (Noise() * 0.5f + Mathf.Sin(t * (5200 - t * 11000))) * Mathf.Sin(Mathf.Min(1, t / 0.22f) * Mathf.Pi) * 0.4f);
         Make("steel", 0.5f, -16, t => (Mathf.Sin(t * 8200) + Mathf.Sin(t * 12900) * 0.6f) * Mathf.Exp(-t * 11) * 0.5f);
     }
 

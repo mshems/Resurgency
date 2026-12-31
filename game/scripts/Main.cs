@@ -56,6 +56,7 @@ public partial class Main : Node3D
     Stance _stance;
     float _yaw, _pitch, _eyeY;
     Vector2 _pendingKick;
+    Suppression _nerves;
     int _weaponPressed;
     Carried? _inHand;
     bool _reloadPressed, _drawTrails;
@@ -76,6 +77,8 @@ public partial class Main : Node3D
     public GameServer? Server => _server;
     public IWorld World => _world;
     public double Now => _now;
+    /// <summary>How shaken the local player is by near misses, 0 to 1.</summary>
+    public float Shaken => _nerves.Level;
     public int TargetsStruck { get; private set; }
     public WallHit? LastWall { get; private set; }
     /// <summary>Current yaw and pitch, recoil included.</summary>
@@ -344,7 +347,9 @@ public partial class Main : Node3D
     void Shake(Vector3 at, BlastStats blast)
     {
         var near = 1 - Mathf.Clamp(_camera.GlobalPosition.DistanceTo(at) / (blast.RadiusM * 2.2f), 0, 1);
-        if (Playing) _pendingKick += new Vector2(0.03f * near, 0.05f * near);
+        if (!Playing) return;
+        _pendingKick += new Vector2(0.03f * near, 0.05f * near);
+        _nerves.Blast(_client!.Rules!.Body.Suppression, _camera.GlobalPosition.DistanceTo(at), blast.RadiusM);
     }
 
     static string ShotSound(Kit kit) => kit.Weapon.Loudness < 0.6f ? "muffled" : kit.Weapon.Look.Shape == Shape.Pistol ? "pistol" : "shot";
@@ -388,6 +393,7 @@ public partial class Main : Node3D
         _arms = Arms.Fresh(_kit);
         if (_shownWeapon != 0) ShowWeapon();
         _gunView.Settle(_player);
+        _nerves = default;
         (_yaw, _pitch, _pendingKick) = (yaw, 0, default);
     }
 
@@ -489,6 +495,7 @@ public partial class Main : Node3D
         if (_client!.Round.Phase == Phase.Ready) (c.Forward, c.Right, c.Jump, c.Sprint, c.Fire, c.Grenade) = (0, 0, false, false, false, 0);
 
         _before = _player;
+        _nerves.Step(_client.Rules!.Body.Suppression, ref _player, dt);
         Movement.Step(ref _player, c, Kit.Movement, Kit.CarriedKg, _world, dt);
         if (_player.LandingPenalty == 1 && _before.LandingPenalty < 1) _sounds.Play("land");
         if (_player.Grounded && _player.Speed > 0.5f && Figure.StepBetween(_before.Stride, _player.Stride)) _sounds.Play("step");
@@ -592,6 +599,7 @@ public partial class Main : Node3D
                 if (mine && _client.Players.TryGetValue((byte)b.Id, out var victim)) _client.SendHit(victim.Id, victim.Life, b.Zone, b.Speed, round.Kit.Weapon.Sidearm ? 1 : 0);
             });
             Trail(round.Position.G(), 0);
+            if (!mine) NearMiss(round, from);
             if (round.Done) { mesh.QueueFree(); _rounds.RemoveAt(i); continue; }
             if (round.Travelled > 6)
             {
@@ -599,6 +607,19 @@ public partial class Main : Node3D
                 mesh.LookAtFromPosition(round.Position.G(), (round.Position + round.Velocity).G());
             }
         }
+    }
+
+    /// <summary>An enemy round that goes past close by cracks, knocks the view and spoils the aim for a moment.</summary>
+    void NearMiss(Round round, int from)
+    {
+        if (!Playing || from == _client!.Me!.Id) return;
+        if (_client.Players.TryGetValue((byte)from, out var who) && who.Team != 0 && who.Team == _client.Me.Team) return;
+        var stats = _client.Rules!.Body.Suppression;
+        if (round.Passed(_client.Me.Id, Movement.Eye(_player, Kit.Movement, _yaw), stats.NearM) is not { } distance) return;
+        var flinch = _nerves.Miss(stats, distance);
+        _pendingKick += new Vector2(flinch.X, flinch.Y);
+        // Only rounds faster than sound crack.
+        _sounds.Play(round.Velocity.Length() > 343 || round.Done ? "crack" : "whiz");
     }
 
     void HitWall(WallHit wall, Round round, bool mine)
@@ -697,6 +718,7 @@ public partial class Main : Node3D
         shown.Stride = _before.Stride + Mathf.AngleDifference(_before.Stride, _player.Stride) * t;
         _gunView.Holding = _inHand?.Stats;
         _gunView.Show(Gun, shown, Kit, new(_yaw, _pitch), dt);
+        _hud.Shaken = alive ? _nerves.Level : 0;
         _hud.Fog = _thrown.Draw(_camera.GlobalPosition, _now);
         string Kind(bool blast, string key) => Left(blast) is > 0 and var n ? $"{key}  {n} {(blast ? "frag" : "smoke")}     " : "";
         _hud.Grenades = _inHand is null ? (Kind(true, "G") + Kind(false, "F")).TrimEnd() : $"{_inHand.Stats.Name}: let go to throw";

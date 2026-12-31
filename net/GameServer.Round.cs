@@ -11,11 +11,14 @@ public sealed class Soldier(Bot brain)
     public Bot Brain { get; } = brain;
     public PlayerState State;
     public Arms Arms;
+    /// <summary>How rounds passing close by have unsettled it.</summary>
+    public Suppression Nerves;
 
     public void Spawn(GameServer.Player p, Kit kit, double now)
     {
         State = PlayerState.Spawn(p.Pose.Position, kit.Movement);
         Arms = Arms.Fresh(kit);
+        Nerves = default;
         Brain.Spawn(p.Pose.Position, p.Pose.Yaw, now);
     }
 }
@@ -31,6 +34,8 @@ public sealed partial class GameServer
     BoxWorld? _world;
     NavGrid? _nav;
     readonly List<(Round Round, Player From)> _botRounds = [];
+    /// <summary>Copies of what players fire, only to tell which bots they pass close to. The players' own games report the hits.</summary>
+    readonly List<(Round Round, Player From)> _passing = [];
     sealed record Flying(Grenade Grenade, Player From, byte Key) { public HashSet<byte> Noticed { get; } = []; }
     /// <summary>Grenades in the air during a round. Those of bots are the real thing; those of players are copies, for bots to run from.</summary>
     readonly List<Flying> _flying = [];
@@ -48,6 +53,7 @@ public sealed partial class GameServer
     {
         foreach (var bot in Bots.ToList()) Remove(bot);
         _botRounds.Clear();
+        _passing.Clear();
         _flying.Clear();
         _round = null;
         if (Rules.Match.Assault is not { } assault) { foreach (var p in Humans.ToList()) { p.Team = 0; Describe(p); SendAll(); } return; }
@@ -81,6 +87,7 @@ public sealed partial class GameServer
         _smoke.Clear();
         _round!.Start(players);
         _botRounds.Clear();
+        _passing.Clear();
         _flying.Clear();
         foreach (var bot in Bots.ToList()) Remove(bot);
         FillBots();
@@ -142,9 +149,10 @@ public sealed partial class GameServer
         if (_round is null || _round.Phase == Phase.Ready || (fresh && !_round.Over)) Spawn(p);
     }
 
-    void HeardShot(Player from, int slot, Vector3 at)
+    void HeardShot(Player from, int slot, Vector3 at, Vector3 direction)
     {
         if (_round is null) return;
+        if (_round.Phase == Phase.Live && direction.LengthSquared() > 0.5f) _passing.Add((new Round(at, direction, Rules.KitOrFirst(from.Loadout).Held(slot)), from));
         var loudness = Rules.KitOrFirst(from.Loadout).Held(slot).Weapon.Loudness;
         foreach (var bot in Bots.Where(b => b.Alive)) bot.Bot!.Brain.Hear(from.Id, at, loudness, bot.Pose.Position);
     }
@@ -263,6 +271,8 @@ public sealed partial class GameServer
             // Running feet can be heard close by.
             foreach (var h in _round.Phase == Phase.Live ? humans : [])
                 if (h.Pose.Velocity.Length() > 5 && Vector3.Distance(h.Pose.Position, p.Pose.Position) < 12) soldier.Brain.Hear(h.Id, h.Pose.Position + new Vector3(0, 1.3f, 0), 10, p.Pose.Position);
+            soldier.Nerves.Step(Rules.Body.Suppression, ref soldier.State, Dt);
+            soldier.Brain.Shaken = soldier.Nerves.Level;
             var c = soldier.Brain.Tick(soldier.State, soldier.Arms, kit, p.Health, contacts, _now, Dt);
             Movement.Step(ref soldier.State, c, kit.Movement, kit.CarriedKg, _world!, Dt);
             var shot = Arms.Step(ref soldier.Arms, c, soldier.State, kit, _world!, Dt);
@@ -285,6 +295,14 @@ public sealed partial class GameServer
         }
 
         FlyGrenades(bots);
+        foreach (var (round, _) in _passing)
+        {
+            round.Step(_world!, Rules, [], Gravity, Dt);
+            foreach (var b in bots)
+                if (round.Passed(b.Id, Movement.Eye(b.Bot!.State, Rules.KitOrFirst(b.Loadout).Movement, b.Bot.Brain.View.X), Rules.Body.Suppression.NearM) is { } distance)
+                    b.Bot.Brain.Kick(b.Bot.Nerves.Miss(Rules.Body.Suppression, distance));
+        }
+        _passing.RemoveAll(r => r.Round.Done);
         if (_botRounds.Count == 0) return;
         var bodies = _players.Values.Where(p => p.Alive).Select(p => new Body(p.Id, p.Pose, Rules.KitOrFirst(p.Loadout))).ToList();
         foreach (var (round, from) in _botRounds)

@@ -54,6 +54,19 @@ public partial class Hud : CanvasLayer
         _fog.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         AddChild(_fog);
         MoveChild(_fog, 0);
+        // Dark edges that close in while rounds pass close by.
+        _edges = new TextureRect
+        {
+            Texture = new GradientTexture2D
+            {
+                Width = 256, Height = 256, Fill = GradientTexture2D.FillEnum.Radial, FillFrom = new(0.5f, 0.5f), FillTo = new(1, 0.95f),
+                Gradient = new Gradient { Offsets = [0.35f, 1], Colors = [new(0.03f, 0.03f, 0.04f, 0), new(0.03f, 0.03f, 0.04f, 0.95f)] },
+            },
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale, MouseFilter = Control.MouseFilterEnum.Ignore, Modulate = new(1, 1, 1, 0),
+        };
+        _edges.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        AddChild(_edges);
+        MoveChild(_edges, 0);
         _hit = Text(26, Control.LayoutPreset.Center, new(-30, -20));
         _hit.CustomMinimumSize = new(60, 40);
         (_hit.HorizontalAlignment, _hit.VerticalAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Center);
@@ -78,6 +91,9 @@ public partial class Hud : CanvasLayer
     readonly List<(string Text, float Left)> _lines = [];
     float _hitLeft;
 
+    TextureRect _edges = null!;
+    /// <summary>How shaken the player is by near misses, 0 to 1.</summary>
+    public float Shaken { set => _edges.Modulate = new(1, 1, 1, value); }
     ColorRect _fog = null!;
     Label _grenades = null!;
     /// <summary>How deep in smoke the player stands, 0 to 1.</summary>

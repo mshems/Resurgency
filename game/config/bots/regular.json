@@ -28,5 +28,10 @@
   "flank_share": 0.4,
   "pin_s": 4,
   // How often one with a frag grenade throws it at someone hiding, 0 to 1. 0 turns their grenades off.
-  "grenade_chance": 0.5
+  "grenade_chance": 0.5,
+  // How often one with a smoke grenade hides a friend who is going around or badly hurt.
+  "smoke_chance": 0.6,
+  // Near misses make its aim this much worse, and send it to cover once it is this shaken, from 0 to 1.
+  "shaken_error": 1.5,
+  "duck_when_shaken": 0.7
 }

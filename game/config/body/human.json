@@ -4,6 +4,18 @@
   "health": 100,
   "rating_per_cm": 0.6,
   "blunt_fraction": 0.12,
+  // Rounds that pass within near_m of the head unsettle you. This many add up to being fully shaken: 1 / per_round.
+  // Shaken people sway more, aim slower and see less at the edges, until it has been quiet for a while.
+  "suppression": {
+    "near_m": 1.8,
+    "per_round": 0.2,
+    "per_blast": 0.9,
+    "hold_s": 0.7,
+    "recover_s": 2.8,
+    "sway": 2.5,
+    "slow_aim": 0.5,
+    "flinch_deg": 0.45
+  },
   "zones": {
     "head": 4.0,
     "chest": 1.4,

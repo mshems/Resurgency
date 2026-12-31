@@ -214,6 +214,7 @@ public sealed class BodyStats
     /// <summary>Share of base damage that still hurts when armor stops the round.</summary>
     [Limits(0, 1)] public required float BluntFraction { get; init; }
     public required Dictionary<Zone, float> Zones { get; init; }
+    public required SuppressionStats Suppression { get; init; }
 }
 
 public sealed class DummyStats
@@ -253,6 +254,11 @@ public sealed class BotStats
     [Limits(0, 30)] public required float PinS { get; init; }
     /// <summary>How often a chance to throw a grenade at someone out of sight is taken, 0 to 1.</summary>
     [Limits(0, 1)] public required float GrenadeChance { get; init; }
+    /// <summary>How often a chance to hide a friend with smoke is taken, 0 to 1.</summary>
+    [Limits(0, 1)] public required float SmokeChance { get; init; }
+    /// <summary>How much larger the aim error is when fully shaken by near misses, and how shaken it must be to duck.</summary>
+    [Limits(0, 10)] public required float ShakenError { get; init; }
+    [Limits(0, 2)] public required float DuckWhenShaken { get; init; }
 }
 
 public sealed class PointStats

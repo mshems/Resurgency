@@ -157,6 +157,7 @@ public partial class Duel(Main game) : Node
         if (part is "fight" or "all") await Fight();
         if (part is "loadouts") await Loadouts();
         if (part is "grenades") await Grenades();
+        if (part is "misses") await Misses();
     }
 
     /// <summary>First-person animation: carrying, running, aiming, stances, lean and both reloads.</summary>
@@ -437,6 +438,38 @@ public partial class Duel(Main game) : Node
         await Do(1.6f, new() { Forward = 1, Sprint = true });
         await Do(1.5f, default);
         GD.Print($"Grenades: {game.Thrown.Bursts} went off, smoke clouds {game.Thrown.Smoke.Clouds.Count}");
+    }
+
+    /// <summary>Being shot at: rounds that pass close by, and what they do to aim.</summary>
+    async Task Misses()
+    {
+        var them = await Partner("loadout.rifleman");
+        await Loadout("loadout.rifleman");
+        var aim = new Command { Aim = true };
+        Cut("Aiming in peace", new(0, 0, 0));
+        _other!.Place(new(1.5f, 0, -24));
+        Aim(new(1.5f, 1.4f, -24));
+        await Do(2.5f, aim);
+        game.Caption = "Rounds going past: sway, slower aim, dark edges";
+        // They aim beside the head, so everything misses.
+        var from = new Vector3(1.5f, 1.65f, -24);
+        async Task Burst(int rounds, Vector3 at)
+        {
+            var to = at - from;
+            _other.Keys = new() { Aim = true, Yaw = Mathf.Atan2(-to.X, -to.Z), Pitch = Mathf.Atan2(to.Y, new Vector2(to.X, to.Z).Length()) };
+            await Do(0.5f, aim);
+            for (int n = 0; n < rounds; n++) { _other.Keys.Fire = true; await Do(0.05f, aim); _other.Keys.Fire = false; await Do(0.1f, aim); }
+        }
+        await Burst(5, new(0.75f, 1.75f, 0));
+        GD.Print($"Misses: {game.Shaken:0.00} shaken after 5");
+        await Do(0.4f, aim);
+        await Burst(8, new(-0.8f, 1.8f, 0));
+        GD.Print($"Misses: {game.Shaken:0.00} shaken after 13, health {game.Client!.Me!.Health:0}");
+        game.Caption = "It settles once the firing stops";
+        await Do(4.0f, aim);
+        GD.Print($"Misses: {game.Shaken:0.00} after four quiet seconds");
+        _other.Keys = default;
+        await Do(0.5f, default);
     }
 
     async Task Range()

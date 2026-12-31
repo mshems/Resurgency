@@ -134,7 +134,7 @@ public static class Gun
         bool ready = g.Away <= 0 && g.Lowered < 0.05f && g.Blocked < 0.5f && g.ReloadLeft <= 0;
         // The sights start coming up while the weapon is still rising from a sprint, but it cannot fire yet.
         bool raising = c.Aim && g.Away < 0.3f && g.Lowered < 0.65f && g.Blocked < 0.5f && g.ReloadLeft <= 0;
-        g.Aim = Movement.Approach(g.Aim, raising ? 1 : 0, dt / (raising ? w.AimTimeS : w.AimOutTimeS));
+        g.Aim = Movement.Approach(g.Aim, raising ? 1 : 0, dt / (raising ? w.AimTimeS * (1 + p.SlowAim) : w.AimOutTimeS));
 
         MoveFreeAim(ref g, c, w, dt);
         MoveSway(ref g, p, kit);
@@ -212,7 +212,7 @@ public static class Gun
         var tired = 1 + 2 * (1 - p.Stamina);
         var moving = 1 + 1.5f * MathF.Min(1, p.Speed / m.RunSpeed);
         var steady = p.Height < m.CrouchHeight - 0.1f ? 0.3f : p.Height < m.StandHeight - 0.1f ? 0.65f : 1f;
-        var size = kit.Weapon.SwayDeg * Deg * tired * moving * steady;
+        var size = kit.Weapon.SwayDeg * Deg * tired * moving * steady * (1 + p.ExtraSway);
         g.Sway = new Vector2(MathF.Sin(g.Time * 1.1f), MathF.Sin(g.Time * 1.9f + 0.7f) * 0.7f) * size;
     }
 

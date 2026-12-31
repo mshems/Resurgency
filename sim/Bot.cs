@@ -43,9 +43,13 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
     public bool GoingAround => State == Doing.Flank;
     public bool CanTakeOrders => State is Doing.Guard or Doing.Search or Doing.Fight && _now > _fleeUntil && _now > _throwUntil && _now > _hideUntil && _now > _flankUntil && _now > _pinUntil;
 
-    public bool CanThrow => Frag is not null && _now > _fleeUntil && _now > _throwUntil && _now > _hideUntil && State is not (Doing.Hide or Doing.Flank);
+    public bool CanThrow => _now > _fleeUntil && _now > _throwUntil && _now > _hideUntil && State is not (Doing.Hide or Doing.Flank);
     /// <summary>A frag grenade it could throw now, and where from.</summary>
     public (int Slot, GrenadeStats Stats, Vector3 Eye)? Frag { get; private set; }
+    /// <summary>The same for smoke.</summary>
+    public (int Slot, GrenadeStats Stats, Vector3 Eye)? Screen { get; private set; }
+    /// <summary>Hurt and falling back, or safe behind something afterwards.</summary>
+    public bool Hiding => State == Doing.Hide && _now > _fleeUntil;
 
     /// <summary>Throw a carried grenade like this. Only accurate from where the plan was made, so it stands still for it.</summary>
     public void Throw(int slot, Toss.Plan plan) => (_throw, _plan, _throwUntil, _held) = (slot, plan, _now + 3, false);
@@ -75,6 +79,18 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
         (_stuckAt, _stuckSince) = (_eye, _now);
     }
 
+    /// <summary>How shaken it is by near misses, 0 to 1. Past its limit it ducks behind something for a moment.</summary>
+    public float Shaken
+    {
+        get => _shaken;
+        set
+        {
+            _shaken = value;
+            if (value >= stats.DuckWhenShaken && _now > _hideUntil + 4) _hideUntil = _now + 1.5 + random.NextSingle() * 1.5;
+        }
+    }
+    float _shaken;
+
     public Vector2 View => new(_yaw, _pitch);
 
     public void Spawn(Vector3 at, float yaw, double now)
@@ -83,7 +99,7 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
         _path.Clear();
         (_yaw, _pitch, _target, _burst, _onTarget, _crouch, State) = (yaw, 0, -1, 0, 0, false, Doing.Guard);
         (_going, _stuckAt, _stuckSince, _hideUntil, _searchUntil, _nextWander, _nextThink) = (at, at, now, 0, 0, 0, now + random.NextSingle() * Think);
-        (_pinUntil, _flankUntil, _fleeUntil, _throwUntil, Frag) = (0, 0, 0, 0, null);
+        (_pinUntil, _flankUntil, _fleeUntil, _throwUntil, _shaken, Frag, Screen) = (0, 0, 0, 0, 0, null, null);
         _lookAt = at + Movement.Forward(yaw) * 10;
         _now = now;
     }
@@ -128,9 +144,14 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
         var eye = _eye = Movement.Eye(p, kit.Movement, _yaw);
         // Someone who died or left since the last look is gone at once.
         if (_target >= 0 && !others.Any(o => o.Id == Target)) Forget(_target);
-        Frag = null;
-        for (int i = 1; i <= kit.Grenades.Count && Frag is null; i++)
-            if (kit.Grenades[i - 1].Stats.Blast is not null && arms.Has(kit, i)) Frag = (i, kit.Grenades[i - 1].Stats, eye);
+        (Frag, Screen) = (null, null);
+        for (int i = kit.Grenades.Count; i > 0; i--)
+        {
+            if (!arms.Has(kit, i)) continue;
+            var carried = (i, kit.Grenades[i - 1].Stats, eye);
+            if (carried.Stats.Blast is not null) Frag = carried;
+            else if (carried.Stats.Smoke is not null) Screen = carried;
+        }
         if (now >= _nextThink)
         {
             _nextThink = now + Think;
@@ -404,7 +425,7 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
             _wantedError = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * MathF.Sqrt(random.NextSingle());
         }
         _error = Vector2.Lerp(_error, _wantedError, 1 - MathF.Exp(-dt * 7));
-        var size = stats.AimErrorDeg * MathF.PI / 180 * (1 + (stats.FirstShotError - 1) * MathF.Exp(-_onTarget / stats.SettleS)) * (p.Speed > 1 ? 1.4f : 1) * (State == Doing.Throw ? 0 : 1);
+        var size = stats.AimErrorDeg * MathF.PI / 180 * (1 + (stats.FirstShotError - 1) * MathF.Exp(-_onTarget / stats.SettleS)) * (p.Speed > 1 ? 1.4f : 1) * (1 + stats.ShakenError * _shaken) * (State == Doing.Throw ? 0 : 1);
         var way = at - eye;
         var (yaw, pitch) = (MathF.Atan2(-way.X, -way.Z) + _error.X * size, MathF.Atan2(way.Y, Flat(way)) + _error.Y * size);
 

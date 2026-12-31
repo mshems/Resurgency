@@ -32,7 +32,7 @@ public class BallisticsTests
         Assert.Equal(568, Ballistics.SpeedAfter(Ap, 880, Plate.Rating(Zone.Chest)), 0);
         Assert.Equal(32.7f, Ballistics.Penetration(Ball, 796), 1);
         Assert.Equal(0, Ballistics.SpeedAfter(Ball, 796, Plate.Rating(Zone.Chest)));
-        var flat = new BodyStats { Health = 100, BluntFraction = 0.1f, RatingPerCm = 1, Zones = Enum.GetValues<Zone>().ToDictionary(z => z, _ => 1f) };
+        var flat = new BodyStats { Suppression = null!, Health = 100, BluntFraction = 0.1f, RatingPerCm = 1, Zones = Enum.GetValues<Zone>().ToDictionary(z => z, _ => 1f) };
         Assert.Equal(17.7f, Ballistics.Hit(Ball, Plate, flat, Zone.Chest, 880).Damage, 1);
         Assert.Equal(27.1f, Ballistics.Hit(Ap, Plate, flat, Zone.Chest, 880).Damage, 1);
     }

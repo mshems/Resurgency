@@ -20,8 +20,8 @@ public partial class CoOp(Main game) : Node
     int _voteAt = -1;
     string _next = "";
     string _then = "", _playing = "";
-    int _threw, _caught;
-    float _hurt;
+    int _smokes, _threw, _caught;
+    float _hurt, _shaken;
 
     public override void _Ready()
     {
@@ -34,7 +34,7 @@ public partial class CoOp(Main game) : Node
     public override void _PhysicsProcess(double delta)
     {
         if (game.Kit is null || game.Client is not { Joined: true, Me: { } me } client || client.Rules!.Match.Assault is not { } assault) return;
-        if (_ticks == 0) { client.ThrowSeen += _ => _threw++; client.Damaged += d => { if (d.Blast && d.Victim == client.Me) { _caught++; _hurt += d.Amount; } }; }
+        if (_ticks == 0) { client.ThrowSeen += t => { if (t.From >= 100 && client.Rules.Catalog.Grenades[t.Id].Smoke is not null) _smokes++; else _threw++; }; client.Damaged += d => { if (d.Blast && d.Victim == client.Me) { _caught++; _hurt += d.Amount; } }; }
         if (_ticks == 0) game.Client.RoundChanged += (a, b) => { _taken = Math.Max(_taken, b.Point); if (b.Phase is Phase.Won or Phase.Lost && a.Phase == Phase.Live && _then != "") { GD.Print($"COOP {b.Phase.ToString().ToLowerInvariant()} {client.Rules.MatchId}, voting for {_then}"); _voteAt = _ticks + 300; _taken = 0; _next = _then; _then = ""; } else if (b.Phase is Phase.Won or Phase.Lost && a.Phase == Phase.Live && _end == Phase.None) { _end = b.Phase; _most = Math.Min(_most, _ticks + 240); } };
         if (_ticks++ > _most) { Finish(client); return; }
         if (_ticks == 2 && OS.GetCmdlineUserArgs().Contains("--overhead")) game.LookDown(true);
@@ -69,6 +69,8 @@ public partial class CoOp(Main game) : Node
             return new Contact(p.Id, pose, parts[0].Centre, parts[1].Centre);
         }).ToList();
         _brain.Look(game.View.N());
+        _brain.Shaken = game.Shaken;
+        _shaken += game.Shaken / 60;
         foreach (var g in game.Thrown.Flying)
             if (g.Stats.Blast is { } blast && g.Age > 1 && System.Numerics.Vector3.Distance(g.Position, game.Player.Position) < blast.RadiusM) _brain.Avoid(g.Position, g.Stats.FuseS - g.Age + 0.4f);
         return _brain.Tick(game.Player, game.Arms, game.WholeKit, client.Me!.Health, seen, game.Now, 1 / 60f);
@@ -76,7 +78,7 @@ public partial class CoOp(Main game) : Node
 
     void Finish(Net.GameClient client)
     {
-        GD.Print($"COOP {client.Rules!.MatchId} {(_end == Phase.None ? "stopped" : _end.ToString().ToLowerInvariant())} after {_ticks / 60} s: {_taken} points taken, {client.Me!.Kills} kills, {client.Me.Deaths} deaths; {_threw} grenades thrown at us, {_caught} reached us for {_hurt:0} damage");
+        GD.Print($"COOP {client.Rules!.MatchId} {(_end == Phase.None ? "stopped" : _end.ToString().ToLowerInvariant())} after {_ticks / 60} s: {_taken} points taken, {client.Me!.Kills} kills, {client.Me.Deaths} deaths; {_threw} grenades thrown at us, {_caught} reached us for {_hurt:0} damage; {(_shaken * 6000 / Math.Max(1, _ticks)):0}% shaken on average; {_smokes} smokes from bots");
         SetPhysicsProcess(false);
         GetTree().Quit();
     }

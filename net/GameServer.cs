@@ -210,7 +210,7 @@ public sealed partial class GameServer : IDisposable
                 Begin(ToClient.Shot);
                 _out.Put(from.Id); _out.Put(time); _out.Put(slot); _out.Put(at); _out.Put(direction);
                 SendAll(except: from);
-                HeardShot(from, slot, at);
+                HeardShot(from, slot, at, direction);
                 break;
             }
             case ToServer.Hit:
@@ -288,6 +288,7 @@ public sealed partial class GameServer : IDisposable
             _smokeIds[_smoke.Add(smoke, at, _now)] = id;
         }
         if (stats.Blast is not { } blast) return;
+        foreach (var b in Bots) b.Bot!.Nerves.Blast(Rules.Body.Suppression, Vector3.Distance(b.Pose.Position, at), blast.RadiusM);
         foreach (var hit in hits)
             if (_players.TryGetValue(hit.Id, out var victim) && victim.Alive && victim.Life == hit.Life)
                 Hurt(victim, from, Zone.Chest, Blast.Wound(blast, Rules.KitOrFirst(victim.Loadout).Armor, hit.Share), blast: true);

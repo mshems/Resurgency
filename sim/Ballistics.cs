@@ -143,6 +143,8 @@ public sealed class Round(Vector3 from, Vector3 direction, Kit kit)
     const int MaxBarriers = 12;
     const float SlowestUseful = 30;
     readonly HashSet<int> _struck = [];
+    readonly HashSet<int> _passed = [];
+    Vector3 _start = from;
 
     public Kit Kit { get; } = kit;
     public Vector3 Position { get; private set; } = from;
@@ -153,6 +155,7 @@ public sealed class Round(Vector3 from, Vector3 direction, Kit kit)
 
     public void Step(IWorld world, Rules rules, IReadOnlyList<Body> bodies, float gravity, float dt, Action<WallHit>? onWall = null, Action<BodyHit>? onBody = null)
     {
+        _start = Position;
         var pull = new Vector3(0, -gravity, 0);
         var drag = Kit.Ammo.DragPerM;
         // Two half steps keep drag accurate at rifle speeds.
@@ -199,6 +202,21 @@ public sealed class Round(Vector3 from, Vector3 direction, Kit kit)
         }
         Age += dt;
         if (Age > 4) Done = true;
+    }
+
+    /// <summary>How close the last tick's flight came to someone it did not hit, once, at the closest moment.</summary>
+    public float? Passed(int id, Vector3 head, float near)
+    {
+        var way = Position - _start;
+        var length = way.LengthSquared();
+        if (length < 1e-6f || _struck.Contains(id) || _passed.Contains(id)) return null;
+        var share = Vector3.Dot(head - _start, way) / length;
+        // Still coming closer: the next tick will tell.
+        if (share > 1 && !Done) return null;
+        var distance = Vector3.Distance(head, _start + way * Math.Clamp(share, 0, 1));
+        if (distance > near) return null;
+        _passed.Add(id);
+        return distance;
     }
 
     void Advance(Vector3 to)

@@ -198,7 +198,7 @@ public class GrenadeTests
                     Movement.Step(ref states[i], c, Kit.Movement, Kit.CarriedKg, World, Dt);
                     var r = Arms.Step(ref arms[i], c, states[i], Kit, World, Dt);
                     bots[i].Brain.Kick(r.ViewKick);
-                    if (r.Thrown == 0) continue;
+                    if (r.Thrown == 0 || Kit.Grenades[r.Thrown - 1].Stats.Blast is null) continue;
                     thrown++;
                     var g = new Grenade("", Frag, r.ThrowFrom, r.ThrowVelocity);
                     while (!g.Burst) g.Step(World, Dt);

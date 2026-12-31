@@ -10,7 +10,7 @@ namespace Resurgency.Sim;
 public sealed class Squad(BotStats stats, NavGrid nav, IWorld world, Random random)
 {
     public readonly record struct Member(int Id, Bot Brain, Vector3 At);
-    sealed class Sighting { public double First, Last = -100, Told = -100, Moved = -100, Tossed = -100, Considered = -100; public Vector3 At; }
+    sealed class Sighting { public double First, Last = -100, Told = -100, Moved = -100, Tossed = -100, Screened = -100, Wondered = -100, Considered = -100; public Vector3 At; }
 
     const float Every = 0.4f;
     readonly Dictionary<int, Sighting> _seen = [];
@@ -46,6 +46,12 @@ public sealed class Squad(BotStats stats, NavGrid nav, IWorld world, Random rand
             {
                 s.Considered = now;
                 if (random.NextSingle() < stats.GrenadeChance) Throw(now, s, members);
+            }
+            // A friend in trouble with this person looking on is worth a smoke grenade.
+            if (now - s.Last < 3 && now - s.Screened > 14 && now - s.Wondered > 3 && members.FirstOrDefault(m => m.Brain.Hiding && m.Brain.Target == id && !world.Ray(s.At, m.At + new Vector3(0, 1, 0)).Hit) is { Brain: not null } hurt)
+            {
+                s.Wondered = now;
+                if (random.NextSingle() < stats.SmokeChance) Hide(now, s, hurt.At, members);
             }
             // One move per contact at a time.
             if (now - s.Last < 5 && now - s.Moved > 9 && !pressed && Vector3.Distance(s.At, centre) < stats.SightM) Move(now, id, s, members);
@@ -92,7 +98,7 @@ public sealed class Squad(BotStats stats, NavGrid nav, IWorld world, Random rand
     void Throw(double now, Sighting s, IReadOnlyList<Member> members)
     {
         var ground = s.At with { Y = 0.1f };
-        foreach (var m in members.Where(m => m.Brain.CanThrow && m.Brain.Sees is null).OrderBy(m => Vector3.Distance(m.At, s.At)))
+        foreach (var m in members.Where(m => m.Brain.Frag is not null && m.Brain.CanThrow && m.Brain.Sees is null).OrderBy(m => Vector3.Distance(m.At, s.At)))
         {
             var (slot, grenade, eye) = m.Brain.Frag!.Value;
             var safe = grenade.Blast!.RadiusM;
@@ -114,16 +120,44 @@ public sealed class Squad(BotStats stats, NavGrid nav, IWorld world, Random rand
         var holder = watching.FirstOrDefault(m => m.Brain.Sees?.Id == id) is { Brain: not null } looking ? looking : watching[0];
         var most = (int)MathF.Round(members.Count * stats.FlankShare);
         int sent = 0;
+        Vector3? crossing = null;
         foreach (var m in free)
         {
             if (sent >= most) break;
             if (m.Id == holder.Id || Way(m.At, holder.At, s.At) is not { } way) continue;
             m.Brain.GoAround(id, s.At, way);
+            crossing ??= Exposed(way, s.At);
             sent++;
         }
         if (sent == 0) return;
         s.Moved = now;
         foreach (var m in watching.Where(m => !m.Brain.GoingAround).Take(2)) m.Brain.Pin(id, s.At, stats.PinS);
+        if (crossing is { } open && now - s.Screened > 14 && random.NextSingle() < stats.SmokeChance) Hide(now, s, open, members);
+    }
+
+    /// <summary>The first open place on a way that the contact can look at.</summary>
+    Vector3? Exposed(List<Vector3> way, Vector3 contact)
+    {
+        for (int i = 0; i < way.Count - 1; i++)
+            if (Vector3.Distance(way[i], contact) > 9 && !world.Ray(contact, way[i] + new Vector3(0, 1.2f, 0)).Hit) return way[i];
+        return null;
+    }
+
+    /// <summary>Puts smoke between a contact and a place, nearer the place, so that it hides whoever is there and not the way to the contact.</summary>
+    void Hide(double now, Sighting s, Vector3 place, IReadOnlyList<Member> members)
+    {
+        var line = (s.At - place) with { Y = 0 };
+        var length = line.Length();
+        if (length < 9) return;
+        var ground = (place + line / length * MathF.Min(6, length / 2)) with { Y = 0.1f };
+        foreach (var m in members.Where(m => m.Brain.Screen is not null && m.Brain.CanThrow && m.Brain.Sees is null).OrderBy(m => Vector3.Distance(m.At, ground)))
+        {
+            var (slot, grenade, eye) = m.Brain.Screen!.Value;
+            if (Vector3.Distance(m.At, ground) > 30 || Toss.Find(world, grenade, eye, ground, 3) is not { } plan) continue;
+            m.Brain.Throw(slot, plan);
+            s.Screened = now;
+            return;
+        }
     }
 
     /// <summary>A way to a spot that sees the contact from the side, staying out of its view where possible.</summary>

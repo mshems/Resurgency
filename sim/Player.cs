@@ -28,6 +28,7 @@ public struct PlayerState
     public float LandingPenalty;      // 1 just landed, 0 recovered
     public float Stride;              // walk cycle, radians; a foot lands at every multiple of pi
     public float FallSpeed;           // downward speed just before the last airborne move
+    public float ExtraSway, SlowAim;  // from being shot at: 0 when calm, 1 for twice the sway or aiming time
     public bool Grounded, Sprinting, Winded, JumpHeld;
 
     public static PlayerState Spawn(Vector3 at, MovementStats m) =>
