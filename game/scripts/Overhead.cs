@@ -53,6 +53,7 @@ public partial class Overhead(Main game) : Node3D
         {
             var (text, color) = Words[bot.Bot!.Brain.State];
             if (!_names.TryGetValue(id, out var name)) AddChild(_names[id] = name = Name(text, color));
+            if (bot.Team == me.Team) color = new("8fc7ff");
             (name.Text, name.Modulate, name.Position) = (text, color, bot.Pose.Position.G() + new Vector3(0, 2.6f, 0));
         }
     }

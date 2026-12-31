@@ -1,0 +1,30 @@
+// Two sides in close quarters. See depot_skirmish.json for what each setting means.
+{
+  "id": "match.market_skirmish",
+  "name": "Market skirmish, two sides",
+  "map": "map.market",
+  "respawn_s": 6,
+  "custom_from": "loadout.rifleman",
+  "spawn_points": [ [0, 0, 38, 0] ],
+  "skirmish": {
+    "time_limit_s": 900,
+    "start_s": 8,
+    "restart_s": 25,
+    "side_size": 6,
+    "waves": 8,
+    "waves_per_point": 1,
+    "wave_s": 14,
+    "in_order": true,
+    "bot": "bot.regular",
+    "group_size": 3,
+    "sides": [
+      { "name": "Wardens", "color": "4a6f8a", "spawn": [ [0, 0, 38, 0], [-5, 0, 38, 0], [5, 0, 38, 0], [-10, 0, 38, 0], [10, 0, 38, 0], [-15, 0, 38, 0], [15, 0, 38, 0] ] },
+      { "name": "Drifters", "color": "8a4a3a", "spawn": [ [0, 0, -40, 180], [-5, 0, -40, 180], [5, 0, -40, 180], [-10, 0, -40, 180], [10, 0, -40, 180], [-15, 0, -40, 180], [15, 0, -40, 180] ] }
+    ],
+    "points": [
+      { "name": "A", "title": "Tea house", "at": [-14, 0, 19.5], "radius_m": 4, "take_s": 16, "owner": 1 },
+      { "name": "B", "title": "Market square", "at": [6, 0, -2], "radius_m": 5, "take_s": 10 },
+      { "name": "C", "title": "Post office", "at": [-3, 0, -25], "radius_m": 4.5, "take_s": 16, "owner": 2 }
+    ]
+  }
+}

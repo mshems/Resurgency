@@ -6,25 +6,32 @@ public enum Phase : byte { None, Live, Won, Lost, Ready }
 
 /// <summary>Where a co-op round stands. Sent to everyone.</summary>
 /// <param name="NextIn">Seconds until it starts, or until the next one after it has ended.</param>
-public readonly record struct RoundState(Phase Phase, int Point, float Progress, bool Contested, float TimeLeft, int Respawns, int BotsLeft, float NextIn);
+public readonly record struct RoundState(Phase Phase, int Point, float Progress, bool Contested, float TimeLeft, int Respawns, int BotsLeft, float NextIn, SkirmishState? Skirmish = null)
+{
+    public bool Over => Phase is Phase.Won or Phase.Lost;
+    /// <summary>Won and Lost are told from side 1.</summary>
+    public bool WonBy(int side) => Phase == (side == 2 ? Phase.Lost : Phase.Won);
+}
+
+/// <summary>The rest of what there is to know in a round between two sides.</summary>
+public sealed record SkirmishState(PointState[] Points, int Waves1, int Waves2, float WaveIn1, float WaveIn2)
+{
+    public int Waves(int side) => side == 2 ? Waves2 : Waves1;
+    public float WaveIn(int side) => side == 2 ? WaveIn2 : WaveIn1;
+}
 
 /// <summary>
 /// The rules of a co-op round, apart from any networking: take each point in turn by holding it with no defender inside.
 /// The round is lost when time runs out, or when everyone is down with no respawns left.
 /// </summary>
 /// <param name="bots">How many bots to keep alive at once, whatever the match file says. 0 leaves it to the file. Reinforcements grow to match.</param>
-public sealed class Assault(AssaultStats stats, int bots = 0)
+public sealed class Assault(AssaultStats stats, int bots = 0) : Contest(stats.TimeLimitS, stats.StartS, stats.RestartS)
 {
-    public Phase Phase { get; private set; } = Phase.None;
     public int Point { get; private set; }
     public float Progress { get; private set; }
     public bool Contested { get; private set; }
-    public float TimeLeft { get; private set; }
     public int Respawns { get; private set; }
     public int Reinforcements { get; private set; }
-    /// <summary>Seconds until the round starts, or after it, until the next one.</summary>
-    public float NextIn { get; private set; }
-    public bool Over => Phase is Phase.Won or Phase.Lost;
     public PointStats Current => stats.Points[Math.Min(Point, stats.Points.Length - 1)];
 
     public const int MostBots = 64;
@@ -32,9 +39,9 @@ public sealed class Assault(AssaultStats stats, int bots = 0)
 
     public void Start(int players)
     {
-        (Phase, Point, Progress, Contested, TimeLeft, NextIn) = (Phase.Ready, 0, 0, false, stats.TimeLimitS, stats.StartS);
+        (Point, Progress, Contested) = (0, 0, false);
         Supply(players);
-        if (NextIn <= 0) Phase = Phase.Live;
+        Ready();
     }
 
     void Supply(int players)
@@ -52,19 +59,11 @@ public sealed class Assault(AssaultStats stats, int bots = 0)
         return bots > 0 && usual > 0 ? MathF.Max(1, bots / usual) : 1;
     }
 
-    /// <summary>Everyone has chosen the next match, so there is no need to wait.</summary>
-    public void Hurry(float seconds) { if (Over) NextIn = MathF.Min(NextIn, seconds); }
-
-    public void Stop() => Phase = Phase.None;
-
     void Refill(int players) => Reinforcements = bots > 0 && stats.Bots > 0
         ? (int)(bots * stats.Reinforcements / stats.Bots) : (int)(stats.Reinforcements + stats.ReinforcementsPerExtraPlayer * Math.Max(0, players - 1));
 
     public bool UseRespawn() { if (Respawns <= 0) return false; Respawns--; return true; }
     public bool UseReinforcement() { if (Reinforcements <= 0) return false; Reinforcements--; return true; }
-
-    public static bool Inside(PointStats point, Vector3 at) =>
-        new Vector2(at.X - point.At[0], at.Z - point.At[2]).Length() <= point.RadiusM && MathF.Abs(at.Y - point.At[1]) < 2.5f;
 
     /// <summary>Returns true when a point was just taken.</summary>
     public bool Step(float dt, int players, IEnumerable<Vector3> alive, IEnumerable<Vector3> defenders)
@@ -95,6 +94,4 @@ public sealed class Assault(AssaultStats stats, int bots = 0)
         if (TimeLeft <= 0 || (standing == 0 && Respawns == 0)) End(Phase.Lost);
         return false;
     }
-
-    void End(Phase how) => (Phase, NextIn) = (how, stats.RestartS);
 }
