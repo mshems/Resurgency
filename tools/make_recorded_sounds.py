@@ -72,6 +72,7 @@ SOUNDS = {
     # Suppressed pistols, and for the rifle the same slowed down, with the blast of a suppressed .50 rifle under it.
     "light_rifle_quiet": (0.40, [[layer("freesound", "828790.mp3", 1.0, p, start=s, length=0.35), layer("freesound", "737570.mp3", 0.5, 1.1, length=0.2, decay=0.03)] for s, p in ((0.013, 0.8), (0.765, 0.8), (1.465, 0.8))]
         + [[layer("freesound", "627087.mp3", 1.0, 0.85, length=0.35), layer("freesound", "737570.mp3", 0.5, 1.2, length=0.2, decay=0.03)]]),     # areniporgen, Clutvh
+    "heavy_rifle_quiet": (0.50, [[layer("freesound", "737570.mp3", 1.0, p, length=0.45, decay=0.07), layer("freesound", "828790.mp3", 0.5, 0.75, start=s, length=0.35)] for p, s in ((1.0, 0.013), (1.06, 0.765), (0.95, 1.465), (1.1, 0.013))]),
     "pistol_quiet": (0.35, [[layer("freesound", "828790.mp3", start=s, length=0.3)] for s in (0.013, 0.765, 1.465)] + [[layer("freesound", "867604.mp3", length=0.3), layer("freesound", "827945.mp3", 0.6)]]),     # areniporgen, Biro2131
 }
 

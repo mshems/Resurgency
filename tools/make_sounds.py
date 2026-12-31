@@ -146,11 +146,11 @@ def far_gun(name):
 
 def quiet_gun(name):
     """With a suppressor: a cough of gas, and the action is suddenly the loudest part."""
-    small = name == "pistol"
+    small, big = name == "pistol", 1.5 if name == "heavy_rifle" else 1
     x = place(0.4,
-        (0, 0.55, puff(0.4, 180, 1100, 0.0015, 0.020 if small else 0.028)),
+        (0, 0.55, puff(0.4, 180 / big, 1100 / big, 0.0015, 0.020 if small else 0.028 * big)),
         (0.0005, 0.30, puff(0.4, 1200, 5200, 0.001, 0.013 if small else 0.018)),
-        (0, 0.8, drop(0.3, 210 if small else 170, 85 if small else 70, 0.012, 0.022 if small else 0.034)),
+        (0, 0.8 * big, drop(0.3, 210 if small else 170 / big, 85 if small else 70 / big, 0.012, 0.022 if small else 0.034 * big)),
         (0.004, 0.10, puff(0.35, 2500, 9000, 0.004, 0.045)),
         (0.004, 0.42, unit(action(0.85 if small else 1.0))))
     return fade(squash(unit(x), 1.8), 0.08)
@@ -348,7 +348,7 @@ for g in GUNS:
     SOUNDS[g + "_near"] = (4, lambda g=g: gun(g, False))
     SOUNDS[g + "_own"] = (4, lambda g=g: gun(g, True))
     SOUNDS[g + "_far"] = (3, lambda g=g: far_gun(g))
-    if g in ("light_rifle", "pistol"): SOUNDS[g + "_quiet"] = (4, lambda g=g: quiet_gun(g))
+    if g != "shotgun": SOUNDS[g + "_quiet"] = (4, lambda g=g: quiet_gun(g))
 for k in ("open", "street", "room"): SOUNDS["tail_" + k] = (2, lambda k=k: tail(k))
 SOUNDS |= {"crack": (6, crack), "whiz": (4, whiz), "ricochet": (5, ricochet)}
 for k in ("concrete", "plaster", "wood", "sand", "steel", "flesh"): SOUNDS["impact_" + k] = (4, lambda k=k: impact(k))
