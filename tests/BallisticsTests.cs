@@ -211,6 +211,30 @@ public class BallisticsTests
         for (int i = 0; i < 3; i++) Assert.Equal(still[i], Hitbox.Parts(pose, m)[i]);
     }
 
+    /// <summary>A foot on the ground stays put while the body walks over it, and while someone standing looks around a little.</summary>
+    [Theory]
+    [InlineData(1.6f)]
+    [InlineData(4.6f)]
+    public void FeetDoNotSlide(float speed)
+    {
+        var m = Rifleman.Movement;
+        const float dt = 0.005f;
+        var pose = new Pose { Height = m.StandHeight, Grounded = true, Velocity = new(0, 0, -speed) };
+        float slid = 0;
+        int down = 0;
+        for (Vector3? was = null; pose.Stride < MathF.Tau; pose.Stride += Movement.StrideRate(speed) * dt, pose.Position += pose.Velocity * dt)
+        {
+            var boot = Hitbox.Parts(pose, m)[12].Centre;
+            if (boot.Y > 0.06f) { was = null; continue; }
+            if (was is { } last) { slid += MathF.Abs(boot.Z - last.Z); down++; }
+            was = boot;
+        }
+        Assert.True(down * dt * speed > 0.35f && slid < 0.2f * down * dt * speed, $"slid {slid:0.00} m of {down * dt * speed:0.00}");
+
+        Vector3 Foot(float yaw) => Hitbox.Parts(new Pose { Height = m.StandHeight, Grounded = true, Yaw = yaw }, m)[12].Centre;
+        Assert.True(Vector3.Distance(Foot(-0.2f), Foot(0.2f)) < 0.01f);
+    }
+
     [Fact]
     public void EveryPoseIsWholeAndAboveTheGround()
     {

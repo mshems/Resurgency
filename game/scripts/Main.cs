@@ -463,7 +463,13 @@ public partial class Main : Node3D
                 _killedBy = news.From == me ? news.Blast ? "Your own grenade got you" : "You died" : news.Blast ? $"{by} got you with a grenade" : $"{by} got you";
             }
         }
-        else if (_figures.TryGetValue(news.Victim.Id, out var figure)) figure.Figure.Struck();
+        else if (_figures.TryGetValue(news.Victim.Id, out var figure)) 
+        {
+            // Bodies fall away from whoever hit them, and grenades lift them.
+            var from = news.From == me ? _camera.GlobalPosition : news.From is { Track.Ready: true } other ? other.Track.At(_now).Position.G() : default;
+            var away = from == default ? default : ((figure.Figure.Stands - from) with { Y = 0 }).Normalized();
+            figure.Figure.Struck(news.Blast ? new Vector3(GD.Randf() - 0.5f, 1, GD.Randf() - 0.5f) * 3 : away * (news.Zone == Zone.Head ? 1.9f : 1.3f));
+        }
         if (news.From == me && news.Victim != me)
         {
             _hud.Connected(news.Stopped, news.Died);

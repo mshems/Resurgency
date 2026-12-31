@@ -2,7 +2,7 @@ using Godot;
 
 namespace Resurgency.Game;
 
-public enum Surface { Plaster, Concrete, Brick, Planks, Ground, Dirt, Cloth, Metal, Gear, Glass, Glow, Leaf }
+public enum Surface { Plaster, Concrete, Brick, Planks, Ground, Dirt, Cloth, Metal, Gear, Glass, Glow, Leaf, Garment, Face0, Face1, Face2, Face3 }
 
 /// <summary>
 /// Collects triangles for many simple shapes and turns them into a few meshes, one for each surface and patch of the map.
@@ -52,6 +52,33 @@ public sealed class Shapes
             _to.Along.AddRange([t.X, t.Y, t.Z, 1]);
         }
         return _to.At.Count - 1;
+    }
+
+    /// <summary>Adds a ready-made mesh, already placed at rest. Keep says which points count, and out swells it by that many metres.</summary>
+    /// <param name="fit">Moves its points, for reuse at another size.</param>
+    public void Ready(Surface surface, Model m, Color tint, Func<Vector3, bool>? keep = null, float swell = 0, Func<Vector3, Vector3>? fit = null, bool skinned = true)
+    {
+        // Alpha tells the cloth it is a loose sleeve, which has no height above the ground to be dirty by.
+        Use(surface, Vector3.Zero, tint, skinned ? 0 : 1, false, 0);
+        int first = _to.At.Count;
+        for (int i = 0; i < m.At.Length; i++)
+        {
+            Vector3 p = m.At[i] + m.Out[i] * swell, n = m.Out[i];
+            if (fit is not null) p = fit(p);
+            _to.At.Add(p);
+            _to.Out.Add(n);
+            _to.Paint.Add(_paint);
+            _to.Lay.Add(surface >= Surface.Garment ? m.Lay[i] : default);
+            _to.Rest.AddRange([p.X, p.Y, p.Z]);
+            _to.RestOut.AddRange([n.X, n.Y, n.Z]);
+            if (!skinned) continue;
+            var t = n.Cross(Mathf.Abs(n.Y) < 0.9f ? Vector3.Up : Vector3.Right).Normalized();
+            for (int k = 0; k < 4; k++) { _to.Bones.Add(m.Bones[i * 4 + k]); _to.Weights.Add(m.Shares[i * 4 + k] / 255f); }
+            _to.Along.AddRange([t.X, t.Y, t.Z, 1]);
+        }
+        for (int i = 0; i < m.Order.Length; i += 3)
+            if (keep is null || keep(m.At[m.Order[i]]) && keep(m.At[m.Order[i + 1]]) && keep(m.At[m.Order[i + 2]]))
+                _to.Order.AddRange([first + m.Order[i], first + m.Order[i + 1], first + m.Order[i + 2]]);
     }
 
     /// <summary>Adds a triangle the right way round for the normals of its corners.</summary>
@@ -214,6 +241,24 @@ public sealed class Shapes
         }
     }
 
+    /// <summary>A flat strap round something, through points on its upper and lower edge.</summary>
+    public void Band(Surface s, Vector3[] top, Vector3[] low, Vector3 middle, float thick, Color tint)
+    {
+        Use(s, top[0], tint, 0, false, 0);
+        int n = top.Length;
+        var ids = new int[n + 1, 4];
+        for (int i = 0; i <= n; i++)
+        {
+            Vector3 a = top[i % n], b = low[i % n], up = (a - b).Normalized(), out_ = (a - middle);
+            out_ = (out_ - up * out_.Dot(up)).Normalized();
+            ids[i, 0] = Dot(a - out_ * thick, (out_ * 0.2f + up).Normalized());
+            ids[i, 1] = Dot(a, (out_ + up * 0.4f).Normalized());
+            ids[i, 2] = Dot(b, (out_ - up * 0.4f).Normalized());
+            ids[i, 3] = Dot(b - out_ * thick, (out_ * 0.2f - up).Normalized());
+        }
+        for (int i = 0; i < n; i++) for (int k = 0; k < 3; k++) Quad(ids[i, k], ids[i + 1, k], ids[i + 1, k + 1], ids[i, k + 1]);
+    }
+
     /// <summary>A sheet over a rectangle, with its height and color given at each point from 0 to 1 across and along.</summary>
     public void Sheet(Surface s, Vector3 corner, Vector3 across, Vector3 along, int nx, int nz, Func<float, float, float> height, Func<float, float, Color> color, float wear = 0)
     {
@@ -265,6 +310,8 @@ public sealed class Shapes
             for (int k = 0; k < around; k++) Quad(ids[i, k], ids[i, k + 1], ids[i + 1, k + 1], ids[i + 1, k]);
     }
 
+    const ulong AtRest = ((ulong)Mesh.ArrayCustomFormat.RgbFloat << (int)Mesh.ArrayFormat.FormatCustom0Shift) | ((ulong)Mesh.ArrayCustomFormat.RgbFloat << (int)Mesh.ArrayFormat.FormatCustom1Shift);
+
     /// <summary>One mesh for each patch, with simpler versions made for use further away.</summary>
     public IEnumerable<ArrayMesh> Meshes(Style style, bool moves = false)
     {
@@ -281,6 +328,12 @@ public sealed class Shapes
                 data[(int)Mesh.ArrayType.TexUV] = l.Lay.ToArray();
                 data[(int)Mesh.ArrayType.Index] = l.Order.ToArray();
                 ulong format = 0;
+                if (Follow is null && l.Rest.Count > 0)
+                {
+                    data[(int)Mesh.ArrayType.Custom0] = l.Rest.ToArray();
+                    data[(int)Mesh.ArrayType.Custom1] = l.RestOut.ToArray();
+                    format = AtRest;
+                }
                 if (Follow is not null)
                 {
                     data[(int)Mesh.ArrayType.Bones] = l.Bones.ToArray();
@@ -288,7 +341,7 @@ public sealed class Shapes
                     data[(int)Mesh.ArrayType.Tangent] = l.Along.ToArray();
                     data[(int)Mesh.ArrayType.Custom0] = l.Rest.ToArray();
                     data[(int)Mesh.ArrayType.Custom1] = l.RestOut.ToArray();
-                    format = ((ulong)Mesh.ArrayCustomFormat.RgbFloat << (int)Mesh.ArrayFormat.FormatCustom0Shift) | ((ulong)Mesh.ArrayCustomFormat.RgbFloat << (int)Mesh.ArrayFormat.FormatCustom1Shift);
+                    format = AtRest;
                 }
                 mesh.AddSurface(Mesh.PrimitiveType.Triangles, data, null, null, style.Paint(surface, moves, Follow is not null), "", format);
             }

@@ -60,14 +60,14 @@ public sealed class GodotWorld : IWorld, IDisposable
     {
         var inward = new Vector3(-normal.X, 0, -normal.Z).Normalized() * 0.02f;
         var from = point + inward + Vector3.Up * 0.1f;
-        var hit = _world.DirectSpaceState.IntersectRay(PhysicsRayQueryParameters3D.Create(from, from + Vector3.Down * 0.2f, 1));
+        using var hit = Cast(from, from + Vector3.Down * 0.2f, []);
         return hit.Count > 0 && hit["normal"].AsVector3().Y > normal.Y ? hit["normal"].AsVector3() : normal;
     }
 
     public bool Fits(Num.Vector3 feet, float halfWidth, float height)
     {
         _probe.Size = new Vector3(halfWidth * 2 - Gap, height - Gap, halfWidth * 2 - Gap);
-        var query = new PhysicsShapeQueryParameters3D { Shape = _probe, Transform = Centre(feet, height), CollisionMask = 1 };
+        using var query = new PhysicsShapeQueryParameters3D { Shape = _probe, Transform = Centre(feet, height), CollisionMask = 1 };
         return _world.DirectSpaceState.IntersectShape(query, 1).Count == 0;
     }
 
@@ -75,7 +75,7 @@ public sealed class GodotWorld : IWorld, IDisposable
 
     public RayHit Ray(Num.Vector3 from, Num.Vector3 to)
     {
-        var hit = Cast(from.G(), to.G(), []);
+        using var hit = Cast(from.G(), to.G(), []);
         if (hit.Count == 0) return default;
         var node = LastRayNode = hit["collider"].As<Node>();
         var material = node.HasMeta("material") ? node.GetMeta("material").AsString() : "";
@@ -84,8 +84,12 @@ public sealed class GodotWorld : IWorld, IDisposable
             material == "" ? float.PositiveInfinity : Thickness(point, (to - from).G().Normalized(), hit["rid"].AsRid()));
     }
 
-    Godot.Collections.Dictionary Cast(Vector3 from, Vector3 to, Godot.Collections.Array<Rid> skip) =>
-        _world.DirectSpaceState.IntersectRay(PhysicsRayQueryParameters3D.Create(from, to, 1, skip));
+    Godot.Collections.Dictionary Cast(Vector3 from, Vector3 to, Godot.Collections.Array<Rid> skip)
+    {
+        // Thousands of these are made a minute. Letting go of them at once keeps the engine from tripping over the leftovers when the game closes.
+        using var query = PhysicsRayQueryParameters3D.Create(from, to, 1, skip);
+        return _world.DirectSpaceState.IntersectRay(query);
+    }
 
     /// <summary>Looks back from beyond the surface to find where the same object ends.</summary>
     float Thickness(Vector3 point, Vector3 along, Rid target)
@@ -93,7 +97,7 @@ public sealed class GodotWorld : IWorld, IDisposable
         var skip = new Godot.Collections.Array<Rid>();
         for (int i = 0; i < 8; i++)
         {
-            var back = Cast(point + along * DeepestLook, point, skip);
+            using var back = Cast(point + along * DeepestLook, point, skip);
             if (back.Count == 0) break;
             if (back["rid"].AsRid() == target) return point.DistanceTo(back["position"].AsVector3());
             skip.Add(back["rid"].AsRid());

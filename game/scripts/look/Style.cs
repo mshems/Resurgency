@@ -105,8 +105,18 @@ public sealed class Style
             Surface.Glass => new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 0.12f, Metallic = 0.3f, MetallicSpecular = 0.8f },
             Surface.Glow => new StandardMaterial3D { VertexColorUseAsAlbedo = true, AlbedoColor = Lamps ? new Color(1, 1, 1) * 3.2f : Colors.White, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded },
             Surface.Leaf => new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 0.75f, CullMode = BaseMaterial3D.CullModeEnum.Disabled, BacklightEnabled = true, Backlight = new("3a4a18") },
+            Surface.Garment => Garment(),
+            >= Surface.Face0 => new StandardMaterial3D { AlbedoTexture = Picture($"face{surface - Surface.Face0}"), VertexColorUseAsAlbedo = true, Roughness = 0.62f, MetallicSpecular = 0.35f },
             _ => Shaded(surface, moves, boned),
         };
+    }
+
+    ShaderMaterial Garment()
+    {
+        var m = new ShaderMaterial { Shader = GD.Load<Shader>("res://look/garment.gdshader") };
+        foreach (var (key, name) in new[] { ("folds", "folds"), ("weave_c", "cloth_c"), ("weave_n", "cloth_n"), ("blend", "blend") }) m.SetShaderParameter(key, Picture(name));
+        m.SetShaderParameter("dust", new Color(Hour.Dust));
+        return m;
     }
 
     ShaderMaterial Shaded(Surface surface, bool moves, bool boned)
@@ -152,7 +162,8 @@ public sealed class Style
         root.AddChild(new DirectionalLight3D
         {
             RotationDegrees = new(-h.Height, h.Turn, 0), LightColor = new(h.Sun), LightEnergy = h.SunPower,
-            ShadowEnabled = true, DirectionalShadowMaxDistance = High ? 70 : 45, ShadowBlur = 1.2f, LightAngularDistance = full ? 0.6f : 0,
+            ShadowEnabled = true, DirectionalShadowMaxDistance = High ? 70 : 45, ShadowBlur = 1.2f, // A sun with a size gives softer shadows further off, but speckles anything held close to the eye.
+            LightAngularDistance = 0,
             DirectionalShadowMode = High ? DirectionalLight3D.ShadowMode.Parallel4Splits : DirectionalLight3D.ShadowMode.Parallel2Splits, ShadowBias = 0.05f, ShadowNormalBias = 2.4f,
         });
         var sky = new ProceduralSkyMaterial

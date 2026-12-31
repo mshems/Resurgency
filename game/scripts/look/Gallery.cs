@@ -9,7 +9,7 @@ namespace Resurgency.Game;
 /// </summary>
 public partial class Gallery(Main game) : Node
 {
-    sealed record Person(Vector3 At, float Facing, bool Foe, float Aim = 1, Stance Stance = Stance.Stand, float Stride = 0, float Pace = 0);
+    sealed record Person(Vector3 At, float Facing, bool Foe, float Aim = 1, Stance Stance = Stance.Stand, float Stride = 0, float Pace = 0, float Slant = 0, float Lowered = 0, float Reload = 0, float Dead = 0);
     sealed record Scene(string Name, Vector3 Eye, Vector3 Target, float Aim, Person[] People, float Fov = 60, bool Gun = true);
 
     static readonly Scene[] Scenes =
@@ -32,6 +32,20 @@ public partial class Gallery(Main game) : Node
         new("depot", new(-15, 1.6f, 37), new(4, 1.3f, 8), 0, [new(new(-9.5f, 0, 31), 0.2f, false, 1), new(new(-2, 0, 17), Mathf.Pi, true, 1)]),
         new("crowd", new(4, 1.6f, 13.2f), new(4, 1, 0), 0,
             [.. Enumerable.Range(0, 32).Select(i => new Person(new(-5 + i % 8 * 2.6f, 0, 9.5f - i / 8 * 4.3f), i, i % 4 != 0, 1, Stance.Stand, i, 2))]),
+        new("soldiers", new(-1.2f, 1.45f, 29.1f), new(-1.2f, 1.0f, 26), 0, [.. Enumerable.Range(0, 4).Select(i => new Person(new(-2.55f + i * 0.9f, 0, 26.6f), Mathf.Pi + (i - 1.5f) * -0.35f, false, i % 2, i == 2 ? Stance.Crouch : Stance.Stand))], 48, false),
+        new("fighters", new(-1.2f, 1.45f, 29.1f), new(-1.2f, 1.0f, 26), 0, [.. Enumerable.Range(0, 4).Select(i => new Person(new(-2.55f + i * 0.9f, 0, 26.6f), Mathf.Pi + (i - 1.5f) * -0.35f, true, i % 2, i == 2 ? Stance.Crouch : Stance.Stand))], 48, false),
+        new("backs", new(-1.2f, 1.45f, 29.1f), new(-1.2f, 1.0f, 26), 0, [.. Enumerable.Range(0, 4).Select(i => new Person(new(-2.55f + i * 0.9f, 0, 26.6f), 0.5f, i > 1, 0.3f, Stance.Stand, i, 3))], 48, false),
+        // One walk cycle each, to check how bodies move.
+        new("walk", new(-1.2f, 1.2f, 30.9f), new(-1.2f, 0.95f, 26), 0, [.. Enumerable.Range(0, 8).Select(i => new Person(new(-4.55f + i * 0.95f, 0, 26.6f), -Mathf.Pi / 2, i % 2 == 1, 1, Stance.Stand, i * Mathf.Tau / 8, 2.2f, 0, 0))], 42, false),
+        new("sprint", new(-1.2f, 1.2f, 30.9f), new(-1.2f, 0.95f, 26), 0, [.. Enumerable.Range(0, 8).Select(i => new Person(new(-4.55f + i * 0.95f, 0, 26.6f), -Mathf.Pi / 2, i % 2 == 1, 0, Stance.Stand, i * Mathf.Tau / 8, 5.6f, 0, 1))], 42, false),
+        new("strafe", new(-1.2f, 1.2f, 30.9f), new(-1.2f, 0.95f, 26), 0, [.. Enumerable.Range(0, 8).Select(i => new Person(new(-4.55f + i * 0.95f, 0, 26.6f), Mathf.Pi, i % 2 == 1, 1, Stance.Stand, i * Mathf.Tau / 8, 2.5f, Mathf.Pi / 2, 0))], 42, false),
+        new("sneak", new(-1.2f, 1.2f, 30.9f), new(-1.2f, 0.95f, 26), 0, [.. Enumerable.Range(0, 8).Select(i => new Person(new(-4.55f + i * 0.95f, 0, 26.6f), -Mathf.Pi / 2, i % 2 == 1, 1, Stance.Crouch, i * Mathf.Tau / 8, 1.4f, 0, 0))], 42, false),
+        new("turning", new(-1.2f, 1.2f, 30.9f), new(-1.2f, 0.95f, 26), 0, [.. Enumerable.Range(0, 8).Select(i => new Person(new(-4.55f + i * 0.95f, 0, 26.6f), Mathf.Pi + i * Mathf.Pi / 28, i % 2 == 1, 1, Stance.Stand, i * Mathf.Tau / 8, 0, 0, 0))], 42, false),
+        new("retreat", new(-1.2f, 1.2f, 30.9f), new(-1.2f, 0.95f, 26), 0, [.. Enumerable.Range(0, 8).Select(i => new Person(new(-4.55f + i * 0.95f, 0, 26.6f), -Mathf.Pi / 2, i % 2 == 1, 1, Stance.Stand, i * Mathf.Tau / 8, 2.2f, Mathf.Pi, 0))], 42, false),
+        new("falling", new(-1.2f, 1.2f, 30.9f), new(-1.2f, 0.95f, 26), 0, [.. Enumerable.Range(0, 8).Select(i => new Person(new(-4.55f + i * 0.95f, 0, 26.6f), -Mathf.Pi / 2, i % 2 == 1, 1, Stance.Stand, 1, i < 4 ? 0 : 3, 0, 0, 0, 0.12f + i % 4 * 0.3f))], 42, false),
+        new("fallen", new(3.5f, 4.2f, 14.5f), new(3.5f, 0, 9.6f), 0, [.. Enumerable.Range(0, 8).Select(i => new Person(new(0.2f + i % 4 * 2.3f, 0, 11.4f - i / 4 * 2.6f), i * 0.8f, i % 2 == 1, 1, Stance.Stand, i, i < 4 ? 0 : 3, 0, 0, 0, 3))], 60, false),
+        new("reloading", new(-1.2f, 1.2f, 30.9f), new(-1.2f, 0.95f, 26), 0, [.. Enumerable.Range(0, 8).Select(i => new Person(new(-4.55f + i * 0.95f, 0, 26.6f), Mathf.Pi + 0.6f, i % 2 == 1, 0, Stance.Stand, 0, 0, 0, 0, 0.06f + i * 0.125f))], 42, false),
+        new("prone", new(-1.2f, 1.6f, 30.9f), new(-1.2f, 0.4f, 26), 0, [.. Enumerable.Range(0, 4).Select(i => new Person(new(-4.2f + i * 2.1f, 0, 26.6f), -Mathf.Pi / 2 - 0.4f, i % 2 == 1, 1, Stance.Prone, i * 1.6f, i * 0.4f))], 42, false),
         new("harbor", new(0.6f, 1.6f, 59), new(-3, 2.6f, 10), 0, [new(new(-5.5f, 0, 45.5f), 0.2f, false, 1), new(new(3.4f, 0, 37), Mathf.Pi, true, 1)], 70),
         new("harbor_crane", new(-10.5f, 1.6f, 10.8f), new(3, 3.2f, -4), 0, [new(new(-4.4f, 0, 5), 0.6f, false, 1, Stance.Crouch), new(new(8.4f, 0, -1.5f), 2, true, 1)], 70),
         new("harbor_lorry", new(7.6f, 1.6f, 36.5f), new(15, 1, 41.5f), 0, [], 60),
@@ -82,6 +96,122 @@ public partial class Gallery(Main game) : Node
         }
     }
 
+    /// <summary>People and weapons in motion, for --write-movie: passing, falling or hands.</summary>
+    async Task Moves(Camera3D eye, Node3D place, GunView gun, Kit kit, Rules rules, string shot)
+    {
+        game.ShowPlace(rules.Map);
+        gun.Visible = shot == "hands";
+        var m = kit.Movement;
+        const float dt = 1 / 30f;
+        async Task Frame() => await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await Frame();
+        if (shot == "hands")
+        {
+            (eye.Position, eye.Fov) = (new(1.6f, 1.6f, 27), 74);
+            var p = PlayerState.Spawn(eye.Position.N(), m);
+            p.Grounded = true;
+            var g = Arms.Fresh(kit).Primary;
+            gun.Settle(p);
+            float shotAt = 0, yaw = 0;
+            static float Toward(float at, float to, float by) => Mathf.MoveToward(at, to, by);
+            for (float t = 0; t < 12.5f; t += dt)
+            {
+                // Stand and look round, walk, aim, fire a burst, reload an empty gun, then run.
+                bool aim = t is > 3.2f and < 5.6f, fire = t is > 4 and < 4.75f, run = t > 9.9f;
+                float pace = t is > 1.6f and < 3.4f ? 2.4f : run ? 5.4f : 0;
+                p.Velocity = p.Velocity with { X = 0, Z = Toward(p.Velocity.Z, -pace, dt * 12) };
+                p.Stride = (p.Stride + Movement.StrideRate(p.Speed) * dt) % Mathf.Tau;
+                eye.Position += new Vector3(0, 0, p.Velocity.Z * dt);
+                p.Position = eye.Position.N();
+                yaw = 0.16f * Mathf.Sin(Mathf.Clamp(t - 0.3f, 0, 1.3f) / 1.3f * Mathf.Tau);
+                eye.Rotation = new(-0.03f, yaw, 0);
+                g.Aim = Toward(g.Aim, aim ? 1 : 0, dt / 0.28f);
+                g.Lowered = Toward(g.Lowered, run ? 1 : 0, dt / 0.3f);
+                if (fire && t > shotAt) { gun.Fired(kit); Effects.Case(place, gun.Gun, Style.Now!); shotAt = t + 60f / kit.Weapon.RoundsPerMinute; }
+                if (t > 4.7f && t < 5.9f) g.Rounds = 0;
+                g.Reload = t is > 6 and < 9.4f ? (t - 6) / 3.4f : 0;
+                gun.Show(g, p, kit, new(yaw, -0.03f), dt);
+                await Frame();
+            }
+            return;
+        }
+        (eye.Position, eye.Fov) = shot == "passing" ? (new Vector3(-1.2f, 1.35f, 31.5f), 60f) : (new Vector3(-1.2f, 1.6f, 31.6f), 50f);
+        eye.LookAt(shot == "passing" ? new(-1.2f, 0.95f, 26) : new(-1.2f, 0.7f, 26));
+        var people = new List<(Figure Figure, Pose Pose, float Start)>();
+        void Add(Vector3 at, float facing, bool foe, float pace, float slant = 0, float height = 0, float aim = 1, float lowered = 0, float start = 0)
+        {
+            var figure = new Figure(people.Count, kit, foe ? 2 : 0);
+            place.AddChild(figure);
+            var way = new Vector3(-Mathf.Sin(facing + slant), 0, -Mathf.Cos(facing + slant));
+            people.Add((figure, new Pose { Position = at.N(), Yaw = facing, Height = height == 0 ? m.StandHeight : height, Aim = aim, Lowered = lowered, Grounded = true, Velocity = (way * pace).N(), Stride = people.Count * 1.3f }, start));
+        }
+        if (shot == "passing")
+        {
+            const float right = -Mathf.Pi / 2;
+            Add(new(-5.2f, 0, 26.4f), right, false, 1.9f);
+            Add(new(-6.6f, 0, 27.3f), right, false, 1.9f, 0, m.CrouchHeight);
+            Add(new(-14.5f, 0, 25.4f), right, false, 5.4f, 0, 0, 0, 1, 0);
+            Add(new(4.4f, 0, 27.0f), Mathf.Pi, true, 2.1f, -Mathf.Pi / 2);
+            Add(new(9.5f, 0, 25.9f), -right, true, 4.4f, 0, 0, 0);
+        }
+        else for (int i = 0; i < 5; i++) Add(new(-4.4f + i * 1.6f + (i == 4 ? 2.6f : 0), 0, 26.4f + i % 2 * 0.5f), i == 4 ? Mathf.Pi / 2 : Mathf.Pi + (i - 2) * 0.3f, i % 2 == 1, i == 4 ? 4.6f : 0, 0, i == 2 ? m.CrouchHeight : 0, 1, 0, 0.5f + i * 0.45f);
+        for (float t = 0; t < (shot == "passing" ? 5 : 4.5f); t += dt)
+        {
+            for (int i = 0; i < people.Count; i++)
+            {
+                var (figure, pose, start) = people[i];
+                bool alive = shot == "passing" || t < start;
+                if (alive)
+                {
+                    pose.Stride = (pose.Stride + Movement.StrideRate(pose.Velocity.Length()) * dt) % Mathf.Tau;
+                    pose.Position += pose.Velocity * dt;
+                    if (shot == "falling" && t + dt >= start) figure.Struck(new Vector3(i % 2 == 0 ? 0.6f : -0.8f, 0, i % 3 == 0 ? -1.5f : 0.5f));
+                    people[i] = (figure, pose, start);
+                }
+                figure.Show(pose, alive, kit, dt);
+            }
+            await Frame();
+        }
+    }
+
+    /// <summary>The weapon and arms on screen, at moments worth checking.</summary>
+    async Task Hands(Camera3D eye, GunView gun, Kit kit, Rules rules, string folder)
+    {
+        game.ShowPlace(rules.Map);
+        (eye.Position, eye.Fov) = (new(1.6f, 1.6f, 21.5f), 74);
+        eye.LookAt(new(1.6f, 1.4f, 9.5f));
+        var state = PlayerState.Spawn(default, kit.Movement);
+        state.Grounded = true;
+        async Task Take(string name, float aim = 0, float lowered = 0, float reload = 0, float away = 0, float blocked = 0, float pace = 0, float stride = 0, float fired = 0, bool empty = false, float lean = 0)
+        {
+            var arms = Arms.Fresh(kit);
+            var g = arms.Primary;
+            (g.Aim, g.Lowered, g.Away, g.Blocked) = (aim, lowered, away, blocked);
+            if (empty) g.Rounds = 0;
+            var p = state;
+            (p.Velocity, p.Stride, p.Lean) = (new System.Numerics.Vector3(0, 0, -pace), stride, lean);
+            gun.Settle(p);
+            for (int i = 0; i < 60; i++) gun.Show(g, p, kit, default, 0.05f);
+            for (float r = 0.01f; r < reload; r += 0.01f) gun.Show(g with { Reload = r }, p, kit, default, 0.025f);
+            g.Reload = reload;
+            if (fired > 0) { gun.Fired(kit); for (float t = 0; t < fired; t += 0.01f) gun.Show(g, p, kit, default, 0.01f); }
+            else gun.Show(g, p, kit, default, 0.016f);
+            for (int i = 0; i < 3; i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            GetViewport().GetTexture().GetImage().SavePng($"{folder}/hands_{name}.png");
+        }
+        await Take("00hip");
+        await Take("01walk", pace: 2.5f, stride: 1.5f);
+        await Take("02sprint", lowered: 1, pace: 5.6f, stride: 1.5f);
+        await Take("03aim", aim: 1);
+        await Take("04raising", aim: 0.5f);
+        await Take("05fired", fired: 0.03f);
+        await Take("06firedaim", aim: 1, fired: 0.03f);
+        await Take("07away", away: 0.5f);
+        await Take("08blocked", blocked: 1);
+        for (int i = 0; i < 8; i++) await Take($"1{i}reload", reload: 0.08f + i * 0.12f);
+        for (int i = 0; i < 3; i++) await Take($"2{i}empty", reload: 0.72f + i * 0.07f, empty: true);
+    }
+
     async Task Run()
     {
         var args = OS.GetCmdlineUserArgs();
@@ -101,9 +231,11 @@ public partial class Gallery(Main game) : Node
         eye.AddChild(gun);
         gun.Rebuild(kit, Figure.Cloth(1));
         if (args.Contains("--tour")) { await Tour(eye, place, kit, rules); return; }
+        if (Array.IndexOf(args, "--moves") is >= 0 and var shot) { await Moves(eye, place, gun, kit, rules, args[shot + 1]); return; }
+        if (args.Contains("--hands")) { await Hands(eye, gun, kit, rules, folder); return; }
         foreach (var scene in Scenes)
         {
-            if (only == "" && scene.Name == "crowd") continue;
+            if (only == "" && scene.Name is "crowd" or "walk" or "sprint" or "strafe" or "sneak" or "turning" or "retreat" or "falling" or "fallen" or "reloading" or "prone") continue;
             if (only != "" && !only.Split(',').Contains(scene.Name)) continue;
             var map = scene.Name == "depot" ? "match.depot" : scene.Name.StartsWith("harbor") ? "match.harbor_skirmish" : "match.market";
             if (map != shown) { game.ShowPlace(Rules.Build(rules.Store, shown = map).Map); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
@@ -116,9 +248,11 @@ public partial class Gallery(Main game) : Node
                 place.AddChild(figure);
                 figure.Show(new Pose
                 {
-                    Position = p.At.N(), Yaw = p.Facing, Height = p.Stance == Stance.Crouch ? m.CrouchHeight : m.StandHeight, Aim = p.Aim, Lowered = 0, Stride = p.Stride, Grounded = true,
-                    Velocity = (new Vector3(-Mathf.Sin(p.Facing), 0, -Mathf.Cos(p.Facing)) * p.Pace).N(),
+                    Position = p.At.N(), Yaw = p.Facing, Height = p.Stance switch { Stance.Crouch => m.CrouchHeight, Stance.Prone => m.ProneHeight, _ => m.StandHeight }, Aim = p.Aim, Lowered = p.Lowered, Reload = p.Reload, Stride = p.Stride, Grounded = true,
+                    Velocity = (new Vector3(-Mathf.Sin(p.Facing + p.Slant), 0, -Mathf.Cos(p.Facing + p.Slant)) * p.Pace).N(),
                 }, true, kit, 0.016f);
+                if (p.Dead > 0) { figure.Struck(new Vector3(p.Pace > 0 ? 1.2f : -1.8f, 0, 0.2f)); if (GetTree().GetFrame() < 5) await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame); }
+                for (float dead = 0; dead < p.Dead; dead += 0.0166f) figure.Show(default, false, kit, 0.0166f);
             }
             eye.Position = scene.Eye;
             eye.LookAt(scene.Target);
