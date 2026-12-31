@@ -21,6 +21,16 @@
     "reinforcements": 4,
     "reinforcements_per_extra_player": 3,
     "bot_respawn_s": 7,
+    // Once a point falls the bots may come back for it, a while later and for this long. The share is how many, next to its defenders.
+    "counter_chance": 0.7,
+    "counter_delay_s": 10,
+    "counter_s": 45,
+    "counter_share": 0.5,
+    // Respawns earned by keeping the point.
+    "respawns_per_hold": 2,
+    // People on the players' side, with bots in the places nobody takes. 0 leaves such bots out.
+    "team_size": 0,
+    "team_respawn_s": 25,
     "bot": "bot.regular",
     // Defenders arrive at "from" and hold the point. Players who take it come back at "spawn".
     "points": [

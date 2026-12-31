@@ -93,6 +93,6 @@ public partial class CoOp(Main game) : Node
     {
         GD.Print($"COOP {client.Rules!.MatchId} {(_end == Phase.None ? "stopped" : _end.ToString().ToLowerInvariant())} after {_ticks / 60} s: {_taken} points taken{(client.Round.Skirmish is { } s ? $" ({(client.Round.WonBy(client.Me!.Team) ? "our" : "their")} side ahead, points {string.Join("", s.Points.Select(p => p.Owner))}, waves {s.Waves1} and {s.Waves2}, side {client.Me.Team})" : "")}, {client.Me!.Kills} kills, {client.Me.Deaths} deaths; {_threw} grenades thrown at us, {_caught} reached us for {_hurt:0} damage; {(_shaken * 6000 / Math.Max(1, _ticks)):0}% shaken on average; {_smokes} smokes from bots");
         SetPhysicsProcess(false);
-        GetTree().Quit();
+        GetTree().Leave();
     }
 }

@@ -1,0 +1,10 @@
+// Bots that fill empty places on the players' side in co-op. Level 0 keeps them out of the list of difficulties.
+{
+  "id": "bot.teammate",
+  "extends": ["bot.regular"],
+  "name": "Teammate",
+  "level": 0,
+  "loadouts": ["loadout.rifleman", "loadout.gunner", "loadout.raider"],
+  "bravery": 0.7,
+  "spread_m": 5
+}

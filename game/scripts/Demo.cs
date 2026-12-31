@@ -18,8 +18,8 @@ public partial class Demo(Main game) : Node
         game.ShowForShot(false);
         game.Script = Steer;
         try { await Run(); }
-        catch (Exception e) { GD.PrintErr(e); GetTree().Quit(1); return; }
-        GetTree().Quit();
+        catch (Exception e) { GD.PrintErr(e); GetTree().Leave(1); return; }
+        GetTree().Leave();
     }
 
     /// <summary>Turns toward the look target like a hand on a mouse, so recoil still shows.</summary>

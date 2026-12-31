@@ -262,7 +262,7 @@ public sealed class GameClient : IDisposable
             case ToClient.Round:
             {
                 var before = Round;
-                Round = new((Phase)r.GetByte(), r.GetByte(), r.GetFloat(), r.GetBool(), r.GetFloat(), r.GetUShort(), r.GetByte(), r.GetFloat());
+                Round = new((Phase)r.GetByte(), r.GetByte(), r.GetFloat(), r.GetBool(), r.GetFloat(), r.GetUShort(), r.GetByte(), r.GetFloat(), Holding: r.GetBool());
                 if (r.GetByte() is > 0 and var points)
                 {
                     var held = new PointState[points];

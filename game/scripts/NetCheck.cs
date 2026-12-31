@@ -64,6 +64,6 @@ public partial class NetCheck(Main game, string role) : Node
     {
         GD.Print($"NETCHECK {role} {(passed ? "PASSED" : "FAILED")}: {detail}");
         SetPhysicsProcess(false);
-        GetTree().Quit(passed ? 0 : 1);
+        GetTree().Leave(passed ? 0 : 1);
     }
 }

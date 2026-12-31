@@ -97,6 +97,7 @@ public partial class Main : Node3D
 
     public override void _Ready()
     {
+        GetTree().AutoAcceptQuit = false;
         AddLight();
         AddChild(_place);
         BuildPlace(null);
@@ -124,8 +125,8 @@ public partial class Main : Node3D
         _hud.Visible = false;
         _world = new GodotWorld(GetWorld3D());
 
-        _menu.Solo += () => { (_match, _level, _bots) = (_menu.Match, _menu.Level, _menu.Bots); Start(hosting: false); };
-        _menu.Host += () => { (_match, _level, _bots) = (_menu.Match, _menu.Level, _menu.Bots); Start(hosting: true); };
+        _menu.Solo += () => { (_match, _level, _bots, _team) = (_menu.Match, _menu.Level, _menu.Bots, _menu.Team); Start(hosting: false); };
+        _menu.Host += () => { (_match, _level, _bots, _team) = (_menu.Match, _menu.Level, _menu.Bots, _menu.Team); Start(hosting: true); };
         _menu.OfferMatches(ConfigFolder);
         _menu.Join += () => { var (host, port) = _menu.Address; Connect(host, port, _menu.PlayerName, _menu.Password); };
         _menu.Resume += Resume;
@@ -145,6 +146,7 @@ public partial class Main : Node3D
         _match = Value("--match");
         _level = Value("--level");
         int.TryParse(Value("--bots"), out _bots);
+        if (int.TryParse(Value("--team"), out var team)) _team = team;
         if (OS.GetCmdlineUserArgs().Length == 0) _wanted = _menu.SavedKit;
         if (args.Contains("--selftest") || args.Contains("--shots") || args.Contains("--demo") || args.Contains("--duel") || args.Contains("--soundtour") || args.Contains("--soundcheck") || args.Contains("--assault") && !args.Contains("--connect")) Start(hosting: false);
         if (args.Contains("--selftest") || args.Contains("--shots")) AddChild(new SelfTest(this, args.Contains("--shots")));
@@ -156,11 +158,21 @@ public partial class Main : Node3D
         if (Value("--netcheck") is { Length: > 0 } role) AddChild(new NetCheck(this, role));
     }
 
+    public override void _Notification(int what)
+    {
+        if (what == NotificationWMCloseRequest) GetTree().Leave();
+    }
+
     public override void _ExitTree()
+    {
+        HangUp();
+        _world.Dispose();
+    }
+
+    public void HangUp()
     {
         _client?.Dispose();
         _server?.Dispose();
-        _world.Dispose();
     }
 
     /// <summary>Puts up the map the server is playing, or the test yard when it names none.</summary>
@@ -196,7 +208,7 @@ public partial class Main : Node3D
     // ---- Starting and leaving a match ----
 
     string _match = "", _level = "";
-    int _bots;
+    int _bots, _team = -1;
 
     void Start(bool hosting)
     {
@@ -205,7 +217,7 @@ public partial class Main : Node3D
             _server = new GameServer(new()
             {
                 Port = hosting ? Protocol.DefaultPort : 0, Password = hosting ? _menu.Password : "", MaxPlayers = hosting ? 16 : 2,
-                ConfigFolder = ConfigFolder, Match = _match, Level = _level, Bots = _bots, Report = OS.GetCmdlineUserArgs().Contains("--report"), Log = line => GD.Print(line),
+                ConfigFolder = ConfigFolder, Match = _match, Level = _level, Bots = _bots, Team = _team, Report = OS.GetCmdlineUserArgs().Contains("--report"), Log = line => GD.Print(line),
             });
         }
         catch (Exception e) when (e is ConfigException or IOException)
@@ -353,9 +365,20 @@ public partial class Main : Node3D
         if (now.Phase == Phase.Ready && now.NextIn <= 3 && Math.Ceiling(now.NextIn) < Math.Ceiling(before.NextIn)) _sounds.Play("beep");
         if (now.Phase == Phase.Live && before.Phase == Phase.Ready) _sounds.Play("horn");
         if (now.Phase == Phase.Live && before.Phase != Phase.Live) _hud.Announce($"Take point {points[0].Name}: {points[0].Title}");
+        else if (now.Phase == Phase.Live && now.Holding && !before.Holding)
+        {
+            _hud.Announce($"{points[now.Point].Title} taken. Hold it, they are coming back!");
+            _sounds.Play("horn");
+            if (Playing) { _arms.Resupply(_kit); _hud.Say("Magazines and grenades restocked"); }
+        }
+        else if (now.Phase == Phase.Live && before.Holding && !now.Holding && now.Point == before.Point)
+        {
+            _hud.Announce($"{points[now.Point].Title} is lost. Take it again");
+            _sounds.Play("horn");
+        }
         else if (now.Phase == Phase.Live && now.Point > before.Point)
         {
-            _hud.Announce($"{points[before.Point].Title} taken. Next: {points[now.Point].Name}, {points[now.Point].Title}");
+            _hud.Announce($"{points[before.Point].Title} {(before.Holding ? "held" : "taken")}. Next: {points[now.Point].Name}, {points[now.Point].Title}");
             _sounds.Play("horn");
             if (Playing) { _arms.Resupply(_kit); _hud.Say("Magazines and grenades restocked"); }
         }
@@ -365,16 +388,16 @@ public partial class Main : Node3D
     void OnSkirmish(SkirmishStats stats, RoundState before, RoundState now)
     {
         if (now.Phase == Phase.Ready && before.Phase != Phase.Ready) { ClearRounds(); _hud.Announce("", 0); }
-        if (now.Phase == Phase.Ready && now.NextIn <= 3 && Math.Ceiling(now.NextIn) < Math.Ceiling(before.NextIn)) _sounds.Play("click");
-        if (now.Phase == Phase.Live && before.Phase == Phase.Ready) { _sounds.Play("steel"); _hud.Announce("Hold every point, or outlast the other side"); }
-        if (now.Over && before.Phase == Phase.Live) { _hud.Announce("", 0); _hud.Big = ""; _sounds.Play("steel"); }
+        if (now.Phase == Phase.Ready && now.NextIn <= 3 && Math.Ceiling(now.NextIn) < Math.Ceiling(before.NextIn)) _sounds.Play("beep");
+        if (now.Phase == Phase.Live && before.Phase == Phase.Ready) { _sounds.Play("horn"); _hud.Announce("Hold every point, or outlast the other side"); }
+        if (now.Over && before.Phase == Phase.Live) { _hud.Announce("", 0); _hud.Big = ""; _sounds.Play("horn"); }
         if (now.Phase != Phase.Live || before.Skirmish is not { } old || now.Skirmish is not { } s || old.Points.Length != s.Points.Length) return;
         for (int i = 0; i < s.Points.Length; i++)
         {
             if (s.Points[i].Owner == old.Points[i].Owner || before.Phase != Phase.Live) continue;
             bool ours = s.Points[i].Owner == _client!.Me?.Team;
             _hud.Announce($"{(ours ? "Your side has" : $"The {stats.Sides[s.Points[i].Owner - 1].Name} have")} taken {stats.Points[i].Name}: {stats.Points[i].Title}");
-            _sounds.Play("steel");
+            _sounds.Play("horn");
             if (ours && Playing) { _arms.Resupply(_kit); _hud.Say("Magazines and grenades restocked"); }
         }
     }
@@ -467,7 +490,8 @@ public partial class Main : Node3D
                     case Key.F1: _hud.DetailsVisible = !_hud.DetailsVisible; DrawTrails = _hud.DetailsVisible; break;
                     case Key.F3 when _server is not null: LookDown(_overhead is null); break;
                     case Key.F2: DrawTrails = !DrawTrails; break;
-                    case >= Key.Key1 and <= Key.Key9 when Over: Vote(key.PhysicalKeycode - Key.Key1); break;
+                    case >= Key.Key1 and <= Key.Key9 when Over: Vote(_client!.Rules!.Rounds, key.PhysicalKeycode - Key.Key1); break;
+                    case >= Key.F5 and <= Key.F12 when Over: Vote(_levels, key.PhysicalKeycode - Key.F5); break;
                     case Key.Key1: _weaponPressed = 1; break;
                     case Key.Key2: _weaponPressed = 2; break;
                     case Key.J when playing: _client.ChangeSide(); break;
@@ -482,10 +506,9 @@ public partial class Main : Node3D
     IReadOnlyList<(string Id, string Name)> _levels = [];
 
     /// <summary>Asks for the next match or difficulty, by its place in the list on the results screen.</summary>
-    void Vote(long choice)
+    void Vote(IReadOnlyList<(string Id, string Name)> choices, long choice)
     {
-        var choices = _client!.Rules!.Rounds.Concat(_levels).ToList();
-        if (choice < choices.Count) _client.Vote(choices[(int)choice].Id);
+        if (choice < choices.Count) _client!.Vote(choices[(int)choice].Id);
     }
 
     Command ReadInput()
@@ -733,7 +756,7 @@ public partial class Main : Node3D
             var kit = _client.Rules!.KitOrFirst(p.Loadout);
             if (!_figures.TryGetValue(p.Id, out var entry))
             {
-                entry = (new Figure(p.Id, kit, p.Team, p.Team != 0 && p.Team == _client.Me!.Team ? p.Name : "", Uniform(p.Team)), p.Loadout);
+                entry = (new Figure(p.Id, kit, p.Team, p.Team != 0 && p.Team == _client.Me!.Team ? p.Name : "", Uniform(p.Team) ?? (p.Team == 1 && p.Id >= Protocol.FirstBot ? "4a6f8a" : null)), p.Loadout);
                 AddChild(entry.Figure);
                 _figures[p.Id] = entry;
             }
@@ -840,6 +863,11 @@ public partial class Main : Node3D
     {
         if (round.Phase != Phase.Live || round.Point >= assault.Points.Length) return "";
         var point = assault.Points[round.Point];
+        if (round.Holding)
+        {
+            var threat = round.Contested ? "they are inside, clear them out" : round.Progress > 0 ? $"they are taking it back, {round.Progress * 100:0}%" : round.BotsLeft == 0 ? "hold it, they are on their way" : "hold it";
+            return $"{point.Name}  {point.Title}: {threat}\nHold for {Math.Ceiling(round.NextIn):0} s     Respawns {round.Respawns}{(round.BotsLeft > 0 ? $"     Bots {round.BotsLeft}" : "")}";
+        }
         var state = round.Contested ? "contested, clear the bots out" : round.Progress > 0 ? $"taking, {round.Progress * 100:0}%" : "get inside the ring";
         return $"{point.Name}  {point.Title}: {state}\n{(int)round.TimeLeft / 60}:{(int)round.TimeLeft % 60:00}     Respawns {round.Respawns}     Bots {round.BotsLeft}";
     }
@@ -868,19 +896,18 @@ public partial class Main : Node3D
             .AppendLine(Table())
             .AppendLine();
         var rounds = _client.Rules.Rounds;
-        string Choices(string title, IEnumerable<(string Id, string Name)> list, int from, string now)
+        string Choices(string title, IReadOnlyList<(string Id, string Name)> list, string key, int first, int most, string now)
         {
             var text = new StringBuilder().AppendLine(title);
-            foreach (var (id, name) in list)
+            foreach (var (i, (id, name)) in list.Take(most).Index())
             {
-                if (++from > 9) break;
                 var votes = _client.Votes.Values.Count(v => v.Match == id || v.Level == id);
                 var (match, level) = _client.Votes.GetValueOrDefault(_client.Me!.Id);
-                text.AppendLine($"{(match == id || level == id ? ">" : " ")} {from}  {name + (now == name ? "  (now)" : ""),-40}{(votes == 0 ? "" : votes == 1 ? "1 vote" : $"{votes} votes")}");
+                text.AppendLine($"{(match == id || level == id ? ">" : " ")} {key}{first + i}  {name + (now == name ? "  (now)" : ""),-40}{(votes == 0 ? "" : votes == 1 ? "1 vote" : $"{votes} votes")}");
             }
             return text.ToString();
         }
-        text.AppendLine(Beside([Choices("NEXT MATCH   press a number to vote", rounds, 0, _client.Rules.Match.Name), Choices("BOTS", _levels, rounds.Count, _client.Level)]));
+        text.AppendLine(Beside([Choices("NEXT MATCH   press a number to vote", rounds, "", 1, 9, _client.Rules.Match.Name), Choices("BOTS   F5 and up", _levels, "F", 5, 8, _client.Level)]));
         return text.Append($"\nStarts in {Math.Max(0, Math.Ceiling(round.NextIn)):0}. Without votes nothing changes.").ToString();
     }
 

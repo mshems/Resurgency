@@ -14,20 +14,13 @@ public partial class Sounds : Node
     // Each bus sends to an earlier one, as the engine requires.
     const string World = "World", Loud = "Shots", Soft = "Soft", Corner = "Corner", Behind = "Behind", Signals = "Signals";
 
-    /// <summary>
-    /// One of the sounds that can play at a time. It has two players that take turns, because one that was just stopped must be left alone
-    /// until the engine's audio thread has seen it stop: giving it a new sound at once can corrupt memory.
-    /// </summary>
     sealed class Voice
     {
-        public required AudioStreamPlayer3D Player, Spare;
-        public ulong Swapped;                   // real milliseconds, as the audio thread keeps real time
+        public required AudioStreamPlayer3D Player;
         public double At = double.MaxValue;     // when a sound still on its way arrives
     }
 
     /// <summary>What was last heard from one person.</summary>
-    const ulong Settle = 60;
-
     sealed class Person { public float Reload, Height; public bool Alive = true; public double Echoed; }
 
     readonly Dictionary<string, AudioStream[]> _files = [];
@@ -57,7 +50,8 @@ public partial class Sounds : Node
     (float Open, float Street, float Room) _around = (1, 0, 0);
     int _probe;
     float _dull, _aim, _volume = 1;
-    bool _listening, _resting;
+    bool _listening;
+    ulong _lastFrame;
 
     /// <summary>Counts for the tests: sounds started, by file name.</summary>
     public Dictionary<string, int> Heard { get; } = [];
@@ -73,7 +67,6 @@ public partial class Sounds : Node
     public override void _Ready()
     {
         ProcessPriority = 100;  // after the camera has moved
-        GetTree().AutoAcceptQuit = false;
         BuildBuses();
         foreach (var file in ResourceLoader.ListDirectory("res://sounds"))
         {
@@ -134,16 +127,15 @@ public partial class Sounds : Node
         SetMaster();
         if (_voices.Length != (int)mix.Voices)
         {
-            foreach (var v in _voices) { v.Player.QueueFree(); v.Spare.QueueFree(); }
+            foreach (var v in _voices) v.Player.QueueFree();
             _book = new((int)mix.Voices);
             _voices = new Voice[(int)mix.Voices];
             for (int i = 0; i < _voices.Length; i++)
             {
                 // Loudness over distance is worked out here, so the engine only does left and right.
-                AudioStreamPlayer3D Make() => new() { AttenuationModel = AudioStreamPlayer3D.AttenuationModelEnum.Disabled, AttenuationFilterCutoffHz = 20500, MaxDb = 6, PanningStrength = 1.1f };
-                _voices[i] = new() { Player = Make(), Spare = Make() };
-                AddChild(_voices[i].Player);
-                AddChild(_voices[i].Spare);
+                var player = new AudioStreamPlayer3D { AttenuationModel = AudioStreamPlayer3D.AttenuationModelEnum.Disabled, AttenuationFilterCutoffHz = 20500, MaxDb = 6, PanningStrength = 1.1f };
+                AddChild(player);
+                _voices[i] = new() { Player = player };
             }
         }
         foreach (var name in mix.Sounds.Keys)
@@ -176,7 +168,7 @@ public partial class Sounds : Node
 
     void Mine(string name, float db, float pitch, string bus)
     {
-        if (_resting || Pick(name) is not { } stream) return;
+        if (Pick(name) is not { } stream) return;
         if (!_own.TryGetValue(name, out var hand))
         {
             var many = new AudioStreamPolyphonic { Polyphony = 8 };
@@ -220,11 +212,7 @@ public partial class Sounds : Node
         int i = _book.Take(_now, wait + stream.GetLength() / pitch, db + priority);
         if (i < 0) return -1;
         var voice = _voices[i];
-        var clock = Time.GetTicksMsec();
-        // Cut off again within a few frames: keep what is playing. This needs a crowd firing all at once.
-        if (voice.Swapped > 0 && clock < voice.Swapped + Settle) return -1;
         voice.Player.Stop();
-        (voice.Player, voice.Spare, voice.Swapped) = (voice.Spare, voice.Player, clock);
         (voice.Player.Stream, voice.Player.VolumeDb, voice.Player.PitchScale, voice.Player.Bus) = (stream, db, pitch, bus);
         voice.Player.GlobalPosition = distance < 0.3f ? _ear + Vector3.Down * 0.3f : at;
         if (wait < 0.012f) { voice.At = double.MaxValue; voice.Player.Play(); }
@@ -447,7 +435,6 @@ public partial class Sounds : Node
     /// <summary>Call every frame while in a match, with where the ear is.</summary>
     public void Listen(Vector3 ear, float shaken, float dt)
     {
-        if (_resting) return;
         _ear = ear;
         if (!_listening)
         {
@@ -498,25 +485,14 @@ public partial class Sounds : Node
         for (int i = 0; i < _voices.Length; i++) { _voices[i].Player.Stop(); _voices[i].At = double.MaxValue; _book.Free(i); }
     }
 
-    /// <summary>Stops all sound and gives the audio thread time to notice, before the game closes.</summary>
-    public async Task Rest()
-    {
-        Hush();
-        foreach (var hand in _own.Values) hand.Player.Stop();
-        _resting = true;
-        for (var from = Time.GetTicksMsec(); Time.GetTicksMsec() < from + 2 * Settle;) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-    }
-
-    public override async void _Notification(int what)
-    {
-        if (what != NotificationWMCloseRequest) return;
-        await Rest();
-        GetTree().Quit();
-    }
-
     public override void _Process(double delta)
     {
         _now += delta;
+        // The engine frees a sound's old volumes two frames after a change, even if its audio thread is still reading them.
+        // That needs frames shorter than a mix, as in fast-forward test runs, so there wait for the mix to finish.
+        var clock = Time.GetTicksUsec();
+        if (clock < _lastFrame + 4000) { AudioServer.Lock(); AudioServer.Unlock(); }
+        _lastFrame = clock;
         foreach (var v in _voices)
             if (v.At <= _now) { v.At = double.MaxValue; v.Player.Play(); }
         for (int i = _later.Count - 1; i >= 0; i--)
