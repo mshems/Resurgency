@@ -214,7 +214,7 @@ public static class Hitbox
             if (back > 0) _stand = Stand.Mix(_stand, Reverse(Pick(-p.Stride, bent, move)), back);
             // Feet on the ground stay where they are: the clip's steps stretch to the speed.
             float pace = float.Lerp(Pace(_speed), Moves.Sneak.Pace, bent);
-            _reach = move * Math.Clamp((0.45f + 0.25f * _speed) / MathF.PI / pace, 0.5f, 1.35f) + 1 - move;
+            _reach = move * Math.Clamp(Movement.StepLength(_speed, _speed > 0.01f ? -_going.Z : 1) / MathF.PI / pace, 0.5f, 1.35f) + 1 - move;
 
             // The planted feet, and one foot after the other stepping round.
             float turn = p.Yaw / Pivot, whole = MathF.Floor(turn), part = turn - whole, still = _still * (p.Grounded ? 1 : 0);
