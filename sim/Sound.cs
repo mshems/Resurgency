@@ -27,6 +27,8 @@ public sealed class GunSound
 
 public sealed class ShotStats
 {
+    /// <summary>Uses recordings of real guns where there are any (the files that start with real_), otherwise the made-up ones.</summary>
+    public bool Recorded { get; init; } = true;
     /// <summary>Your own weapon, and everyone else's heard from within reach.</summary>
     [Limits(-60, 12)] public float OwnDb { get; init; } = -5;
     [Limits(-60, 12)] public float OthersDb { get; init; } = -2;

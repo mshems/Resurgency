@@ -6,6 +6,7 @@ namespace Resurgency.Game;
 /// <summary>
 /// Plays every kind of sound in the test yard, one scene after another.
 /// To record it:  godot --path game --fixed-fps 60 --write-movie out.avi -- --soundtour   (add --blind to record only the sound, quickly)
+/// To compare recorded and made-up guns, add --guns recorded or --guns made
 /// To check it:   godot --headless --path game --fixed-fps 60 -- --soundcheck
 /// </summary>
 public partial class SoundTour(Main game, bool check) : Node
@@ -28,7 +29,9 @@ public partial class SoundTour(Main game, bool check) : Node
             (c.Yaw, c.Pitch) = (next.X, next.Y);
             return c;
         };
-        try { await Run(); if (check) await Crowd(); }
+        var args = OS.GetCmdlineUserArgs();
+        int guns = Array.IndexOf(args, "--guns");
+        try { if (guns >= 0) await Guns(args.ElementAtOrDefault(guns + 1) != "made"); else await Run(); if (check) await Crowd(); }
         catch (Exception e) { GD.PrintErr(e); _failed++; }
         _other?.Dispose();
         if (check) GD.Print(_failed == 0 ? "SOUNDCHECK PASSED" : $"SOUNDCHECK FAILED: {_failed}");
@@ -89,6 +92,37 @@ public partial class SoundTour(Main game, bool check) : Node
     async Task Single(int times, float gap, Command keys)
     {
         for (int i = 0; i < times; i++) { await Do(0.05f, keys with { Fire = true }); await Do(gap, keys); }
+    }
+
+    /// <summary>The same shots with either set of gun sounds.</summary>
+    async Task Guns(bool recorded)
+    {
+        Sounds.Recorded = recorded;
+        var set = recorded ? "RECORDED" : "MADE UP";
+        var aim = new Command { Aim = true };
+        foreach (var (loadout, what, burst) in new[] { ("rifleman", "carbine", 0.7f), ("marksman", "marksman rifle", 0f), ("pointman", "shotgun", 0f), ("raider", "submachine gun", 0.6f), ("gunner", "machine gun", 0.9f) })
+        {
+            await Loadout(loadout);
+            Cut($"{set}: {what}", new(0, 0, 4));
+            await Do(0.7f, aim);
+            await Single(2, 0.6f, aim);
+            if (burst > 0) await Do(burst, aim with { Fire = true });
+            await Do(0.9f, aim);
+        }
+        await Loadout("rifleman");
+        _other = new Sparring(game, "Sparring partner", "loadout.rifleman");
+        for (int i = 0; i < 6000 && !_other.Alive; i++) await Tick();
+        foreach (var metres in new[] { 10, 45, 98 })
+        {
+            Cut($"{set}: a carbine {metres} m away", new(32, 0, 0.8f));
+            _other.Place(new(33.2f, 0, 0.8f - metres));
+            _other.Keys = new() { Yaw = Mathf.Pi / 2, Aim = true };
+            Aim(new(33.2f, 1.4f, 0.8f - metres));
+            await Do(0.6f, default);
+            for (int n = 0; n < 4; n++) { _other.Keys.Fire = n != 1; await Do(n == 3 ? 0.35f : n == 1 ? 0.55f : 0.05f, aim); }
+            _other.Keys.Fire = false;
+            await Do(1.2f, aim);
+        }
     }
 
     async Task Run()
