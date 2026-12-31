@@ -1,0 +1,9 @@
+{
+  "id": "piece.pelvis_guard",
+  "name": "Pelvis guard",
+  "covers": ["pelvis"],
+  "rating": 18,
+  "weight_kg": 1.0,
+  // Only for show.
+  "look": { "pad_mm": 30, "tint": "3a4036" }
+}

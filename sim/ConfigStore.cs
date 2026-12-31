@@ -107,6 +107,13 @@ public sealed class ConfigStore
     /// <summary>Builds any single stats object by id.</summary>
     public T Build<T>(string id) => Finish<T>(Merge(id, null, []));
 
+    public Armor BuildArmor(string id, string? askedFrom = null)
+    {
+        var armor = Finish<ArmorStats>(Merge(id, askedFrom, []));
+        var from = _sources[id].At("pieces");
+        return new(armor.Name, [.. armor.Pieces.Select(p => Finish<PieceStats>(Merge(p, from, [])))]);
+    }
+
     public Kit BuildKit(string loadoutId) => BuildKit(loadoutId, out _);
 
     /// <summary>Builds a loadout. <paramref name="origins"/> maps each stat of the primary weapon to the places that set it.</summary>
@@ -132,7 +139,7 @@ public sealed class ConfigStore
         var first = Arm(loadout.Primary, "primary", at, sidearm: false);
         var second = loadout.Sidearm is null ? default : Arm(loadout.Sidearm, "sidearm", at, sidearm: true);
         var movement = Finish<MovementStats>(Merge(loadout.Movement, at("movement"), []));
-        var armor = Finish<ArmorStats>(Merge(loadout.Armor, at("armor"), []));
+        var armor = BuildArmor(loadout.Armor, at("armor"));
         var carried = loadout.GearWeightKg + armor.WeightKg + first.Stats.WeightKg + (second.Stats?.WeightKg ?? 0);
         origins = first.Origins;
         return new Kit(id, loadout.Name, loadout.Primary.Weapon, movement, first.Stats, first.Ammo, armor, first.Attachments, carried)

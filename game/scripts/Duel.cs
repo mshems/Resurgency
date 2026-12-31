@@ -330,6 +330,8 @@ public partial class Duel(Main game) : Node
         await Wait(1.2f);
         screen.Change(kit = kit with { Primary = Gun("harrow_carbine", "light_rifle_ap", "dot_sight", "extended_magazine_light", "foregrip") });
         await Wait(1.2f);
+        screen.Change(kit = kit with { Armor = "armor.heavy_plate" });
+        await Wait(2.2f);
         screen.Change(kit = kit with { Armor = "armor.soft" });
         await Wait(1.6f);
         game.Menu.Visible = false;
@@ -360,6 +362,19 @@ public partial class Duel(Main game) : Node
         await Do(0.05f, new() { Weapon = 1 });
         await Do(1.2f, default);
         GD.Print($"Loadouts: bare dummy {(bare.Alive ? "standing" : "down")}, sidearm used, holding {game.Kit.Weapon.Name}");
+
+        await Loadout("loadout.rifleman");
+        Cut("Armor by body part: none, light, medium, heavy", new(43, 0, -10.6f));
+        await Do(2.6f, new() { Weapon = 2 });
+        game.Caption = "A pistol to the head: helmets stop it (o)";
+        foreach (var dummy in game.Client!.Players.Values.Where(p => p.Id is >= 200 and < 204).OrderBy(p => p.Id))
+        {
+            Aim(Hitbox.Parts(dummy.Track.At(game.Now), game.Kit.Movement)[0].Centre.G());
+            await Do(0.7f, aim);
+            await Do(0.05f, aim with { Fire = true });
+            await Do(0.45f, aim);
+            GD.Print($"Loadouts: pistol to the head, {dummy.Name}: {dummy.Health:0} health left");
+        }
 
         await Loadout("loadout.marksman");
         Cut("A second caliber: marksman rifle with a 3x scope", new(32, 0, 0.5f));

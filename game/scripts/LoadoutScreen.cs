@@ -122,7 +122,7 @@ public partial class LoadoutScreen : HBoxContainer
         var (c, p) = (_rules!.Catalog, _pick!);
         GunRows("Weapon", p.Primary, false, gun => Change(_pick! with { Primary = gun! }));
         GunRows("Sidearm", p.Sidearm, true, gun => Change(_pick! with { Sidearm = gun }));
-        Row("Armor", c.Armor.OrderBy(a => a.Value.Rating).Select(a => (a.Key, a.Value.Name)), p.Armor, id => Change(_pick! with { Armor = id }));
+        Row("Armor", c.Armor.OrderBy(a => a.Value.WeightKg).Select(a => (a.Key, a.Value.Name)), p.Armor, id => Change(_pick! with { Armor = id }));
     }
 
     void GunRows(string title, GunChoice? gun, bool sidearm, Action<GunChoice?> changed)
@@ -193,7 +193,10 @@ public partial class LoadoutScreen : HBoxContainer
             bool same = line.Value.ToString(line.Format) == was.ToString(line.Format);
             _numbers.AddChild(Small(same ? "same" : change.ToString($"+{line.Format};-{line.Format}"), same ? Quiet : change > 0 == line.MoreIsBetter ? Better : Worse));
         }
-        _hits.Text = "Chest hits to kill at 50 m: " + string.Join(", ", KitReport.HitsNeeded(kit.Held(slot), rules).Select(h => $"{(h.Hits > 20 ? "over 20" : h.Hits)} ({h.Armor.ToLowerInvariant()})"));
+string Hits(Zone zone) => string.Join(", ", KitReport.HitsNeeded(kit.Held(slot), rules, zone).Select(h => $"{(h.Armor.StartsWith("No ") ? "none" : h.Armor.Replace(" armor", "").ToLowerInvariant())} {(h.Hits > 20 ? "20+" : h.Hits)}"));
+        string Covers(PieceStats p) => $"{p.Name} ({string.Join(", ", p.Covers).ToLowerInvariant()}: {p.Rating:0})";
+        _hits.Text = $"Hits to kill at 50 m, by armor\n   Chest: {Hits(Zone.Chest)}\n   Head: {Hits(Zone.Head)}\n"
+            + $"You wear: {(kit.Armor.Pieces.Count == 0 ? "nothing" : string.Join(", ", kit.Armor.Pieces.Select(Covers)))}";
 
         foreach (var old in _stand.GetChildren()) { _stand.RemoveChild(old); old.QueueFree(); }
         var model = new GunModel(kit.Held(slot));

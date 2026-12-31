@@ -1,7 +1,7 @@
 // Rules for the test yard. Positions are x, y, z and facing in degrees (0 looks down the lanes).
 {
   "id": "match.yard",
-  "name": "Test yard",
+  "name": "Test yard, for practice",
   "respawn_s": 3,
   // Kits built on the loadout screen take their movement and gear weight from this one. Remove the line to allow only the listed loadouts.
   "custom_from": "loadout.rifleman",

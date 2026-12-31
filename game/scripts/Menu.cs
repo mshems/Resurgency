@@ -47,7 +47,7 @@ public partial class Menu : CanvasLayer
         all.AddThemeConstantOverride("separation", 12);
         panel.AddChild(all);
 
-        var title = new Label { Text = "RESURGENCY" };
+        var title = _title = new Label { Text = "RESURGENCY" };
         title.AddThemeFontSizeOverride("font_size", 34);
         all.AddChild(title);
         _note.AddThemeColorOverride("font_color", new("ffb59f"));
@@ -124,6 +124,7 @@ public partial class Menu : CanvasLayer
 
     public string Note { set { _note.Text = value; _note.Visible = value != ""; } }
 
+    Label _title = null!;
     string _kit = "";
 
     /// <summary>The last kit deployed with, remembered between sessions.</summary>
@@ -137,7 +138,7 @@ public partial class Menu : CanvasLayer
     {
         Visible = true;
         Note = note;
-        _start.Visible = !playing;
+        _start.Visible = _title.Visible = !playing;
         _loadouts.Visible = _resume.Visible = _leave.Visible = playing;
     }
 }

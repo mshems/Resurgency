@@ -1,0 +1,10 @@
+// Turns sidearm and subsonic rounds. A rifle round to the head still kills.
+{
+  "id": "piece.light_helmet",
+  "name": "Helmet",
+  "covers": ["head"],
+  "rating": 16,
+  "weight_kg": 1.2,
+  // Only for show.
+  "look": { "pad_mm": 16, "tint": "4d5344" }
+}

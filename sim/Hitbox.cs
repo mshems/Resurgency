@@ -82,13 +82,14 @@ public static class Hitbox
         (Zone.Head, 0.07f, 0.02f, new(0.09f, 0.0625f, 0.105f)),
         (Zone.Chest, 0.25f, 0, new(0.19f, 0.105f, 0.12f)),
         (Zone.Stomach, 0.44f, 0, new(0.17f, 0.085f, 0.11f)),
+        (Zone.Pelvis, 0.56f, 0, new(0.165f, 0.036f, 0.105f)),
     ];
 
-    /// <summary>Always in the same order: head, chest, stomach, then arms (upper, lower) and legs (thigh, shin, boot), right side first.</summary>
+    /// <summary>Always in the same order: head, chest, stomach, pelvis, then arms (shoulder, upper, lower) and legs (thigh, shin, boot), right side first.</summary>
     public static Part[] Parts(in Pose p, MovementStats m)
     {
         var body = new Frame(p, m);
-        var parts = new Part[Trunk.Length + 10];
+        var parts = new Part[Trunk.Length + 12];
         int n = 0;
         foreach (var (zone, down, ahead, half) in Trunk)
         {
@@ -107,7 +108,10 @@ public static class Hitbox
             hand.Y = MathF.Max(hand.Y, 0.06f);
             var (elbow, wrist) = Limb.Reach(shoulder, hand, ArmBone, ArmBone, new(side * 0.45f, -1, 0.2f));
             elbow.Y = MathF.Max(elbow.Y, 0.06f);
-            parts[n++] = Bone(body, Zone.Arms, shoulder, elbow, 0.055f, 0.06f, ArmBone);
+            // The shoulder is the top of the upper arm, so armor can cover it on its own.
+            var cap = Vector3.Lerp(shoulder, elbow, 0.42f);
+            parts[n++] = Bone(body, Zone.Shoulders, shoulder, cap, 0.06f, 0.065f, ArmBone * 0.42f);
+            parts[n++] = Bone(body, Zone.Arms, cap, elbow, 0.055f, 0.06f, ArmBone * 0.58f);
             parts[n++] = Bone(body, Zone.Arms, elbow, wrist, 0.045f, 0.045f, ArmBone);
         }
 

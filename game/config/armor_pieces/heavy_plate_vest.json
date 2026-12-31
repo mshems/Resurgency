@@ -1,0 +1,10 @@
+// Stops ordinary rifle rounds outright.
+{
+  "id": "piece.heavy_plate_vest",
+  "name": "Heavy plate vest",
+  "covers": ["chest", "stomach"],
+  "rating": 50,
+  "weight_kg": 8.0,
+  // Only for show.
+  "look": { "pad_mm": 60, "tint": "33382f" }
+}

@@ -1,7 +1,9 @@
+// Medium: the torso and a helmet.
 {
   "id": "armor.plate",
-  "name": "Plate carrier",
-  "rating": 25,
-  "zones": ["chest"],
-  "weight_kg": 7.5
+  "name": "Medium armor",
+  "pieces": [
+    "piece.plate_vest",
+    "piece.light_helmet"
+  ]
 }

@@ -1,0 +1,10 @@
+// Someone at full health can survive a slowed rifle round.
+{
+  "id": "piece.heavy_helmet",
+  "name": "Heavy helmet",
+  "covers": ["head"],
+  "rating": 22,
+  "weight_kg": 1.7,
+  // Only for show.
+  "look": { "pad_mm": 24, "tint": "3d4238" }
+}

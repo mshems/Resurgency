@@ -161,12 +161,39 @@ public sealed class LoadoutStats
     [Limits(0, 60)] public required float GearWeightKg { get; init; }
 }
 
+public sealed class PieceLook
+{
+    [Limits(0, 200)] public float PadMm { get; init; } = 40;
+    public string Tint { get; init; } = "3a4036";
+}
+
+/// <summary>One thing that is worn, such as a vest or a helmet.</summary>
+public sealed class PieceStats
+{
+    public required string Name { get; init; }
+    public required Zone[] Covers { get; init; }
+    [Limits(0, 500)] public required float Rating { get; init; }
+    [Limits(0, 40)] public required float WeightKg { get; init; }
+    public PieceLook Look { get; init; } = new();
+}
+
+/// <summary>An armor file: a name and the pieces it is made of.</summary>
 public sealed class ArmorStats
 {
     public required string Name { get; init; }
-    [Limits(0, 500)] public required float Rating { get; init; }
-    public required Zone[] Zones { get; init; }
-    [Limits(0, 40)] public required float WeightKg { get; init; }
+    public required string[] Pieces { get; init; }
+}
+
+/// <summary>Armor with its pieces filled in.</summary>
+public sealed class Armor(string name, IReadOnlyList<PieceStats> pieces)
+{
+    public string Name { get; } = name;
+    public IReadOnlyList<PieceStats> Pieces { get; } = pieces;
+    public float WeightKg { get; } = pieces.Sum(p => p.WeightKg);
+
+    /// <summary>What covers a part of the body, or null when it is bare. Where pieces overlap, the stronger one counts.</summary>
+    public PieceStats? Over(Zone zone) => Pieces.Where(p => p.Covers.Contains(zone)).MaxBy(p => p.Rating);
+    public float Rating(Zone zone) => Over(zone)?.Rating ?? 0;
 }
 
 public sealed class MaterialStats
@@ -176,7 +203,7 @@ public sealed class MaterialStats
     [Limits(0, 1000)] public required float RatingPerCm { get; init; }
 }
 
-public enum Zone { Head, Chest, Stomach, Arms, Legs }
+public enum Zone { Head, Chest, Stomach, Pelvis, Shoulders, Arms, Legs }
 
 public sealed class BodyStats
 {
@@ -197,8 +224,60 @@ public sealed class DummyStats
     public float WalkM { get; init; }
 }
 
+public sealed class BotStats
+{
+    public required string Name { get; init; }
+    public required string[] Loadouts { get; init; }
+    [Limits(5, 300)] public required float SightM { get; init; }
+    [Limits(20, 360)] public required float ViewDeg { get; init; }
+    [Limits(0.05, 5)] public required float ReactionS { get; init; }
+    [Limits(0, 300)] public required float HearingM { get; init; }
+    [Limits(30, 1500)] public required float TurnDegS { get; init; }
+    [Limits(0, 20)] public required float AimErrorDeg { get; init; }
+    /// <summary>How many times larger the error is on a new target.</summary>
+    [Limits(1, 20)] public required float FirstShotError { get; init; }
+    [Limits(0.05, 10)] public required float SettleS { get; init; }
+    [Limits(1, 30)] public required float BurstRounds { get; init; }
+    [Limits(0.05, 5)] public required float BurstPauseS { get; init; }
+    [Limits(0, 1000)] public required float CarefulBelowHealth { get; init; }
+    [Limits(0, 1)] public required float Bravery { get; init; }
+}
+
+public sealed class PointStats
+{
+    public required string Name { get; init; }
+    public required string Title { get; init; }
+    public required float[] At { get; init; }
+    public required float RadiusM { get; init; }
+    public required float TakeS { get; init; }
+    /// <summary>Where its defenders arrive.</summary>
+    public required float[][] From { get; init; }
+    /// <summary>Where players come back once they hold it.</summary>
+    public required float[][] Spawn { get; init; }
+}
+
+/// <summary>Co-op rules: players take points in order from bots.</summary>
+public sealed class AssaultStats
+{
+    [Limits(30, 7200)] public required float TimeLimitS { get; init; }
+    [Limits(0, 200)] public required float Respawns { get; init; }
+    [Limits(0, 50)] public float RespawnsPerPlayer { get; init; }
+    [Limits(0, 50)] public float RespawnsPerPoint { get; init; }
+    [Limits(1, 120)] public required float RestartS { get; init; }
+    [Limits(0, 24)] public required float Bots { get; init; }
+    [Limits(0, 10)] public float BotsPerExtraPlayer { get; init; }
+    [Limits(0, 100)] public required float Reinforcements { get; init; }
+    [Limits(0, 50)] public float ReinforcementsPerExtraPlayer { get; init; }
+    [Limits(0, 120)] public required float BotRespawnS { get; init; }
+    public required string Bot { get; init; }
+    public required PointStats[] Points { get; init; }
+}
+
 public sealed class MatchStats
 {
+    /// <summary>A map file, or empty for the built-in test yard.</summary>
+    public string Map { get; init; } = "";
+    public AssaultStats? Assault { get; init; }
     public required string Name { get; init; }
     [Limits(0, 60)] public required float RespawnS { get; init; }
     public required float[][] SpawnPoints { get; init; }
@@ -212,7 +291,7 @@ public sealed class MatchStats
 /// Held gives the same kit with the other weapon in hand.
 /// </summary>
 public sealed record Kit(
-    string Id, string Name, string WeaponId, MovementStats Movement, WeaponStats Weapon, AmmoStats Ammo, ArmorStats Armor,
+    string Id, string Name, string WeaponId, MovementStats Movement, WeaponStats Weapon, AmmoStats Ammo, Armor Armor,
     IReadOnlyList<AttachmentStats> Attachments, float CarriedKg)
 {
     public Kit? Sidearm { get; init; }

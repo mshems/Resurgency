@@ -1,0 +1,30 @@
+// Co-op: take three points from the bots, in order. Positions are x, y, z and facing in degrees (0 looks north).
+{
+  "id": "match.depot",
+  "name": "Depot assault, against bots",
+  "map": "map.depot",
+  "respawn_s": 6,
+  "custom_from": "loadout.rifleman",
+  "spawn_points": [ [0, 0, 41, 0], [-5, 0, 41, 0], [5, 0, 41, 0], [-10, 0, 40, 0], [10, 0, 40, 0] ],
+  "assault": {
+    "time_limit_s": 900,
+    // Shared by everyone. Coming back costs one, and taking a point earns some more.
+    "respawns": 4,
+    "respawns_per_player": 2,
+    "respawns_per_point": 3,
+    "restart_s": 12,
+    "bots": 5,
+    "bots_per_extra_player": 2,
+    // Bots that may still arrive at each point after the first ones fall.
+    "reinforcements": 4,
+    "reinforcements_per_extra_player": 3,
+    "bot_respawn_s": 7,
+    "bot": "bot.regular",
+    // Defenders arrive at "from" and hold the point. Players who take it come back at "spawn".
+    "points": [
+      { "name": "A", "title": "Gatehouse", "at": [-8, 0, 7.5], "radius_m": 3.4, "take_s": 8, "from": [ [-6, 0, 8, 180], [3, 0, 3, 180], [12, 0, 3, 180], [-16, 0, 4, 180], [0, 0, -9, 180] ], "spawn": [ [-8, 0, 8, 0], [-6, 0, 11, 0] ] },
+      { "name": "B", "title": "Middle yard", "at": [0, 0, -10], "radius_m": 5, "take_s": 10, "from": [ [0, 0, -20, 180], [-14, 0, -18, 180], [10, 0, -20, 180], [20, 0, -20, 180], [-24, 0, -22, 180] ], "spawn": [ [-2, 0, -8.5, 0], [-7, 0, -9, 0] ] },
+      { "name": "C", "title": "Workshop", "at": [0, 0, -36.5], "radius_m": 5.5, "take_s": 14, "from": [ [0, 0, -44, 180], [-10, 0, -43, 180], [10, 0, -44, 180], [-18, 0, -47, 180], [18, 0, -47, 180] ], "spawn": [ [0, 0, -30, 0] ] }
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+// Stops sidearms and slow rounds.
+{
+  "id": "piece.soft_vest",
+  "name": "Soft vest",
+  "covers": ["chest", "stomach"],
+  "rating": 18,
+  "weight_kg": 3.0,
+  // Only for show.
+  "look": { "pad_mm": 28, "tint": "4a4f43" }
+}

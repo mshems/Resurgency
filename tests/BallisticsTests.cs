@@ -9,7 +9,7 @@ public class BallisticsTests
     static readonly AmmoStats Ball = Rules.Store.Build<AmmoStats>("ammo.light_rifle_ball");
     static readonly AmmoStats Ap = Rules.Store.Build<AmmoStats>("ammo.light_rifle_ap");
     /// <summary>The plate from the plan's worked example. The shipped one is tuned separately.</summary>
-    static readonly ArmorStats Plate = new() { Name = "Example plate", Rating = 35, Zones = [Zone.Chest], WeightKg = 7.5f };
+    static readonly Armor Plate = new("Example plate", [new() { Name = "Plate", Rating = 35, Covers = [Zone.Chest], WeightKg = 7.5f }]);
     static readonly Kit Rifleman = Rules.Kits["loadout.rifleman"];
 
     static (List<WallHit> Walls, List<BodyHit> Bodies, Round Round) Shoot(IWorld world, Kit kit, params Body[] bodies)
@@ -28,10 +28,10 @@ public class BallisticsTests
     [Fact]
     public void MatchesThePlansExample()
     {
-        Assert.Equal(311, Ballistics.SpeedAfter(Ball, 880, Plate.Rating), 0);
-        Assert.Equal(568, Ballistics.SpeedAfter(Ap, 880, Plate.Rating), 0);
+        Assert.Equal(311, Ballistics.SpeedAfter(Ball, 880, Plate.Rating(Zone.Chest)), 0);
+        Assert.Equal(568, Ballistics.SpeedAfter(Ap, 880, Plate.Rating(Zone.Chest)), 0);
         Assert.Equal(32.7f, Ballistics.Penetration(Ball, 796), 1);
-        Assert.Equal(0, Ballistics.SpeedAfter(Ball, 796, Plate.Rating));
+        Assert.Equal(0, Ballistics.SpeedAfter(Ball, 796, Plate.Rating(Zone.Chest)));
         var flat = new BodyStats { Health = 100, BluntFraction = 0.1f, RatingPerCm = 1, Zones = Enum.GetValues<Zone>().ToDictionary(z => z, _ => 1f) };
         Assert.Equal(17.7f, Ballistics.Hit(Ball, Plate, flat, Zone.Chest, 880).Damage, 1);
         Assert.Equal(27.1f, Ballistics.Hit(Ap, Plate, flat, Zone.Chest, 880).Damage, 1);
@@ -122,6 +122,36 @@ public class BallisticsTests
         Assert.True(Chest("loadout.breacher", "loadout.breacher") < Chest("loadout.breacher", "loadout.rifleman"));
     }
 
+    /// <summary>Light covers the torso, medium adds a helmet, heavy adds pelvis and shoulders.</summary>
+    [Fact]
+    public void EachArmorCoversItsOwnParts()
+    {
+        Zone[] Covered(string id) => [.. Enum.GetValues<Zone>().Where(z => Rules.Catalog.Armor[id].Rating(z) > 0)];
+        Assert.Empty(Covered("armor.none"));
+        Assert.Equal([Zone.Chest, Zone.Stomach], Covered("armor.soft"));
+        Assert.Equal([Zone.Head, Zone.Chest, Zone.Stomach], Covered("armor.plate"));
+        Assert.Equal([Zone.Head, Zone.Chest, Zone.Stomach, Zone.Pelvis, Zone.Shoulders], Covered("armor.heavy_plate"));
+        // The same round to the same place: a pelvis guard matters, and bare legs do not care.
+        var pistol = Rules.Kits["loadout.rifleman"].Held(1).Ammo;
+        Wound At(string id, Zone zone) => Ballistics.Hit(pistol, Rules.Catalog.Armor[id], Rules.Body, zone, 370);
+        Assert.True(At("armor.heavy_plate", Zone.Pelvis).Stopped && !At("armor.plate", Zone.Pelvis).Stopped);
+        Assert.True(At("armor.plate", Zone.Head).Stopped && !At("armor.soft", Zone.Head).Stopped);
+        Assert.Equal(At("armor.none", Zone.Legs), At("armor.heavy_plate", Zone.Legs));
+    }
+
+    [Fact]
+    public void ANewArmorNeedsOnlyFiles()
+    {
+        var store = ConfigStore.Load(Shipped.Folder);
+        store.Add("p.json", "{\"id\": \"piece.greaves\", \"name\": \"Greaves\", \"covers\": [\"legs\"], \"rating\": 30, \"weight_kg\": 2}");
+        store.Add("a.json", "{\"id\": \"armor.odd\", \"name\": \"Odd\", \"pieces\": [\"piece.greaves\", \"piece.soft_vest\", \"piece.plate_vest\"]}");
+        var odd = Rules.Build(store).Catalog.Armor["armor.odd"];
+        Assert.Equal((30f, 25f, 0f), (odd.Rating(Zone.Legs), odd.Rating(Zone.Chest), odd.Rating(Zone.Head)));
+        Assert.Equal(11.3f, odd.WeightKg, 3);
+        store.Add("b.json", "{\"id\": \"armor.bad\", \"name\": \"Bad\", \n\"pieces\": [\"piece.missing\"]}");
+        Assert.StartsWith("b.json:2", Assert.Throws<ConfigException>(() => Rules.Build(store)).Message);
+    }
+
     [Fact]
     public void ARoundCanPassThroughOnePersonIntoAnother()
     {
@@ -143,7 +173,9 @@ public class BallisticsTests
     [InlineData(1.62f, 0, Zone.Head)]
     [InlineData(1.31f, 0, Zone.Chest)]
     [InlineData(0.98f, 0, Zone.Stomach)]
-    [InlineData(1.3f, -0.26f, Zone.Arms)]
+    [InlineData(0.78f, 0, Zone.Pelvis)]
+    [InlineData(1.38f, -0.24f, Zone.Shoulders)]
+    [InlineData(1.22f, -0.27f, Zone.Arms)]
     [InlineData(0.4f, 0.1f, Zone.Legs)]
     public void ZonesAreWhereTheyLook(float height, float x, Zone zone)
     {

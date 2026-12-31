@@ -1,0 +1,10 @@
+// Slows rifle rounds a lot, and stops weaker ones.
+{
+  "id": "piece.plate_vest",
+  "name": "Plate vest",
+  "covers": ["chest", "stomach"],
+  "rating": 25,
+  "weight_kg": 6.3,
+  // Only for show.
+  "look": { "pad_mm": 42, "tint": "3a4036" }
+}

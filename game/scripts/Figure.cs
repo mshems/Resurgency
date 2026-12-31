@@ -8,7 +8,7 @@ namespace Resurgency.Game;
 public partial class Figure : Node3D
 {
     static readonly Color[] Colors = [new("b8633f"), new("3f7f8c"), new("8c8a3f"), new("7a5a94"), new("4d8a5b"), new("a34f6b"), new("5b6fa8"), new("9a7443")];
-    static readonly Color Skin = new("cbb29a"), Vest = new("3a4036"), Boot = new("2d2b28");
+    static readonly Color Skin = new("cbb29a"), Boot = new("2d2b28");
     readonly List<MeshInstance3D> _parts = [], _vests = [];
     readonly GunModel[] _guns;
     GunModel _gun;
@@ -28,10 +28,13 @@ public partial class Figure : Node3D
         {
             bool boot = part.Zone == Zone.Legs && part.Half.Y < 0.05f;
             _parts.Add(Box(part.Half.G() * 2, part.Zone switch { Zone.Head => Skin, Zone.Legs => boot ? Boot : cloth.Darkened(0.35f), _ => cloth }));
-            bool worn = kit.Armor.Zones.Contains(part.Zone);
-            // Heavier armor looks thicker.
-            var pad = 0.03f + kit.Armor.WeightKg * 0.004f;
-            _vests.Add(worn ? Box(part.Half.G() * 2 + new Vector3(pad, 0.01f, pad), Vest) : null!);
+            // Armor is drawn on exactly the parts it protects. A helmet leaves the face showing.
+            var worn = kit.Armor.Over(part.Zone);
+            if (worn is null) { _vests.Add(null!); continue; }
+            float pad = worn.Look.PadMm / 1000;
+            var size = part.Half.G() * 2 + new Vector3(pad, part.Zone == Zone.Head ? pad : 0.012f, pad);
+            if (part.Zone == Zone.Head) size.Y *= 0.62f;
+            _vests.Add(Box(size, Color.FromString(worn.Look.Tint, new("3a4036"))));
         }
         _guns = kit.Sidearm is null ? [new GunModel(kit)] : [new GunModel(kit), new GunModel(kit.Sidearm)];
         foreach (var gun in _guns) { AddChild(gun); gun.Visible = false; }
@@ -77,7 +80,7 @@ public partial class Figure : Node3D
             var squash = new Vector3(1, parts[i].Half.Y * 2 / ((BoxMesh)_parts[i].Mesh).Size.Y, 1);
             var place = new Transform3D(new Basis(Turn(parts[i].Turn)).ScaledLocal(squash), parts[i].Centre.G() + new Vector3(0, -0.03f * _flinch, 0));
             _parts[i].Transform = place;
-            if (_vests[i] is { } vest) vest.Transform = place;
+            if (_vests[i] is { } vest) vest.Transform = parts[i].Zone == Zone.Head ? place.TranslatedLocal(new(0, 0.036f, 0.012f)) : place;
         }
         if (alive)
         {

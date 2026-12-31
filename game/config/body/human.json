@@ -8,6 +8,8 @@
     "head": 4.0,
     "chest": 1.4,
     "stomach": 1.15,
+    "pelvis": 1.0,
+    "shoulders": 0.8,
     "arms": 0.7,
     "legs": 0.75
   }

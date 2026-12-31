@@ -1,7 +1,8 @@
+// Light: the torso only.
 {
   "id": "armor.soft",
-  "name": "Soft vest",
-  "rating": 18,
-  "zones": ["chest", "stomach"],
-  "weight_kg": 3.0
+  "name": "Light armor",
+  "pieces": [
+    "piece.soft_vest"
+  ]
 }

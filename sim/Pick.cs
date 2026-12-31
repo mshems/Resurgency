@@ -38,7 +38,7 @@ public sealed class Catalog(ConfigStore store)
     public IReadOnlyDictionary<string, WeaponStats> Weapons { get; } = All<WeaponStats>(store, "weapon");
     public IReadOnlyDictionary<string, AttachmentStats> Attachments { get; } = All<AttachmentStats>(store, "attachment");
     public IReadOnlyDictionary<string, AmmoStats> Ammo { get; } = All<AmmoStats>(store, "ammo");
-    public IReadOnlyDictionary<string, ArmorStats> Armor { get; } = All<ArmorStats>(store, "armor");
+    public IReadOnlyDictionary<string, Armor> Armor { get; } = store.Ids("armor").ToDictionary(id => id, id => store.BuildArmor(id));
 
     public IEnumerable<string> WeaponIds(bool sidearm) => Weapons.Where(w => w.Value.Sidearm == sidearm).Select(w => w.Key);
     public IEnumerable<string> AmmoFor(string weapon) => Ammo.Where(a => a.Value.Caliber == Weapons[weapon].Caliber).Select(a => a.Key);
@@ -93,8 +93,8 @@ public static class KitReport
 
     static float SpeedAt(Kit kit, float metres) => kit.MuzzleSpeed * MathF.Exp(-kit.Ammo.DragPerM * metres);
 
-    /// <summary>Chest hits needed to put someone down at 50 m, for each armor.</summary>
-    public static List<(string Armor, int Hits)> HitsNeeded(Kit kit, Rules rules) =>
-        [.. rules.Catalog.Armor.Values.OrderBy(a => a.Rating).Select(a =>
-            (a.Name, (int)MathF.Ceiling((rules.Body.Health - 0.5f) / MathF.Max(0.01f, Ballistics.Hit(kit.Ammo, a, rules.Body, Zone.Chest, SpeedAt(kit, At)).Damage))))];
+    /// <summary>Hits needed to put someone down at 50 m, for each armor.</summary>
+    public static List<(string Armor, int Hits)> HitsNeeded(Kit kit, Rules rules, Zone zone) =>
+        [.. rules.Catalog.Armor.Values.OrderBy(a => a.WeightKg).Select(a =>
+            (a.Name, (int)MathF.Ceiling((rules.Body.Health - 0.5f) / MathF.Max(0.01f, Ballistics.Hit(kit.Ammo, a, rules.Body, zone, SpeedAt(kit, At)).Damage))))];
 }

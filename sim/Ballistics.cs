@@ -13,8 +13,16 @@ public sealed class Rules
     public required Catalog Catalog { get; init; }
     readonly Dictionary<string, Kit?> _made = [];
 
-    public static Rules Build(ConfigStore store)
+    public required string MatchId { get; init; }
+    public MapStats? Map { get; private init; }
+    public BotStats? Bot { get; private init; }
+
+    /// <param name="match">Which match file to play; empty picks the test yard.</param>
+    public static Rules Build(ConfigStore store, string match = "")
     {
+        if (match == "") match = store.Ids("match").LastOrDefault() ?? throw new ConfigException("no match file found");
+        if (!match.StartsWith("match.")) match = "match." + match;
+        var chosen = store.Build<MatchStats>(match);
         var rules = new Rules
         {
             Store = store,
@@ -22,7 +30,10 @@ public sealed class Rules
             Kits = store.Ids("loadout").ToDictionary(id => id, store.BuildKit),
             Materials = store.Ids("material").ToDictionary(id => id, store.Build<MaterialStats>),
             Body = store.Build<BodyStats>("body.human"),
-            Match = store.Build<MatchStats>(store.Ids("match").FirstOrDefault() ?? throw new ConfigException("no match file found")),
+            MatchId = match,
+            Match = chosen,
+            Map = chosen.Map == "" ? null : store.Build<MapStats>(chosen.Map),
+            Bot = chosen.Assault is null ? null : store.Build<BotStats>(chosen.Assault.Bot),
         };
         if (rules.Kits.Count == 0) throw new ConfigException("no loadout files found");
         foreach (var zone in Enum.GetValues<Zone>())
@@ -31,6 +42,20 @@ public sealed class Rules
             throw new ConfigException("match: every position needs four numbers: x, y, z and facing");
         foreach (var dummy in rules.Match.Dummies)
             if (!rules.Kits.ContainsKey(dummy.Loadout)) throw new ConfigException($"match: {dummy.Name} uses unknown loadout \"{dummy.Loadout}\"");
+        if (rules.Match.Assault is { } assault)
+        {
+            if (rules.Map is null) throw new ConfigException($"{match}: an assault needs a map file, because bots have to know the walls");
+            if (assault.Points.Length == 0) throw new ConfigException($"{match}: an assault needs at least one point");
+            foreach (var p in assault.Points)
+                if (p.At.Length != 3 || p.From.Length == 0 || p.Spawn.Length == 0 || p.From.Concat(p.Spawn).Any(a => a.Length != 4))
+                    throw new ConfigException($"{match}: point {p.Name} needs \"at\" with three numbers, and \"from\" and \"spawn\" lists with four each");
+            if (rules.Bot!.Loadouts.Length == 0) throw new ConfigException($"{assault.Bot}: needs at least one loadout");
+            foreach (var id in rules.Bot.Loadouts)
+                if (!rules.Kits.ContainsKey(id)) throw new ConfigException($"{assault.Bot}: unknown loadout \"{id}\"");
+        }
+        foreach (var box in rules.Map?.Boxes ?? [])
+            if (box.From.Length != 3 || box.To.Length != 3 || !rules.Materials.ContainsKey(box.Material))
+                throw new ConfigException($"{rules.Match.Map}: every box needs two corners of three numbers and a known material ({box.Material})");
         if (rules.Match.CustomFrom != "" && !rules.Kits.ContainsKey(rules.Match.CustomFrom))
             throw new ConfigException($"match: custom_from uses unknown loadout \"{rules.Match.CustomFrom}\"");
         return rules;
@@ -89,9 +114,9 @@ public static class Ballistics
         return power <= rating ? 0 : speed * MathF.Sqrt(1 - rating / power);
     }
 
-    public static Wound Hit(AmmoStats ammo, ArmorStats armor, BodyStats body, Zone zone, float speed)
+    public static Wound Hit(AmmoStats ammo, Armor armor, BodyStats body, Zone zone, float speed)
     {
-        var after = armor.Zones.Contains(zone) ? SpeedAfter(ammo, speed, armor.Rating) : speed;
+        var after = SpeedAfter(ammo, speed, armor.Rating(zone));
         if (after <= 0) return new(ammo.Damage * body.BluntFraction * speed / ammo.ReferenceSpeed, true, 0);
         return new(ammo.Damage * after / ammo.ReferenceSpeed * body.Zones[zone], false, after);
     }

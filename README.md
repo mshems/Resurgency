@@ -45,7 +45,9 @@ Edit and save any file in `config` (`game/config` in the source). The running ga
 - `base/` and `weapons/`: weapon handling. A weapon lists what it `extends` and only what it changes. `sidearm` puts it in the second slot, `slots` says what can be fitted, and `look` shapes the placeholder model.
 - `attachments/`: what each part `fits`, and its changes to weapon stats, applied as every `set`, then `add`, then `mul`
 - `ammo/`: speed, drag, penetration and damage
-- `armor/`, `materials/`, `body/human.json`: what stops rounds, and how much each body zone hurts
+- `armor_pieces/`: single items such as a vest or helmet: which body parts it `covers`, its rating and its weight
+- `armor/`: a named set of pieces. A new variant is one new file; it appears on the loadout screen and shows on the body.
+- `materials/`, `body/human.json`: what cover stops, and how much each part of the body hurts (head, chest, stomach, pelvis, shoulders, arms, legs)
 - `loadouts/`: ready-made kits. A new file here appears on the loadout screen.
 - `match/yard.json`: respawn time, spawn points, practice dummies, and whether players may build their own kits (`custom_from`)
 

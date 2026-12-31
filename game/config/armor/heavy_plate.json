@@ -1,7 +1,11 @@
+// Heavy: also the pelvis and shoulders. A new variant is a new file like this one, made of any pieces.
 {
   "id": "armor.heavy_plate",
-  "name": "Heavy plates",
-  "rating": 50,
-  "zones": ["chest", "stomach"],
-  "weight_kg": 12.0
+  "name": "Heavy armor",
+  "pieces": [
+    "piece.heavy_plate_vest",
+    "piece.heavy_helmet",
+    "piece.pelvis_guard",
+    "piece.shoulder_pads"
+  ]
 }
