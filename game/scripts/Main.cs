@@ -39,6 +39,9 @@ public partial class Main : Node3D
     public PlayerState Player => _player;
     public GunState Gun => _gun;
     public int TargetsStruck { get; private set; }
+    /// <summary>Current yaw and pitch, recoil included.</summary>
+    public Vector2 View => new(_yaw, _pitch);
+    public string Caption { set => _hud.Caption = value; }
 
     public override void _Ready()
     {
@@ -59,6 +62,7 @@ public partial class Main : Node3D
 
         var args = OS.GetCmdlineUserArgs();
         if (args.Contains("--selftest") || args.Contains("--shots")) AddChild(new SelfTest(this, args.Contains("--shots")));
+        if (args.Contains("--demo")) AddChild(new Demo(this));
     }
 
     public override void _ExitTree() => _world.Dispose();

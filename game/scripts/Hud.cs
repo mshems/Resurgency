@@ -6,7 +6,7 @@ namespace Resurgency.Game;
 public partial class Hud : CanvasLayer
 {
     static readonly Color Ink = new("f6f3ea"), Shade = new(0.1f, 0.11f, 0.12f, 0.78f);
-    Label _status = null!, _ammo = null!, _message = null!, _details = null!, _help = null!;
+    Label _status = null!, _ammo = null!, _message = null!, _details = null!, _help = null!, _caption = null!;
     ColorRect _stamina = null!, _dot = null!;
     PanelContainer _panel = null!;
     float _messageLeft;
@@ -20,6 +20,8 @@ public partial class Hud : CanvasLayer
         _message.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         AddChild(Bar(new(0, 0, 0, 0.45f), new(28, -36), 220));
         AddChild(_stamina = Bar(new("8fc7a8"), new(28, -36), 220));
+        _caption = Text(34, Control.LayoutPreset.TopWide, new(0, 40));
+        _caption.HorizontalAlignment = HorizontalAlignment.Center;
         _dot = new ColorRect { Color = Ink, Size = new(3, 3), MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
         _dot.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.Center, Control.LayoutPresetMode.KeepSize);
         AddChild(_dot);
@@ -49,6 +51,7 @@ public partial class Hud : CanvasLayer
             """;
     }
 
+    public string Caption { set => _caption.Text = value; }
     public bool HelpVisible { set => _help.GetParent().GetParent<Control>().Visible = value; }
     public bool DetailsVisible { get => _panel.Visible; set { _panel.Visible = value; _dot.Visible = value; } }
     public string Details { set => _details.Text = value; }
