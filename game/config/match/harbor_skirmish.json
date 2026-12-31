@@ -1,0 +1,32 @@
+// The big one: five points in line, and room for 16 on each side. See depot_skirmish.json for what each setting means.
+{
+  "id": "match.harbor_skirmish",
+  "name": "Harbor skirmish, large, two sides",
+  "map": "map.harbor",
+  "respawn_s": 6,
+  "custom_from": "loadout.rifleman",
+  "spawn_points": [ [0, 0, 63.5, 0] ],
+  "skirmish": {
+    "time_limit_s": 1200,
+    "start_s": 10,
+    "restart_s": 25,
+    "side_size": 16,
+    "waves": 14,
+    "waves_per_point": 1,
+    "wave_s": 14,
+    "in_order": true,
+    "bot": "bot.regular",
+    "group_size": 4,
+    "sides": [
+      { "name": "Wardens", "color": "4a6f8a", "spawn": [ [0, 0, 63.5, 0], [-7, 0, 63.5, 0], [7, 0, 63.5, 0], [-14, 0, 63.5, 0], [14, 0, 63.5, 0], [-21, 0, 63.5, 0], [21, 0, 63.5, 0], [-28, 0, 63.5, 0], [28, 0, 63.5, 0], [0, 0, 61, 0], [-7, 0, 61, 0], [7, 0, 61, 0], [-14, 0, 61, 0], [14, 0, 61, 0], [-21, 0, 61, 0], [21, 0, 61, 0], [-28, 0, 61, 0], [28, 0, 61, 0], [0, 0, 58.8, 0], [-7, 0, 58.8, 0], [7, 0, 58.8, 0], [-14, 0, 58.8, 0], [14, 0, 58.8, 0], [-21, 0, 58.8, 0], [21, 0, 58.8, 0] ] },
+      { "name": "Drifters", "color": "8a4a3a", "spawn": [ [0, 0, -63.5, 180], [7, 0, -63.5, 180], [-7, 0, -63.5, 180], [14, 0, -63.5, 180], [-14, 0, -63.5, 180], [21, 0, -63.5, 180], [-21, 0, -63.5, 180], [28, 0, -63.5, 180], [-28, 0, -63.5, 180], [0, 0, -61, 180], [7, 0, -61, 180], [-7, 0, -61, 180], [14, 0, -61, 180], [-14, 0, -61, 180], [21, 0, -61, 180], [-21, 0, -61, 180], [28, 0, -61, 180], [-28, 0, -61, 180], [0, 0, -58.8, 180], [7, 0, -58.8, 180], [-7, 0, -58.8, 180], [14, 0, -58.8, 180], [-14, 0, -58.8, 180], [21, 0, -58.8, 180], [-21, 0, -58.8, 180] ] }
+    ],
+    "points": [
+      { "name": "A", "title": "South truck park", "at": [16, 0, 38], "radius_m": 5.5, "take_s": 18, "owner": 1 },
+      { "name": "B", "title": "South warehouse", "at": [-20, 0, 21], "radius_m": 6, "take_s": 14, "owner": 1 },
+      { "name": "C", "title": "Crane", "at": [0, 0, 0], "radius_m": 6, "take_s": 12 },
+      { "name": "D", "title": "North warehouse", "at": [20, 0, -21], "radius_m": 6, "take_s": 14, "owner": 2 },
+      { "name": "E", "title": "North truck park", "at": [-16, 0, -38], "radius_m": 5.5, "take_s": 18, "owner": 2 }
+    ]
+  }
+}

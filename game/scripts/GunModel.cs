@@ -41,6 +41,12 @@ public partial class GunModel : Node3D
             Part(new(0, bore, Muzzle - 0.08f), new(0.036f, 0.036f, 0.17f), Metal);
             Muzzle -= 0.16f;
         }
+        if (fitted.Contains(Fitting.Brake))
+        {
+            Part(new(0, bore, Muzzle - 0.02f), new(0.028f, 0.024f, 0.055f), Metal);
+            Part(new(0, bore + 0.002f, Muzzle - 0.022f), new(0.03f, 0.01f, 0.01f), Brass.Darkened(0.5f));
+            Muzzle -= 0.05f;
+        }
         if (fitted.Contains(Fitting.Grip)) Part(new(0, -0.12f, Guard.Z - 0.03f), new(0.028f, 0.085f, 0.03f), Metal);
         if (fitted.Contains(Fitting.Dot)) DotSight();
         if (fitted.Contains(Fitting.Scope)) Scope();

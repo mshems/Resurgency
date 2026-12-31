@@ -192,7 +192,7 @@ public partial class LoadoutScreen : HBoxContainer
         int slot = _sidearmShown && kit.Sidearm is not null ? 1 : 0;
         var standard = rules.KitOrFirst("");
         var lines = KitReport.Measure(kit.Held(slot));
-        var usual = KitReport.Measure(standard.Held(slot));
+        var usual = KitReport.Measure(standard.Held(slot), KitReport.Range(kit.Held(slot)));
         _numbers.AddChild(Heading(kit.Held(slot).Weapon.Name));
         _numbers.AddChild(new Control());
         _numbers.AddChild(Small($"against {standard.Name}", Quiet));
@@ -213,7 +213,7 @@ public partial class LoadoutScreen : HBoxContainer
         }
 string Hits(Zone zone) => string.Join(", ", KitReport.HitsNeeded(kit.Held(slot), rules, zone).Select(h => $"{(h.Armor.StartsWith("No ") ? "none" : h.Armor.Replace(" armor", "").ToLowerInvariant())} {(h.Hits > 20 ? "20+" : h.Hits)}"));
         string Covers(PieceStats p) => $"{p.Name} ({string.Join(", ", p.Covers).ToLowerInvariant()}: {p.Rating:0})";
-        _hits.Text = $"Hits to kill at 50 m, by armor\n   Chest: {Hits(Zone.Chest)}\n   Head: {Hits(Zone.Head)}\n"
+        _hits.Text = $"{(kit.Held(slot).Ammo.Pellets > 1 ? $"Pellets to kill at 10 m, of {kit.Held(slot).Ammo.Pellets:0} a shot" : "Hits to kill at 50 m")}, by armor\n   Chest: {Hits(Zone.Chest)}\n   Head: {Hits(Zone.Head)}\n"
             + $"You wear: {(kit.Armor.Pieces.Count == 0 ? "nothing" : string.Join(", ", kit.Armor.Pieces.Select(Covers)))}";
 
         foreach (var old in _stand.GetChildren()) { _stand.RemoveChild(old); old.QueueFree(); }

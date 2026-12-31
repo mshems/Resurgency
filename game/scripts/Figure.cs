@@ -23,11 +23,12 @@ public partial class Figure : Node3D
     public static Color Cloth(int id) => Colors[id % Colors.Length];
 
     /// <param name="team">2 for bots, who all dress alike.</param>
+    /// <param name="uniform">The color a side wears, when there are two.</param>
     /// <param name="name">Shown above the head of someone on your side.</param>
-    public Figure(int id, Kit kit, int team = 0, string name = "")
+    public Figure(int id, Kit kit, int team = 0, string name = "", string? uniform = null)
     {
         TopLevel = true;
-        var cloth = team == 2 ? new Color("8a4a3a").Lightened(id % 4 * 0.04f) : Cloth(id);
+        var cloth = uniform is not null ? new Color(uniform).Lightened(id % 4 * 0.05f) : team == 2 ? new Color("8a4a3a").Lightened(id % 4 * 0.04f) : Cloth(id);
         if (name != "") AddChild(_name = new Label3D
         {
             Text = name, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FixedSize = true, PixelSize = 0.0007f, FontSize = 32, OutlineSize = 8,

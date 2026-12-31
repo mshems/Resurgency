@@ -1,0 +1,19 @@
+// Keeps heads down for everyone else.
+{
+  "id": "loadout.gunner",
+  "name": "Gunner",
+  "movement": "movement.infantry",
+  "primary": {
+    "weapon": "weapon.morrow_machine_gun",
+    "ammo": "ammo.light_rifle_ball",
+    "attachments": []
+  },
+  "sidearm": {
+    "weapon": "weapon.wren_pistol",
+    "ammo": "ammo.pistol_ball",
+    "attachments": []
+  },
+  "armor": "armor.plate",
+  "grenades": ["grenade.smoke"],
+  "gear_weight_kg": 1.0
+}

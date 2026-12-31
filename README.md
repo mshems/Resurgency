@@ -2,13 +2,13 @@
 
 An original tactical FPS prototype with its own maps, weapons, art and audio. Its movement aims for the weighty, Source-like feel of Insurgency (2014).
 
-Built so far: movement, online play, gunplay, loadouts, and a first co-op round against bots, all with placeholder shapes. Real art comes later.
+Built so far: movement, online play, gunplay, loadouts, co-op rounds against bots, and rounds between two sides with bots on both, all with placeholder shapes. Real art comes later.
 
 ## Play
 
 **Windows:** unzip the build and run `Resurgency.exe`. Windows may warn that the program is unsigned; choose More info, then Run anyway.
 
-**Alone:** pick a match and choose Play alone. *Depot assault* and *Market assault* are rounds against bots: stand inside the ring at each of the three points until it is taken. Each round starts with a short countdown and ends with the scores, where number keys vote for the next match and for how good the bots are. Magazines are limited: a partly used one goes back in the pouch, and taking a point fills everything up again. In the test yard, the COVER lane shows what each material stops, and the ARMOR lane has a dummy for each armor level.
+**Alone:** pick a match and choose Play alone. *Depot assault* and *Market assault* are rounds against bots: stand inside the ring at each of the three points until it is taken. Each round starts with a short countdown and ends with the scores, where number keys vote for the next match and for how good the bots are. Magazines are limited: a partly used one goes back in the pouch, and taking a point fills everything up again. *Depot skirmish* and *Market skirmish* are rounds between two sides over the same three points: hold all of them, or outlast the other side. The middle point has to be held before the far one can be taken, the fallen come back together in waves, and bots fill every place that players do not take. In the test yard, the COVER lane shows what each material stops, and the ARMOR lane has a dummy for each armor level.
 
 **With friends:** one person runs the server or chooses Host from this PC. Everyone else types that address, and the password if there is one, and chooses Join server. All copies must be the same version.
 
@@ -25,6 +25,7 @@ Built so far: movement, online play, gunplay, loadouts, and a first co-op round 
 | 1 / 2 or wheel | Primary or sidearm | Tab | Scores |
 | G / F | Hold a frag or smoke, let go to throw (with aim: a short toss) | | |
 | L | Loadout screen | Esc | Menu |
+| J | Change sides (skirmish) | | |
 | Y or Enter / U | Chat with everyone / your team | Left button while down | Watch the next teammate |
 
 ## Run a server on Linux
@@ -35,7 +36,7 @@ Unpack `Resurgency-server-linux.tar.gz` on any 64-bit Linux machine. Nothing els
 RESURGENCY_PASSWORD=pick-one ./resurgency-server --port 7777
 ```
 
-Open UDP port 7777 in the machine's firewall, and forward it on the router if the server is at home. `resurgency.service` is a ready-made systemd unit with setup steps inside. Add `--match depot` or `--match market` for a co-op round against bots; without it the server runs the test yard. After each co-op round the players vote on the next one and on the bot difficulty, so the server does not need a restart to change maps. `--level hard` sets how good the bots are (easy, regular, hard or veteran), `--bots 32` keeps that many alive at once whatever the match says, and `--report` says every ten seconds how busy the server is. `--help` lists the options.
+Open UDP port 7777 in the machine's firewall, and forward it on the router if the server is at home. `resurgency.service` is a ready-made systemd unit with setup steps inside. Add `--match depot` or `--match market` for a co-op round against bots, or `--match depot_skirmish` or `--match market_skirmish` for two sides; without it the server runs the test yard. After each round the players vote on the next one and on the bot difficulty, so the server does not need a restart to change maps. `--level hard` sets how good the bots are (easy, regular, hard or veteran), `--bots 32` keeps that many alive at once whatever the match says (in a skirmish, that many people in all, half on each side), and `--report` says every ten seconds how busy the server is. `--help` lists the options.
 
 The server's `config` folder decides everything for everyone who joins: movement, weapons, ammo, armor and spawn points. Edits apply to a running match.
 
@@ -55,6 +56,8 @@ Edit and save any file in `config` (`game/config` in the source). The running ga
 - `maps/`: a map as a list of boxes, each with a material. Server and players build the same one from it.
 - `bots/`: how well bots see, hear, turn and aim, how bold they are, and how they work together
 - `match/depot.json`, `match/market.json`: the co-op rounds: points, time limit, respawns, how many bots per player, and how long the countdown and results last
+- `match/depot_skirmish.json`, `match/market_skirmish.json`: the rounds between two sides: how many a side, waves, who holds which point at the start, and what each side is called and wears
+- `pellets` and `pellet_spread_deg` in an ammo file: how many projectiles a shot sends out and how far they spread
 - `spare_magazines` and `magazine_kg` in a weapon, `magazines` in a loadout: how much ammunition is carried and what it weighs
 - `bots/regular.json` and the other levels beside it: how well bots see, aim and work together. A new file with a `level` number joins the list of difficulties
 - `body/human.json`: health, damage by body part, and how much near misses unsettle people (`suppression`)
@@ -80,7 +83,7 @@ All movement numbers are starting guesses until they are measured against record
 - `tests/`: tests for `sim/`.
 
 ```sh
-./check.sh             # every test, the scripted course, a two-player match at 100 ms delay with 2% loss, and a whole co-op round
+./check.sh             # every test, the scripted course, a two-player match at 100 ms delay with 2% loss, a whole co-op round, and a skirmish with 32 people
 ./build.sh windows     # makes build/Resurgency-windows.zip
 ./build.sh server      # makes build/Resurgency-server-linux.tar.gz
 ```

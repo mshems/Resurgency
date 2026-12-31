@@ -112,7 +112,7 @@ public sealed class LookStats
     public string Tint { get; init; } = "6d7258";
 }
 
-public enum Fitting { Plain, Suppressor, Grip, Dot, Scope }
+public enum Fitting { Plain, Suppressor, Grip, Dot, Scope, Brake }
 
 public sealed class AmmoStats
 {
@@ -127,6 +127,11 @@ public sealed class AmmoStats
     [Limits(0, 500)] public required float Penetration { get; init; }
     /// <summary>Damage to a zone with multiplier 1 at the reference speed. Falls with speed.</summary>
     [Limits(0, 500)] public required float Damage { get; init; }
+
+    /// <summary>How many projectiles leave at once. Penetration and damage are for each of them.</summary>
+    [Limits(1, 24)] public float Pellets { get; init; } = 1;
+    /// <summary>How far from the middle the outermost pellets go.</summary>
+    [Limits(0, 15)] public float PelletSpreadDeg { get; init; }
 
     public float MuzzleSpeed(float barrelMm) =>
         MathF.Max(50, ReferenceSpeed + (barrelMm - ReferenceBarrelMm) * SpeedPerBarrelMm);
@@ -276,9 +281,11 @@ public sealed class PointStats
     public required float RadiusM { get; init; }
     public required float TakeS { get; init; }
     /// <summary>Where its defenders arrive.</summary>
-    public required float[][] From { get; init; }
+    public float[][] From { get; init; } = [];
     /// <summary>Where players come back once they hold it.</summary>
-    public required float[][] Spawn { get; init; }
+    public float[][] Spawn { get; init; } = [];
+    /// <summary>In a round between two sides: who holds it at the start, 1 or 2, or 0 for nobody.</summary>
+    [Limits(0, 2)] public float Owner { get; init; }
 }
 
 /// <summary>Co-op rules: players take points in order from bots.</summary>
@@ -301,11 +308,45 @@ public sealed class AssaultStats
     public required PointStats[] Points { get; init; }
 }
 
+public sealed class SideStats
+{
+    public required string Name { get; init; }
+    /// <summary>Clothing color, as RRGGBB.</summary>
+    public required string Color { get; init; }
+    public required float[][] Spawn { get; init; }
+}
+
+/// <summary>Rules for two sides that fight over the same points. Bots fill the empty places on both.</summary>
+public sealed class SkirmishStats
+{
+    [Limits(30, 7200)] public required float TimeLimitS { get; init; }
+    [Limits(0, 60)] public float StartS { get; init; }
+    [Limits(1, 120)] public required float RestartS { get; init; }
+    /// <summary>People on each side, bots included.</summary>
+    [Limits(1, 32)] public required float SideSize { get; init; }
+    /// <summary>How many times the fallen of a side may come back together.</summary>
+    [Limits(0, 200)] public required float Waves { get; init; }
+    [Limits(0, 50)] public float WavesPerPoint { get; init; }
+    /// <summary>Seconds from the first to fall until they return.</summary>
+    [Limits(1, 120)] public required float WaveS { get; init; }
+    /// <summary>Points must be taken in line: a side needs every one between its own end and the next.</summary>
+    public bool InOrder { get; init; }
+    public required string Bot { get; init; }
+    /// <summary>Bots that move and fight as one group.</summary>
+    [Limits(1, 16)] public required float GroupSize { get; init; }
+    public required SideStats[] Sides { get; init; }
+    public required PointStats[] Points { get; init; }
+}
+
 public sealed class MatchStats
 {
     /// <summary>A map file, or empty for the built-in test yard.</summary>
     public string Map { get; init; } = "";
     public AssaultStats? Assault { get; init; }
+    public SkirmishStats? Skirmish { get; init; }
+    /// <summary>True when it is played in rounds, rather than an open practice area.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool HasRounds => Assault is not null || Skirmish is not null;
+    [System.Text.Json.Serialization.JsonIgnore] public PointStats[] Points => Assault?.Points ?? Skirmish?.Points ?? [];
     public required string Name { get; init; }
     [Limits(0, 60)] public required float RespawnS { get; init; }
     public required float[][] SpawnPoints { get; init; }

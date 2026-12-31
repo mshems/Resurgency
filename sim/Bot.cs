@@ -473,7 +473,7 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
         if (!held.Weapon.Automatic && gun.TriggerHeld) return;
         c.Fire = true;
         if (gun.Shots != _lastShots) { _lastShots = gun.Shots; _burst++; }
-        var length = held.Weapon.Automatic ? stats.BurstRounds * (far < 10 ? 2.5f : far > 35 ? 0.6f : 1) : 1;
+        var length = held.Weapon.Automatic ? stats.BurstRounds * (held.Weapon.MagazineRounds >= 60 ? 2 : 1) * (far < 10 ? 2.5f : far > 35 ? 0.6f : 1) : 1;
         if (_burst < length) return;
         c.Fire = false;
         _burst = 0;
