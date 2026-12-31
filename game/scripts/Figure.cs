@@ -27,6 +27,7 @@ public partial class Figure : Node3D
     Zone _struck = Zone.Chest;
     Ragdoll? _body;
     Part[]? _now, _before;
+    readonly Transform3D[] _hands = new Transform3D[2];
     float _moment, _dead, _flash, _bolt, _breath = GD.Randf() * 40;
 
     public static Color Cloth(int id) => Colors[id % Colors.Length];
@@ -125,6 +126,8 @@ public partial class Figure : Node3D
                 if (_bones is not null) _bones.SetBonePose(i, fallen[i] with { Origin = fallen[i].Origin - _bones.Position });
                 else { _parts[i].Transform = fallen[i]; if (_vests[i] is { } vest) vest.Transform = i == 0 ? fallen[i].TranslatedLocal(new(0, 0.036f, 0.012f)) : fallen[i]; }
             }
+            // Hands go limp with the forearms.
+            for (int i = 0; i < 2 && _bones is not null; i++) { var hand = fallen[6 + i * 3] * _hands[i]; _bones.SetBonePose(fallen.Length + i, hand with { Origin = hand.Origin - _bones.Position }); }
             if (_grenade is not null) _grenade.Visible = false;
             if (_guns[0] != _gun) Sling(fallen[1]);
             (_gun.Bolt, _gun.Flash, _gun.Magazine.Visible) = (0, false, true);
@@ -142,6 +145,17 @@ public partial class Figure : Node3D
             if (_bones is not null) { _bones.SetBonePose(i, place with { Origin = place.Origin - _bones.Position }); continue; }
             _parts[i].Transform = place;
             if (_vests[i] is { } vest) vest.Transform = parts[i].Zone == Zone.Head ? place.TranslatedLocal(new(0, 0.036f, 0.012f)) : place;
+        }
+        if (_bones is not null)
+        {
+            var (right, left) = Hitbox.Hands(_pose, m);
+            for (int i = 0; i < 2; i++)
+            {
+                var (palm, turned) = i == 0 ? right : left;
+                var hand = new Transform3D(new Basis(Turn(turned)), palm.G());
+                _bones.SetBonePose(parts.Length + i, hand with { Origin = hand.Origin - _bones.Position });
+                _hands[i] = new Transform3D(new Basis(Turn(parts[6 + i * 3].Turn)), parts[6 + i * 3].Centre.G()).AffineInverse() * hand;
+            }
         }
         if (_guns[0] != _gun) Sling(new(new Basis(Turn(parts[1].Turn)), parts[1].Centre.G()));
         Carry(kit, parts[6]);

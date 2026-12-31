@@ -17,7 +17,7 @@ public static class People
     static Transform3D[] Rest(MovementStats m, out Sim.Part[] parts)
     {
         parts = Hitbox.Parts(new Pose { Height = m.StandHeight, Grounded = true }, m);
-        var rest = new Transform3D[parts.Length];
+        var rest = new Transform3D[parts.Length + 2];
         for (int i = 0; i < 4; i++) rest[i] = new(Basis.Identity, new[] { new Vector3(0, 1.6275f, -0.02f), new(0, 1.3125f, 0), new(0, 0.98f, 0), new(0, 0.77f, 0) }[i]);
         for (int k = 0; k < 2; k++)
         {
@@ -30,11 +30,13 @@ public static class People
                 rest[n] = new(new Basis(new Quaternion(q.X, q.Y, q.Z, q.W)), (a + b) / 2);
             }
             rest[12 + k * 3] = new(Basis.Identity, new(0.105f * side, 0.045f, -0.045f));
+            // Hands come last. They hold the weapon, so they are bones of their own.
+            rest[parts.Length + k] = new(new Basis(Vector3.Right, -Mathf.Pi / 2), wrist);
         }
         return rest;
     }
 
-    /// <summary>A person as one skinned mesh, so a crowd stays cheap to draw. Bones are the hit boxes, in their usual order.</summary>
+    /// <summary>A person as one skinned mesh, so a crowd stays cheap to draw. Bones are the hit boxes, in their usual order, then the right and left hand.</summary>
     public static Skeleton3D Person(int id, bool foe, Color team, Color? uniform, Armor armor, MovementStats m, Style style)
     {
         var look = Outfit.Of(id, foe, uniform);
@@ -52,7 +54,7 @@ public static class People
             }
             s.Place = Transform3D.Identity;
             s.Follow = _ => (1, 1, 0);
-            Body(s, look, rest[0].Origin);
+            Body(s, look, rest);
             var skin = new Skin();
             for (int i = 0; i < rest.Length; i++) skin.AddBind(i, rest[i].AffineInverse());
             Made[key] = made = (s.Meshes(style, true).Single(), skin);
@@ -83,8 +85,9 @@ public static class People
 
     static readonly Color Gloves = new("6a624f");
 
-    static void Body(Shapes s, Outfit o, Vector3 head)
+    static void Body(Shapes s, Outfit o, Transform3D[] rest)
     {
+        var head = rest[0].Origin;
         s.Ready(Surface.Garment, Model.Of("clothes"), o.Shirt, p => p.Y > 0.925f || Mathf.Abs(p.X) > 0.24f);
         s.Ready(Surface.Garment, Model.Of("clothes"), o.Trousers, p => p.Y < 0.97f && Mathf.Abs(p.X) < 0.25f);
         var skin = Surface.Face0 + o.Face;
@@ -92,7 +95,12 @@ public static class People
         Color tone = o.Face == 1 ? new("f0e6dc") : new("d2bba6");
         s.Ready(skin, Model.Of($"head{o.Face}"), tone);
         s.Ready(skin, Model.Of($"eyes{o.Face}"), Colors.White);
-        if (o.Foe) s.Ready(skin, Model.Of("hands"), tone); else s.Ready(Surface.Cloth, Model.Of("hands"), Gloves);
+        foreach (int bone in new[] { rest.Length - 2, rest.Length - 1 })
+        {
+            s.Place = rest[bone];
+            s.Ready(o.Foe ? skin : Surface.Cloth, Model.Of(bone == rest.Length - 2 ? "gripR" : "gripL"), o.Foe ? tone : Gloves, bone: bone);
+        }
+        s.Place = Transform3D.Identity;
         s.Ready(skin, Model.Of("boots"), o.Foe ? new("c8b8a4") : new("e0cfae"));
         // Cloth worn close to the skin is the head itself, a little larger.
         var face = Model.Of($"head{o.Face}");
