@@ -92,6 +92,9 @@ public partial class GunView : Node3D
         }
     }
 
+    /// <summary>Where the weapon is in the world.</summary>
+    public Transform3D Gun => _gun.GlobalTransform;
+
     public void Fired(Kit kit)
     {
         var r = kit.Weapon.Recoil;

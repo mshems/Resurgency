@@ -152,7 +152,29 @@ def blend(out):
     v = np.dstack([noise(r, 1, 40, 1.35), noise(r, 2, 90, 1.1), noise(r, 1, 6, 1), noise(r, 3, 200, 0.9, (6, 0.6))])
     Image.fromarray((v * 255).astype(np.uint8), "RGBA").save(f"{out}/blend.png")
 
+def sprites(out):
+    """Four ragged puffs of smoke on one sheet, a muzzle flash, and a chipped bullet hole."""
+    r = np.random.default_rng(10)
+    big, small = noise(r, 2, 40, 1.25), noise(r, 8, 200, 1.1)
+    u, v = (X * 2 % 1) * 2 - 1, (Y * 2 % 1) * 2 - 1
+    d = np.hypot(u, v)
+    body = step(1 - d + (big - 0.5) * 0.9 + (small - 0.5) * 0.3, 0.12, 0.75) * step(1 - d, 0.0, 0.18)
+    light = np.clip(0.8 - v * 0.14 + (big - 0.5) * 0.55 + (small - 0.5) * 0.35, 0, 1)
+    c = np.dstack([light, light, light, body])
+    Image.fromarray((c * 255).astype(np.uint8), "RGBA").resize((512, 512), Image.LANCZOS).save(f"{out}/puff.png")
+    x, y = X * 2 - 1, Y * 2 - 1
+    d, a = np.hypot(x, y), np.arctan2(y, x)
+    rays = np.clip(0.34 + 0.5 * np.abs(np.cos(a * 2.5 + 0.4)) ** 5 + (big - 0.5) * 0.5, 0.05, 1)
+    core = np.clip(1 - d / rays, 0, 1)
+    f = np.dstack([np.ones_like(d), np.clip(0.42 + core * 0.8, 0, 1), np.clip(core * 1.3 - 0.2, 0, 1), np.clip(core * 2.4, 0, 1)])
+    Image.fromarray((f * 255).astype(np.uint8), "RGBA").resize((256, 256), Image.LANCZOS).save(f"{out}/flash.png")
+    edge = 0.52 + (small - 0.5) * 0.9 + 0.1 * np.sin(a * 5)
+    chip, hole = 1 - step(d, edge - 0.04, edge + 0.04), 1 - step(d, 0.2, 0.27)
+    tone = np.clip(0.78 + (small - 0.5) * 0.5 - 0.3 * step(d, edge - 0.2, edge), 0, 1) * (1 - hole * 0.93)
+    h = np.dstack([tone, tone * 0.96, tone * 0.9, chip])
+    Image.fromarray((h * 255).astype(np.uint8), "RGBA").resize((128, 128), Image.LANCZOS).save(f"{out}/hole.png")
+
 if __name__ == "__main__":
     with ProcessPoolExecutor() as pool:
-        for job in [pool.submit(f, sys.argv[1]) for f in (plaster, brick, concrete, planks, dirt, paving, cloth, metal, blend)]:
+        for job in [pool.submit(f, sys.argv[1]) for f in (plaster, brick, concrete, planks, dirt, paving, cloth, metal, blend, sprites)]:
             job.result()

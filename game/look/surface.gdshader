@@ -11,6 +11,7 @@ uniform float tile = 2.0;
 uniform float under_tile = 1.6;
 uniform bool worn = false;          // shows the under surface where the wear is
 uniform bool local = false;         // for things that move
+uniform bool boned = false;         // for people: CUSTOM0 and CUSTOM1 hold the point and its normal at rest
 uniform bool dyed = false;          // color comes from the tint alone, the texture only varies it
 uniform float detail = 1.0;         // 0 is flat color, 1 the full texture
 uniform float relief = 1.0;
@@ -20,10 +21,19 @@ uniform float shine = 0.0;          // makes the surface smoother than its textu
 uniform float metal = 0.0;
 varying vec3 place;
 varying vec3 facing;
+varying mat3 spin;                  // from where the texture was laid on to the world
 
 void vertex() {
 	place = local ? VERTEX : (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	facing = local ? NORMAL : normalize(mat3(MODEL_MATRIX) * NORMAL);
+	spin = local ? mat3(MODEL_MATRIX) : mat3(1.0);
+	if (boned) {
+		place = CUSTOM0.xyz;
+		facing = normalize(CUSTOM1.xyz);
+		vec3 t0 = normalize(cross(facing, abs(facing.y) < 0.9 ? vec3(0, 1, 0) : vec3(1, 0, 0)));
+		vec3 n1 = normalize(NORMAL), t1 = normalize(TANGENT);
+		spin = mat3(MODEL_MATRIX) * mat3(t1, cross(n1, t1), n1) * transpose(mat3(t0, cross(facing, t0), facing));
+	}
 }
 
 void fragment() {
@@ -62,7 +72,7 @@ void fragment() {
 	}
 	vec3 world = normalize(n + (t * tilt.x + b * tilt.y) * detail);
 	if (!FRONT_FACING) world = -world;
-	NORMAL = normalize((VIEW_MATRIX * vec4(local ? normalize(mat3(MODEL_MATRIX) * world) : world, 0.0)).xyz);
+	NORMAL = normalize((VIEW_MATRIX * vec4(spin * world, 0.0)).xyz);
 	ALBEDO = base * mix(1.0, shade, 0.5);
 	AO = shade;
 	ROUGHNESS = clamp(rough - shine, 0.08, 1.0);

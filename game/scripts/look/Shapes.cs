@@ -10,7 +10,7 @@ public enum Surface { Plaster, Concrete, Brick, Planks, Ground, Dirt, Cloth, Met
 /// </summary>
 public sealed class Shapes
 {
-    sealed class Lump { public readonly List<Vector3> At = [], Out = []; public readonly List<Color> Paint = []; public readonly List<Vector2> Lay = []; public readonly List<int> Order = []; }
+    sealed class Lump { public readonly List<Vector3> At = [], Out = []; public readonly List<Color> Paint = []; public readonly List<Vector2> Lay = []; public readonly List<int> Order = [], Bones = []; public readonly List<float> Weights = [], Rest = [], RestOut = [], Along = []; }
     readonly Dictionary<(Surface, int, int), Lump> _lumps = [];
     readonly float _patch;
     Lump _to = new();
@@ -19,6 +19,8 @@ public sealed class Shapes
 
     /// <summary>Moves everything added after it is set.</summary>
     public Transform3D Place = Transform3D.Identity;
+    /// <summary>For people: says which two bones a point follows, and the share of the second.</summary>
+    public Func<Vector3, (int First, int Second, float Share)>? Follow;
 
     /// <param name="patch">Size in metres of the squares the map is cut into, or 0 to keep one mesh.</param>
     public Shapes(float patch = 0) => _patch = patch;
@@ -38,6 +40,17 @@ public sealed class Shapes
         _to.Out.Add((Place.Basis * facing).Normalized());
         _to.Paint.Add(_paint);
         _to.Lay.Add(_lay);
+        if (Follow is not null)
+        {
+            Vector3 p = _to.At[^1], n = _to.Out[^1], t = n.Cross(Mathf.Abs(n.Y) < 0.9f ? Vector3.Up : Vector3.Right).Normalized();
+            var (a, b, share) = Follow(p);
+            _to.Bones.AddRange([a, b, 0, 0]);
+            _to.Weights.AddRange([1 - share, share, 0, 0]);
+            // The shader lays textures on by where a point is at rest, so they do not slide as the body moves.
+            _to.Rest.AddRange([p.X, p.Y, p.Z]);
+            _to.RestOut.AddRange([n.X, n.Y, n.Z]);
+            _to.Along.AddRange([t.X, t.Y, t.Z, 1]);
+        }
         return _to.At.Count - 1;
     }
 
@@ -220,14 +233,46 @@ public sealed class Shapes
             for (int k = 0; k < nz; k++) Quad(ids[i, k], ids[i, k + 1], ids[i + 1, k + 1], ids[i + 1, k]);
     }
 
-    public void AddTo(Node3D root, Style style, bool moves = false, bool shadow = true)
+    /// <summary>A body part whose outline changes along a path of upright slices: height, half width, half depth, and how far back it sits.</summary>
+    public void Loft(Surface s, (float Y, float X, float Z, float Back)[] slices, Color tint, float square = 0.2f, int around = 20)
     {
-        foreach (var group in _lumps.GroupBy(l => (l.Key.Item2, l.Key.Item3)))
+        Use(s, new(0, slices[0].Y, 0), tint, 0, false, 0);
+        // Smooth the outline by passing a curve through the slices.
+        const int between = 3;
+        var fine = new List<(float Y, float X, float Z, float Back)>();
+        for (int i = 0; i + 1 < slices.Length; i++)
+            for (int k = 0; k < between; k++)
+            {
+                var (a, b, c, d) = (slices[Math.Max(0, i - 1)], slices[i], slices[i + 1], slices[Math.Min(slices.Length - 1, i + 2)]);
+                float t = k / (float)between;
+                float Curve(float p0, float p1, float p2, float p3) => 0.5f * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t);
+                fine.Add((Mathf.Lerp(b.Y, c.Y, t), Curve(a.X, b.X, c.X, d.X), Curve(a.Z, b.Z, c.Z, d.Z), Curve(a.Back, b.Back, c.Back, d.Back)));
+            }
+        fine.Add(slices[^1]);
+        float e = 1 - square;
+        static float Pow(float v, float p) => Mathf.Sign(v) * Mathf.Pow(Mathf.Abs(v), p);
+        Vector3 At(int i, float a) { var f = fine[Math.Clamp(i, 0, fine.Count - 1)]; return new(Pow(Mathf.Cos(a), e) * f.X, f.Y, Pow(Mathf.Sin(a), e) * f.Z + f.Back); }
+        var ids = new int[fine.Count, around + 1];
+        for (int i = 0; i < fine.Count; i++)
+            for (int k = 0; k <= around; k++)
+            {
+                float a = k * Mathf.Tau / around;
+                var n = (At(i + 1, a) - At(i - 1, a)).Cross(At(i, a + 0.05f) - At(i, a - 0.05f)).Normalized();
+                if (n.Dot(At(i, a) - new Vector3(0, fine[i].Y, fine[i].Back)) < 0) n = -n;
+                ids[i, k] = Dot(At(i, a), n);
+            }
+        for (int i = 0; i + 1 < fine.Count; i++)
+            for (int k = 0; k < around; k++) Quad(ids[i, k], ids[i, k + 1], ids[i + 1, k + 1], ids[i + 1, k]);
+    }
+
+    /// <summary>One mesh for each patch, with simpler versions made for use further away.</summary>
+    public IEnumerable<ArrayMesh> Meshes(Style style, bool moves = false)
+    {
+        foreach (var group in _lumps.Where(l => l.Value.Order.Count > 0).GroupBy(l => (l.Key.Item2, l.Key.Item3)))
         {
-            var mesh = new ArrayMesh();
+            var mesh = new ImporterMesh();
             foreach (var ((surface, _, _), l) in group)
             {
-                if (l.Order.Count == 0) continue;
                 var data = new Godot.Collections.Array();
                 data.Resize((int)Mesh.ArrayType.Max);
                 data[(int)Mesh.ArrayType.Vertex] = l.At.ToArray();
@@ -235,10 +280,32 @@ public sealed class Shapes
                 data[(int)Mesh.ArrayType.Color] = l.Paint.ToArray();
                 data[(int)Mesh.ArrayType.TexUV] = l.Lay.ToArray();
                 data[(int)Mesh.ArrayType.Index] = l.Order.ToArray();
-                mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, data);
-                mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, style.Paint(surface, moves));
+                ulong format = 0;
+                if (Follow is not null)
+                {
+                    data[(int)Mesh.ArrayType.Bones] = l.Bones.ToArray();
+                    data[(int)Mesh.ArrayType.Weights] = l.Weights.ToArray();
+                    data[(int)Mesh.ArrayType.Tangent] = l.Along.ToArray();
+                    data[(int)Mesh.ArrayType.Custom0] = l.Rest.ToArray();
+                    data[(int)Mesh.ArrayType.Custom1] = l.RestOut.ToArray();
+                    format = ((ulong)Mesh.ArrayCustomFormat.RgbFloat << (int)Mesh.ArrayFormat.FormatCustom0Shift) | ((ulong)Mesh.ArrayCustomFormat.RgbFloat << (int)Mesh.ArrayFormat.FormatCustom1Shift);
+                }
+                mesh.AddSurface(Mesh.PrimitiveType.Triangles, data, null, null, style.Paint(surface, moves, Follow is not null), "", format);
             }
-            root.AddChild(new MeshInstance3D { Mesh = mesh, CastShadow = shadow ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off });
+            mesh.GenerateLods(60, 25, []);
+            yield return mesh.GetMesh();
         }
     }
+
+    /// <param name="near">When above 0, only drawn within this many metres.</param>
+    public void AddTo(Node3D root, Style style, bool moves = false, bool shadow = true, float near = 0)
+    {
+        foreach (var mesh in Meshes(style, moves)) Show(root, mesh, shadow, near);
+    }
+
+    public static void Show(Node3D root, Mesh mesh, bool shadow = true, float near = 0) => root.AddChild(new MeshInstance3D
+    {
+        Mesh = mesh, CastShadow = shadow ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off,
+        VisibilityRangeEnd = near, VisibilityRangeEndMargin = near > 0 ? 4 : 0,
+    });
 }

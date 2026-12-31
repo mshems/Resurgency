@@ -11,6 +11,8 @@ public sealed class Dressing
 {
     readonly Style _style;
     readonly Shapes _s = new(16);
+    // Small things that only matter close by: fruit, stones, grass. They cast no shadow and vanish with distance.
+    readonly Shapes _small = new(12);
     readonly Node3D _root;
     readonly Random _r = new(5);
     readonly List<Vector3> _lamps = [];
@@ -38,7 +40,7 @@ public sealed class Dressing
             if (max.Y <= 0.01f) Ground(min, max);
             else if (edge) Boundary(min, max);
             else if (kind == "sand") Sandbags(min, max);
-            else if (kind == "steel" && size.Y > 2) { if (size.X > size.Z) Truck(min, max); else Container(min, max); }
+            else if (kind == "steel" && size.Y > 2) { if (size.X > size.Z && size.Z < 2.1f) Truck(min, max); else Container(min, max); }
             else if (kind == "steel") Cabinet(min, max);
             else if (kind == "wood" && min.Y > 2) Awning(min, max, b.Color);
             else if (kind == "wood" && min.Y > 0.5f) _s.Block(Wood, min, max, C("8a5f3c", "8f7a62"), 0.01f);
@@ -47,15 +49,31 @@ public sealed class Dressing
             else if (kind == "wood") Crate(min, max);
             else if (Mathf.Min(size.X, size.Z) > 5) { Building(min, max with { Y = max.Y }, Wall(), 2, true); }
             else if (b.Color == "bdb6a6") Basin(min, max);
-            else if (min.Y > 1.5f || Mathf.Min(size.X, size.Z) < 0.35f && b.Color != "") RoomWall(min, max, kind == "plaster" && b.Color == "c9a982" ? C("efc48d", "e6c79c") : C("dcd6c4", "d3d6c8"));
+            else if (kind == "concrete" && Mathf.Min(size.X, size.Z) > 1.5f || size.Y < 0.95f) _s.Block(Surface.Concrete, min, max, C("e0d2b4", "c4beb0"), 0.03f, 0, false, R(0, 1));
+            else if (min.Y > 1.5f || kind == "plaster" || Mathf.Min(size.X, size.Z) < 0.45f && b.Color != "") RoomWall(min, max, kind == "plaster" && b.Color == "c9a982" ? C("efc48d", "e6c79c") : C("dcd6c4", "d3d6c8"));
             else LooseWall(min, max);
         }
         if (map.Name == "Market") Market();
         Around(lo, hi);
         Litter(map, lo, hi);
         _s.AddTo(_root, _style);
+        _small.AddTo(_root, _style, shadow: false, near: 38);
+        Hide(map);
         if (_style.Lamps) foreach (var at in _lamps)
-            _root.AddChild(new OmniLight3D { Position = at, LightColor = new("ffb56a"), LightEnergy = 2.4f, OmniRange = 8.5f, OmniAttenuation = 1.3f, ShadowEnabled = _lamps.IndexOf(at) % 3 == 0, LightVolumetricFogEnergy = 1.4f, LightSize = 0.05f });
+            _root.AddChild(new OmniLight3D { Position = at, LightColor = new("ffb56a"), LightEnergy = 2.4f, OmniRange = 8.5f, OmniAttenuation = 1.3f, ShadowEnabled = _lamps.IndexOf(at) % 3 == 0, OmniShadowMode = OmniLight3D.ShadowMode.DualParaboloid, DistanceFadeEnabled = true, DistanceFadeBegin = 34, DistanceFadeLength = 10, DistanceFadeShadow = 16, LightVolumetricFogEnergy = 1.4f, LightSize = 0.05f });
+    }
+
+    /// <summary>Tells the renderer what is solid, so it can skip whatever is behind it.</summary>
+    void Hide(MapStats map)
+    {
+        foreach (var b in map.Boxes)
+        {
+            Vector3 min = b.Min.G(), max = b.Max.G(), size = max - min;
+            if (max.Y < 1.6f || size.Y < 1.6f || Mathf.Max(size.X, size.Z) < 2.5f) continue;
+            _root.AddChild(new OccluderInstance3D { Position = (min + max) / 2, Occluder = new BoxOccluder3D { Size = size - Vector3.One * 0.04f } });
+        }
+        _root.Ready += () => _root.GetViewport().UseOcclusionCulling = true;
+        if (_root.IsInsideTree()) _root.GetViewport().UseOcclusionCulling = true;
     }
 
     void Ground(Vector3 min, Vector3 max)
@@ -220,7 +238,7 @@ public sealed class Dressing
             }
             for (int a = 0; a < 5; a++)
                 for (int b = 0; b < 7; b++)
-                    _s.Blob(Surface.Gear, new(x + (a - 2) * (w - 0.16f) / 5 + R(-0.01f, 0.01f), max.Y + 0.09f + R(0, 0.05f), z + (b - 3) * 0.1f + R(-0.012f, 0.012f)), Vector3.One * R(0.045f, 0.06f), C(g[0], g[1]).Darkened(R(0, 0.2f)), 0, 8, 5);
+                    _small.Blob(Surface.Gear, new(x + (a - 2) * (w - 0.16f) / 5 + R(-0.01f, 0.01f), max.Y + 0.09f + R(0, 0.05f), z + (b - 3) * 0.1f + R(-0.012f, 0.012f)), Vector3.One * R(0.045f, 0.06f), C(g[0], g[1]).Darkened(R(0, 0.2f)), 0, 8, 5);
         }
     }
 
@@ -433,6 +451,34 @@ public sealed class Dressing
             _s.Box(Surface.Cloth, at + Vector3.Up * 0.003f, new(1.5f, 0.012f, 2.4f), C("f0d9a8", "c9b080"), 0.003f);
             _s.Box(Surface.Cloth, at + Vector3.Up * 0.006f, new(1.36f, 0.012f, 2.26f), c.Darkened(0.2f), 0.003f);
         }
+        // Post office: pigeonholes for letters on the inner wall, papers on the floor, lamps, and rubble under the holes in the roof.
+        for (int c = 0; c < 14; c++)
+            for (int k = 0; k <= 6; k++)
+            {
+                float z = -29 + c * 0.42f;
+                if (c < 13) _s.Block(Wood, new(2.86f, 0.5f + k * 0.3f, z), new(3, 0.52f + k * 0.3f, z + 0.42f), C("a9683c", "a08663"), 0.004f, 0, true);
+                if (k == 0) _s.Block(Wood, new(2.86f, 0.42f, z - 0.01f), new(3, 2.32f, z + 0.01f), C("a9683c", "a08663"), 0.004f);
+                else if (c < 13 && _r.NextDouble() < 0.4) for (int e = 0; e < 3; e++) _small.Box(Surface.Gear, new(2.9f, 0.32f + k * 0.3f, z + 0.1f + e * 0.05f), new(0.1f, 0.18f, 0.012f), C("f6ead0", "d8cfb8").Darkened(R(0, 0.2f)), 0.002f, 0, false, 0, new Basis(Vector3.Right, R(-0.2f, 0.2f)));
+            }
+        for (int i = 0; i < 90; i++) _small.Box(Surface.Gear, new(R(-10, 12), 0.006f + i * 0.00004f, R(-33, -18.5f)), new(0.15f, 0.002f, 0.21f), C("f6ead0", "d8cfb8").Darkened(R(0, 0.25f)), 0.0005f, 0, false, 0, new Basis(Vector3.Up, R(0, 6)));
+        foreach (var hole in new Vector3[] { new(-5.5f, 0, -28.3f), new(8.2f, 0, -28.3f) })
+            for (int i = 0; i < 120; i++)
+            {
+                float far = 1.7f * Mathf.Pow(R(0, 1), 0.7f), a = R(0, 6.3f), size = 0.04f + 0.13f * Mathf.Pow(R(0, 1), 3);
+                _small.Box(i % 5 == 0 ? Surface.Brick : Surface.Concrete, hole + new Vector3(Mathf.Cos(a) * far, size * 0.4f + 0.12f * Mathf.Max(0, 1 - far), Mathf.Sin(a) * far), new(size * 2, size, size * 1.5f), i % 5 == 0 ? Colors.White : C("cfc6b4", "c4beb0"), size * 0.25f, 0, false, R(0, 1), new Basis(new Vector3(R(-1, 1), R(-1, 1), R(-1, 1)).Normalized(), R(0, 3)), R(0.7f, 1), R(0.7f, 1));
+            }
+        foreach (var at in new Vector3[] { new(-8.2f, 2.55f, -21.5f), new(0.2f, 2.55f, -21.5f), new(8, 2.55f, -21.5f), new(-1, 2.55f, -32) })
+        {
+            _s.Rod(Surface.Gear, at, at + Vector3.Up * 0.8f, 0.006f, new("302c28"), 5);
+            _s.Tube(Surface.Gear, [at + Vector3.Up * 0.1f, at], [0.03f, 0.15f], C("3f8f93", "4d6f70"), 16, false, 1, 0, false);
+            _s.Blob(Surface.Glow, at, Vector3.One * 0.04f, new("ffd9a0"), 0, 8, 6);
+            // Indoor lamps are on at any hour.
+            _root.AddChild(new OmniLight3D { Position = at - Vector3.Up * 0.12f, LightColor = new("ffc689"), LightEnergy = _style.Lamps ? 2.4f : 1.9f, OmniRange = 9, OmniAttenuation = 1.1f, DistanceFadeEnabled = true, DistanceFadeBegin = 36, DistanceFadeLength = 8, LightVolumetricFogEnergy = 0.5f });
+        }
+        // Hanging dust, so the sun shows as shafts through the holes and the slatted roof.
+        if (RenderingServer.GetCurrentRenderingMethod() == "forward_plus" && !_style.Clean)
+            foreach (var (at, size, thick) in new[] { (new Vector3(-4, 1.7f, -26), new Vector3(13.5f, 3.4f, 15.5f), 0.09f), (new Vector3(8, 1.7f, -26), new Vector3(9.5f, 3.4f, 15.5f), 0.09f), (new Vector3(-14, 1.6f, 20), new Vector3(11.4f, 3.2f, 11.4f), 0.045f) })
+                _root.AddChild(new FogVolume { Position = at, Size = size, Shape = RenderingServer.FogVolumeShape.Box, Material = new FogMaterial { Density = thick, Albedo = new("efe4cf"), EdgeFade = 0.15f } });
         // Post office: a flat roof with two holes blown in it.
         var roof = C("cfc6b4", "bdb8ac");
         foreach (var (x0, x1, z0, z1) in new[] { (-11f, 13f, -34f, -30.5f), (-11f, -7f, -30.5f, -26f), (-4f, 7f, -30.5f, -26f), (9.5f, 13f, -30.5f, -26f), (-11f, 13f, -26f, -17.7f) })
@@ -514,14 +560,14 @@ public sealed class Dressing
                 float s = 0.02f + 0.07f * Mathf.Pow(R(0, 1), 3);
                 var turn = new Basis(new Vector3(R(-1, 1), R(-1, 1), R(-1, 1)).Normalized(), R(0, 6));
                 bool brick = _r.NextDouble() < 0.25;
-                _s.Box(brick ? Surface.Brick : Surface.Concrete, at + Vector3.Up * s * 0.4f, new Vector3(s * 2, s * R(0.7f, 1.4f), s * R(1, 1.8f)), brick ? C("d08a62", "ffffff") : C("cbb796", "cdbfa6"), s * 0.35f, 0, false, R(0, 1), turn, R(0.6f, 1), R(0.6f, 1));
+                _small.Box(brick ? Surface.Brick : Surface.Concrete, at + Vector3.Up * s * 0.4f, new Vector3(s * 2, s * R(0.7f, 1.4f), s * R(1, 1.8f)), brick ? C("d08a62", "ffffff") : C("cbb796", "cdbfa6"), s * 0.35f, 0, false, R(0, 1), turn, R(0.6f, 1), R(0.6f, 1));
             }
             else
                 for (int k = 0; k < 9; k++)
                 {
                     var lean = new Vector3(R(-0.1f, 0.1f), R(0.09f, 0.24f), R(-0.1f, 0.1f));
                     var root = at + new Vector3(R(-0.05f, 0.05f), 0, R(-0.05f, 0.05f));
-                    _s.Tube(Surface.Leaf, [root, root + lean * 0.6f, root + lean + new Vector3(lean.X, -0.02f, lean.Z)], [0.006f, 0.005f, 0.001f], C("8faf4f", "8a8548").Darkened(R(0, 0.3f)), 3, false, 1, 0, false);
+                    _small.Tube(Surface.Leaf, [root, root + lean * 0.6f, root + lean + new Vector3(lean.X, -0.02f, lean.Z)], [0.006f, 0.005f, 0.001f], C("8faf4f", "8a8548").Darkened(R(0, 0.3f)), 3, false, 1, 0, false);
                 }
         }
     }

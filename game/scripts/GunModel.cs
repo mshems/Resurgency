@@ -25,7 +25,7 @@ public partial class GunModel : Node3D
     /// <summary>Back end of the weapon.</summary>
     public float Butt { get; private set; }
     public float Bolt { set => _bolt.Position = new(0, 0, value); }
-    public bool Flash { set => _flash.Visible = value; }
+    public bool Flash { set { if (value && !_flash.Visible) _flash.Rotation = new(_flash.Rotation.X, 0, Style.Now is null ? 0 : GD.Randf() * 6); _flash.Visible = value; } }
 
     public GunModel(Kit kit)
     {
@@ -50,6 +50,7 @@ public partial class GunModel : Node3D
             Mesh = new SphereMesh { Radius = 0.035f, Height = 0.16f, RadialSegments = 8, Rings = 4 }, RotationDegrees = new(90, 0, 0),
             MaterialOverride = new StandardMaterial3D { AlbedoColor = new("ffe1a0"), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded },
         };
+        if (Style.Now is not null) { _flash.Free(); _flash = Effects.Flash(new(0, bore, Muzzle - 0.04f)); }
         AddChild(_flash);
     }
 

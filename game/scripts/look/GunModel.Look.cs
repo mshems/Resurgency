@@ -6,12 +6,25 @@ namespace Resurgency.Game;
 /// <summary>The detailed rifle. It keeps the plain model's measurements, so sights, hands, recoil and reloads all still line up.</summary>
 public partial class GunModel
 {
+    static readonly Dictionary<string, ArrayMesh[]> Made = [];
+
+    void Assemble(ArrayMesh[] made)
+    {
+        Shapes.Show(this, made[0]);
+        Shapes.Show(Magazine, made[1]);
+        Shapes.Show(_bolt, made[2], shadow: false);
+    }
+
     float DressedRifle(WeaponStats w, Color tint, bool optic, Style style)
     {
         float barrel = w.BarrelMm / 1000, guard = w.Look.GuardMm / 1000, stock = w.Look.StockMm / 1000, mag = w.Look.MagazineMm / 1000;
         const float front = -0.085f, bore = -0.058f;
         Color metal = style.Pick("3a4450", "3f4145"), dark = style.Pick("2a313a", "2c2e30"), fit = style.Pick(tint.Lightened(0.12f).ToHtml(false), tint.Darkened(0.02f).ToHtml(false)), worn = style.Pick("8f9aa5", "7d7d7a");
         const Surface G = Surface.Gear;
+        var key = $"{style.Name}/{w.BarrelMm}/{w.Look.GuardMm}/{w.Look.StockMm}/{w.Look.MagazineMm}/{w.Look.Tint}/{optic}";
+        Guard = Guard with { Z = front - guard * 0.55f };
+        (Muzzle, Butt) = (front - barrel, 0.14f + stock);
+        if (Made.TryGetValue(key, out var made)) { Assemble(made); return bore; }
         var s = new Shapes();
 
         // Upper receiver and the toothed rail along its top.
@@ -56,10 +69,10 @@ public partial class GunModel
         {
             // Buffer tube and a sliding stock with a rubber pad.
             float b = 0.12f + stock;
-            s.Rod(G, new(0, -0.057f, 0.12f), new(0, -0.057f, b), 0.0145f, metal, 16);
+            s.Rod(G, new(0, -0.063f, 0.12f), new(0, -0.063f, b), 0.0145f, metal, 16);
             s.Rod(G, new(0, -0.057f, 0.128f), new(0, -0.057f, 0.138f), 0.019f, dark, 16);
-            s.Plate(G, [new(b - 0.105f, -0.037f), new(b + 0.012f, -0.037f), new(b + 0.018f, -0.045f), new(b + 0.02f, -0.142f), new(b + 0.004f, -0.148f), new(b - 0.018f, -0.118f), new(b - 0.07f, -0.08f), new(b - 0.105f, -0.075f)], 0, 0.034f, fit, 0.006f);
-            s.Plate(G, [new(b + 0.012f, -0.038f), new(b + 0.027f, -0.041f), new(b + 0.03f, -0.144f), new(b + 0.012f, -0.147f)], 0, 0.036f, new("1c1d1e"), 0.004f);
+            s.Plate(G, [new(b - 0.105f, -0.044f), new(b + 0.012f, -0.05f), new(b + 0.018f, -0.056f), new(b + 0.02f, -0.142f), new(b + 0.004f, -0.148f), new(b - 0.018f, -0.118f), new(b - 0.07f, -0.08f), new(b - 0.105f, -0.075f)], 0, 0.034f, fit, 0.006f);
+            s.Plate(G, [new(b + 0.012f, -0.051f), new(b + 0.027f, -0.054f), new(b + 0.03f, -0.144f), new(b + 0.012f, -0.147f)], 0, 0.036f, new("1c1d1e"), 0.004f);
             foreach (int side in new[] { -1, 1 }) s.Box(G, new(0.017f * side, -0.094f, b - 0.012f), new(0.0014f, 0.007f, 0.034f), new("17181a"), 0.0004f, 0, false, 0, new Basis(Vector3.Right, -0.5f));
         }
         if (!optic)
@@ -76,7 +89,6 @@ public partial class GunModel
             s.Box(G, new(0, -0.0155f, post), new(0.0032f, 0.031f, 0.0036f), metal, 0.0006f);
             s.Box(Surface.Glow, new(0, -0.003f, post + 0.002f), new(0.0026f, 0.0045f, 0.001f), Mark.Darkened(0.2f), 0.0003f);
         }
-        s.AddTo(this, style, moves: true);
 
         // Curved magazine with pressed ribs, and the top round.
         var m = new Shapes();
@@ -88,13 +100,10 @@ public partial class GunModel
                 m.Tube(G, [.. line.Skip(2).Take(4).Select(p => new Vector3(0.0112f * side, p.Y, p.X + off))], [0.0022f], style.Pick("55606b", "47484a"), 6);
         m.Box(G, new(0, line[^1].Y - 0.003f, line[^1].X), new(0.028f, 0.009f, 0.062f), dark, 0.003f, 0, false, 0, new Basis(Vector3.Right, 0.12f));
         m.Tube(Surface.Metal, [new(0, -0.089f, -0.012f), new(0, -0.089f, -0.042f), new(0, -0.089f, -0.047f), new(0, -0.089f, -0.06f)], [0.0046f, 0.0046f, 0.003f, 0.0008f], Brass, 10);
-        m.AddTo(Magazine, style, moves: true);
 
         var bolt = new Shapes();
         bolt.Box(G, new(0.0208f, -0.055f, -0.004f), new(0.004f, 0.016f, 0.066f), worn, 0.0015f);
-        bolt.AddTo(_bolt, style, moves: true);
-        Guard = Guard with { Z = front - guard * 0.55f };
-        (Muzzle, Butt) = (tip, 0.14f + stock);
+        Assemble(Made[key] = [s.Meshes(style, true).Single(), m.Meshes(style, true).Single(), bolt.Meshes(style, true).Single()]);
         return bore;
     }
 }

@@ -526,6 +526,7 @@ public partial class Main : Node3D
         {
             _sounds.Play(ShotSound(Kit));
             _gunView.Fired(Kit);
+            if (Style.Now is { } style) Effects.Case(this, _gunView.Gun, style);
             var from = Movement.Eye(_player, Kit.Movement, c.Yaw);
             if (_drawTrails) _trails.Pointing(from.G(), result.Direction.G());
             Launch(new Round(from, result.Direction, Kit), mine: true, _client!.Me!.Id);
@@ -633,8 +634,8 @@ public partial class Main : Node3D
     void HitWall(WallHit wall, Round round, bool mine)
     {
         var node = _world.LastRayNode;
-        Mark(wall.Point.G());
-        if (wall.SpeedOut > 0) Mark(wall.Exit.G());
+        Mark(wall.Point.G(), wall.Normal.G(), wall.Material);
+        if (wall.SpeedOut > 0) Mark(wall.Exit.G(), -wall.Normal.G(), wall.Material);
         if (node is Target target) { target.Strike(); _sounds.PlayAt("steel", wall.Point.G(), 12); }
         else _sounds.PlayAt("thud", wall.Point.G(), 4);
         if (!mine) return;
@@ -644,14 +645,20 @@ public partial class Main : Node3D
         _hitText = wall.SpeedOut > 0 ? $"through {name.ToLowerInvariant()}, {wall.SpeedIn:0} to {wall.SpeedOut:0} m/s" : $"stopped by {name.ToLowerInvariant()} at {wall.SpeedIn:0} m/s";
     }
 
-    void Mark(Vector3 at)
+    void Mark(Vector3 at, Vector3 normal, string material)
     {
+        if (Style.Now is { } style) { Keep(Effects.Impact(this, at, normal, material, style)); return; }
         var mark = new MeshInstance3D
         {
             Mesh = new BoxMesh { Size = new(0.045f, 0.045f, 0.045f) }, Position = at, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             MaterialOverride = new StandardMaterial3D { AlbedoColor = new("23272b"), Roughness = 1 },
         };
         AddChild(mark);
+        Keep(mark);
+    }
+
+    void Keep(MeshInstance3D mark)
+    {
         _marks.Enqueue(mark);
         if (_marks.Count > 120) _marks.Dequeue().QueueFree();
     }

@@ -12,6 +12,8 @@ public sealed class Style
     public string Name = "";
     public float Detail = 1, Relief = 0.9f, Grime = 0.6f;
     public Color Dust = new("a88f6a");
+    /// <summary>What smoke and dust are multiplied by, because they are drawn without lighting.</summary>
+    public Color Air = Colors.White;
     public bool Lamps;
 
     public static Style? Now { get; private set; }
@@ -20,8 +22,8 @@ public sealed class Style
     {
         "" => null,
         "clean" => new() { Name = name, Detail = 0, Relief = 0, Grime = 0.35f, Dust = new("d9b98c") },
-        "dusty" => new() { Name = name },
-        "dusk" => new() { Name = name, Dust = new("8f7d66"), Lamps = true },
+        "dusty" => new() { Name = name, Air = new(0.98f, 0.93f, 0.85f) },
+        "dusk" => new() { Name = name, Dust = new("8f7d66"), Lamps = true, Air = new(0.3f, 0.29f, 0.36f) },
         _ => throw new ArgumentException($"There is no look called {name}. Try clean, dusty or dusk."),
     };
 
@@ -29,10 +31,10 @@ public sealed class Style
     /// <summary>One color for the clean look and another for the detailed ones.</summary>
     public Color Pick(string clean, string detailed) => new(Clean ? clean : detailed);
 
-    readonly Dictionary<(Surface, bool), Material> _paints = [];
+    readonly Dictionary<(Surface, bool, bool), Material> _paints = [];
     static readonly Dictionary<string, ImageTexture> Pictures = [];
 
-    static ImageTexture Picture(string name)
+    public static ImageTexture Picture(string name)
     {
         if (Pictures.TryGetValue(name, out var done)) return done;
         // Read directly, because these need mipmaps whatever the import settings say.
@@ -41,19 +43,19 @@ public sealed class Style
         return Pictures[name] = ImageTexture.CreateFromImage(image);
     }
 
-    public Material Paint(Surface surface, bool moves)
+    public Material Paint(Surface surface, bool moves, bool boned = false)
     {
-        if (_paints.TryGetValue((surface, moves), out var done)) return done;
-        return _paints[(surface, moves)] = surface switch
+        if (_paints.TryGetValue((surface, moves, boned), out var done)) return done;
+        return _paints[(surface, moves, boned)] = surface switch
         {
             Surface.Glass => new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 0.12f, Metallic = 0.3f, MetallicSpecular = 0.8f },
             Surface.Glow => new StandardMaterial3D { VertexColorUseAsAlbedo = true, AlbedoColor = Lamps ? new Color(1, 1, 1) * 3.2f : Colors.White, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded },
             Surface.Leaf => new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 0.75f, CullMode = BaseMaterial3D.CullModeEnum.Disabled, BacklightEnabled = true, Backlight = new("3a4a18") },
-            _ => Shaded(surface, moves),
+            _ => Shaded(surface, moves, boned),
         };
     }
 
-    ShaderMaterial Shaded(Surface surface, bool moves)
+    ShaderMaterial Shaded(Surface surface, bool moves, bool boned)
     {
         var (main, under, tile, underTile, shine, metal) = surface switch
         {
@@ -76,7 +78,8 @@ public sealed class Style
         Set("tile", tile);
         Set("under_tile", underTile);
         Set("local", moves);
-        Set("detail", surface == Surface.Gear ? Detail * 0.35f : Detail);
+        Set("boned", boned);
+        Set("detail", surface == Surface.Gear ? Detail * 0.14f : Detail);
         Set("relief", surface == Surface.Gear ? 0.25f : Relief);
         Set("grime", Grime);
         Set("dust", Dust);
@@ -93,7 +96,7 @@ public sealed class Style
         var sun = new DirectionalLight3D
         {
             ShadowEnabled = true, DirectionalShadowMaxDistance = 70, ShadowBlur = 1.2f, LightAngularDistance = full ? 0.6f : 0,
-            DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel4Splits, ShadowBias = 0.04f, ShadowNormalBias = 1.2f,
+            DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel4Splits, ShadowBias = 0.05f, ShadowNormalBias = 2.4f,
         };
         var env = new Env
         {
@@ -143,6 +146,7 @@ public sealed class Style
             }
             (env.GlowEnabled, env.GlowIntensity, env.GlowBloom) = (true, 0.7f, 0.05f);
         }
+        RenderingServer.DirectionalSoftShadowFilterSetQuality(RenderingServer.ShadowQuality.SoftHigh);
         root.AddChild(sun);
         root.AddChild(new WorldEnvironment { Environment = env });
     }

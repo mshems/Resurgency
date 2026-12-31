@@ -139,14 +139,16 @@ public partial class Thrown : Node3D
             Mesh = new SphereMesh { Radius = 0.72f, Height = 1.44f, RadialSegments = 20, Rings = 10 }, MaterialOverride = core, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
         });
         var paints = new StandardMaterial3D[4];
-        for (int i = 0; i < 4; i++) paints[i] = Paint(new Color("c4c9cb").Darkened(i * 0.035f), true);
-        for (int i = 0; i < 60; i++)
+        if (Style.Now is { } style) { core.AlbedoColor *= style.Air; for (int i = 0; i < 4; i++) paints[i] = Effects.Puff(new Color("dfe2e2").Darkened(i * 0.09f), style, i); }
+        else for (int i = 0; i < 4; i++) paints[i] = Paint(new Color("c4c9cb").Darkened(i * 0.035f), true);
+        int puffs = Style.Now is null ? 60 : 110;
+        for (int i = 0; i < puffs; i++)
         {
             // Spread evenly over the ball, most of them near its surface.
-            float up = 1 - 2 * (i + 0.5f) / 60, around = i * 2.39996f, out_ = 0.62f + 0.24f * (float)_random.NextDouble(), flat = Mathf.Sqrt(1 - up * up);
+            float up = 1 - 2 * (i + 0.5f) / puffs, around = i * 2.39996f, out_ = 0.62f + 0.24f * (float)_random.NextDouble(), flat = Mathf.Sqrt(1 - up * up);
             node.AddChild(new MeshInstance3D
             {
-                Mesh = new QuadMesh { Size = Vector2.One * (0.75f + 0.35f * (float)_random.NextDouble()) }, MaterialOverride = paints[i % 4],
+                Mesh = new QuadMesh { Size = Vector2.One * (0.75f + 0.35f * (float)_random.NextDouble()) }, MaterialOverride = Style.Now is null ? paints[i % 4] : paints[Math.Clamp(i * 4 / puffs + _random.Next(-1, 2), 0, 3)],
                 Position = new Vector3(Mathf.Cos(around) * flat, up, Mathf.Sin(around) * flat) * out_, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             });
         }
@@ -161,6 +163,7 @@ public partial class Thrown : Node3D
 
     void Explode(Vector3 at)
     {
+        if (Style.Now is { } style) Effects.Blast(this, at, style);
         var light = new OmniLight3D { Position = at + Vector3.Up * 0.5f, LightColor = new("ffc27a"), OmniRange = 16, LightEnergy = 7 };
         var ball = Puff(at + Vector3.Up * 0.3f, new("ffe3a8"), 2.4f);
         AddChild(light);

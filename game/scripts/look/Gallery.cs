@@ -22,7 +22,14 @@ public partial class Gallery(Main game) : Node
             [new(new(-9.5f, 0, 18.8f), 2.1f, true, 1, Stance.Stand, 1, 1), new(new(-15.4f, 0, 23.4f), -0.85f, false, 1, Stance.Crouch)]),
         new("people", new(-4.3f, 1.5f, 30.6f), new(-4.75f, 1.02f, 27), 0,
             [new(new(-4.15f, 0, 27.5f), Mathf.Pi + 0.3f, false, 0.15f), new(new(-5.75f, 0, 27.3f), Mathf.Pi - 0.45f, true, 0.2f)], 45, false),
+        new("postoffice", new(-9.6f, 1.6f, -19.2f), new(2.5f, 1.2f, -29.5f), 0,
+            [new(new(-2.2f, 0, -25.6f), 2.4f, true, 1), new(new(-6.9f, 0, -21.6f), -0.7f, false, 1, Stance.Crouch)]),
+        new("aim", new(-3.2f, 1.6f, 21.5f), new(3.2f, 1.25f, 9.5f), 1, [new(new(3.2f, 0, 9.5f), Mathf.Pi - 0.4f, true, 1, Stance.Stand, 2, 2)]),
+        // A blast, rounds landing and the weapon firing.
+        new("fight", new(-0.4f, 1.6f, 13.8f), new(3.4f, 1.3f, 2), 0.0f,
+            [new(new(8.8f, 0, 5.4f), Mathf.Pi - 1.1f + Mathf.Pi / 2, true, 1), new(new(1.9f, 0, 9.7f), 0.1f, false, 1, Stance.Crouch), new(new(-3.4f, 0, 3.6f), Mathf.Pi + 0.2f, true, 1)]),
         // Only for counting: everyone on the map at once, all in view.
+        new("depot", new(-15, 1.6f, 37), new(4, 1.3f, 8), 0, [new(new(-9.5f, 0, 31), 0.2f, false, 1), new(new(-2, 0, 17), Mathf.Pi, true, 1)]),
         new("crowd", new(4, 1.6f, 13.2f), new(4, 1, 0), 0,
             [.. Enumerable.Range(0, 32).Select(i => new Person(new(-5 + i % 8 * 2.6f, 0, 9.5f - i / 8 * 4.3f), i, i % 4 != 0, 1, Stance.Stand, i, 2))]),
     ];
@@ -43,7 +50,7 @@ public partial class Gallery(Main game) : Node
         game.SetProcess(false);
         foreach (var child in game.GetChildren()) if (child is CanvasLayer layer) layer.Visible = false; else if (child is CanvasItem item) item.Visible = false;
         var place = new Node3D();
-        game.ShowPlace(rules.Map);
+        string shown = "";
         AddChild(place);
         var eye = new Camera3D { Near = 0.02f, Far = 300 };
         AddChild(eye);
@@ -55,6 +62,8 @@ public partial class Gallery(Main game) : Node
         {
             if (only == "" && scene.Name == "crowd") continue;
             if (only != "" && !only.Split(',').Contains(scene.Name)) continue;
+            var map = scene.Name == "depot" ? "match.depot" : "match.market";
+            if (map != shown) { game.ShowPlace(Rules.Build(rules.Store, shown = map).Map); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
             foreach (var old in place.GetChildren()) old.QueueFree();
             int id = 1;
             foreach (var p in scene.People)
@@ -75,8 +84,19 @@ public partial class Gallery(Main game) : Node
             var state = PlayerState.Spawn(default, kit.Movement);
             state.Grounded = true;
             var arms = Arms.Fresh(kit);
+            arms.Primary.Aim = scene.Aim;
             for (int i = 0; i < 40; i++) gun.Show(arms.Primary, state, kit, default, 0.05f);
-            for (int i = 0; i < 6; i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            if (scene.Name == "fight" && Style.Now is { } style)
+            {
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                Effects.Blast(place, new(4.4f, 0.1f, 2.2f), style);
+                for (int i = 0; i < 7; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                foreach (var hit in new Vector3[] { new(0.4f, 0.8f, 12.5f), new(1.3f, 1.0f, 12.5f), new(2.1f, 0.55f, 12.5f) }) Effects.Impact(place, hit, Vector3.Back, "material.wood", style);
+                gun.Fired(kit);
+                Effects.Case(place, gun.Gun, style);
+                gun.Show(arms.Primary, state, kit, default, 0.012f);
+            }
+            for (int i = 0; i < (scene.Name == "fight" ? 3 : 6); i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             GetViewport().GetTexture().GetImage().SavePng($"{folder}/{scene.Name}_{look}.png");
             GD.Print($"GALLERY {scene.Name} {look} draws {RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame)} triangles {RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalPrimitivesInFrame)}");
         }

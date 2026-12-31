@@ -6,15 +6,130 @@ namespace Resurgency.Game;
 /// <summary>Clothes, gear and hands. Each piece follows one hit box, so what shows is still what can be hit, give or take a strap.</summary>
 public static class People
 {
-    /// <param name="index">Which of <see cref="Hitbox.Parts"/> this is.</param>
-    public static Node3D Part(int index, Vector3 half, bool foe, Color team, Armor armor, Zone zone, Style style)
+    static readonly Dictionary<string, (ArrayMesh Mesh, Skin Skin)> Made = [];
+
+    /// <summary>How the body stands when nobody moves it: the usual hit boxes, but with the arms hanging, which bends best both ways.</summary>
+    static Transform3D[] Rest(MovementStats m, out Sim.Part[] parts, out Vector3[] joints)
     {
-        var node = new Node3D();
-        var s = new Shapes();
+        parts = Hitbox.Parts(new Pose { Height = m.StandHeight, Grounded = true }, m);
+        var rest = parts.Select(p => new Transform3D(new Basis(new Quaternion(p.Turn.X, p.Turn.Y, p.Turn.Z, p.Turn.W)), p.Centre.G())).ToArray();
+        joints = new Vector3[10];
+        for (int k = 0; k < 2; k++)
+        {
+            float side = k == 0 ? 1 : -1;
+            Vector3 shoulder = new(0.215f * side, 0.81f * 1.75f, 0), elbow = shoulder + new Vector3(0.09f * side, -0.262f, 0.02f).Normalized() * 0.28f, wrist = elbow + new Vector3(0.045f * side, -0.26f, -0.08f).Normalized() * 0.28f;
+            (joints[k * 3], joints[k * 3 + 1], joints[k * 3 + 2]) = (shoulder, elbow, wrist);
+            var cap = shoulder.Lerp(elbow, 0.42f);
+            foreach (var (n, a, b) in new[] { (4 + k * 3, shoulder, cap), (5 + k * 3, cap, elbow), (6 + k * 3, elbow, wrist) })
+            {
+                var q = Sim.Limb.Along(a.N(), b.N(), System.Numerics.Vector3.UnitX);
+                rest[n] = new(new Basis(new Quaternion(q.X, q.Y, q.Z, q.W)), (a + b) / 2);
+            }
+            // The thigh box reaches 2 cm past the joint at each end.
+            var thigh = rest[10 + k * 3];
+            joints[6 + k * 2] = thigh * new Vector3(0, parts[10 + k * 3].Half.Y - 0.02f, 0);
+            joints[7 + k * 2] = thigh * new Vector3(0, -parts[10 + k * 3].Half.Y + 0.02f, 0);
+        }
+        return rest;
+    }
+
+    /// <summary>A person as one skinned mesh, so a crowd stays cheap to draw. Bones are the hit boxes, in their usual order.</summary>
+    public static Skeleton3D Person(int id, bool foe, Color team, Armor armor, MovementStats m, Style style)
+    {
+        int kind = foe ? id % 4 : 0;
+        var key = $"{style.Name}/{foe}/{kind}/{(foe ? "" : team.ToHtml())}/{armor.Name}";
+        var rest = Rest(m, out var parts, out var j);
+        if (!Made.TryGetValue(key, out var made))
+        {
+            var s = new Shapes();
+            for (int i = 0; i < parts.Length; i++)
+            {
+                int bone = i;
+                s.Follow = _ => (bone, bone, 0);
+                s.Place = rest[i];
+                Part(s, i, parts[i].Half.G(), foe, kind, team, armor, parts[i].Zone, style);
+            }
+            s.Place = Transform3D.Identity;
+            Body(s, foe, kind, style, j);
+            var skin = new Skin();
+            for (int i = 0; i < rest.Length; i++) skin.AddBind(i, rest[i].AffineInverse());
+            Made[key] = made = (s.Meshes(style, true).Single(), skin);
+        }
+        var bones = new Skeleton3D();
+        for (int i = 0; i < rest.Length; i++) { bones.AddBone($"part{i}"); bones.SetBoneRest(i, rest[i]); }
+        bones.AddChild(new MeshInstance3D { Mesh = made.Mesh, Skin = made.Skin, Skeleton = new NodePath(".."), CustomAabb = new(new(-2.2f, -0.4f, -2.2f), new(4.4f, 3, 4.4f)) });
+        return bones;
+    }
+
+    static readonly string[][] Shirts = [["a5523c", "7a5648"], ["4f6478", "5c6670"], ["8a6a3f", "7d6a4c"], ["6a4f63", "5d5350"]], Pants = [["4f5866", "55565a"], ["7a6a4f", "6d6250"], ["3f4a45", "4a4c46"], ["6b5a48", "5c5145"]];
+
+    static (Color Shirt, Color Trousers) Clothes(bool foe, int kind, Style style)
+    {
+        if (foe) return (style.Pick(Shirts[kind][0], Shirts[kind][1]), style.Pick(Pants[kind][0], Pants[kind][1]));
+        var uniform = style.Pick("8f9f78", "8f8f74");
+        return (uniform, uniform.Darkened(0.1f));
+    }
+
+    /// <summary>Everything soft: one skin of cloth over trunk, arms and legs that bends at the joints.</summary>
+    static void Body(Shapes s, bool foe, int kind, Style style, Vector3[] j)
+    {
+        const Surface F = Surface.Cloth;
+        var (shirt, trousers) = Clothes(foe, kind, style);
+        static float Blend(float v, float a, float b) { float t = Mathf.Clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
+        (int, int, float) Trunk(Vector3 p) => p.Y < 0.88f ? (3, 2, Blend(p.Y, 0.76f, 0.88f)) : p.Y < 1.3f ? (2, 1, Blend(p.Y, 1.04f, 1.2f)) : (1, 0, Blend(p.Y, 1.45f, 1.56f));
+        s.Follow = Trunk;
+        s.Loft(F, [(0.93f, 0.158f, 0.108f, 0), (0.86f, 0.166f, 0.113f, 0.004f), (0.79f, 0.17f, 0.116f, 0.008f), (0.72f, 0.155f, 0.105f, 0.008f), (0.67f, 0.09f, 0.07f, 0.006f), (0.655f, 0.02f, 0.02f, 0.005f)], trousers, 0.16f);
+        s.Loft(F, [(0.83f, 0.176f, 0.122f, 0.003f), (0.87f, 0.172f, 0.118f, 0.002f), (0.96f, 0.158f, 0.108f, 0), (1.06f, 0.162f, 0.112f, 0), (1.18f, 0.183f, 0.124f, 0.002f), (1.3f, 0.197f, 0.126f, 0.004f), (1.38f, 0.19f, 0.112f, 0.008f), (1.435f, 0.15f, 0.088f, 0.012f), (1.475f, 0.09f, 0.07f, 0.012f), (1.5f, 0.066f, 0.066f, 0.008f)], shirt, 0.16f);
+        for (int k = 0; k < 2; k++)
+        {
+            float side = k == 0 ? 1 : -1;
+            Vector3 shoulder = j[k * 3], elbow = j[k * 3 + 1], wrist = j[k * 3 + 2], hip = j[6 + k * 2], knee = j[7 + k * 2];
+            int arm = 4 + k * 3, leg = 10 + k * 3;
+            var bend = ((elbow - shoulder).Normalized() + (wrist - elbow).Normalized()).Normalized();
+            s.Follow = p =>
+            {
+                float past = (p - elbow).Dot(bend);
+                if (past > -0.07f) return (arm + 1, arm + 2, Blend(past, -0.055f, 0.055f));
+                float down = (p - shoulder).Dot((elbow - shoulder).Normalized());
+                return down < 0.02f ? (1, arm, Blend(down, -0.07f, 0.02f)) : (arm, arm + 1, Blend(down, 0.05f, 0.18f));
+            };
+            Sleeve(s, F, [new(0.1f * side, 1.405f, 0.006f), new(0.165f * side, 1.418f, 0.003f), shoulder - new Vector3(0, 0.01f, 0), shoulder.Lerp(elbow, 0.3f), shoulder.Lerp(elbow, 0.65f), elbow, elbow.Lerp(wrist, 0.3f), elbow.Lerp(wrist, 0.7f), wrist],
+                [0.05f, 0.068f, 0.07f, 0.064f, 0.056f, 0.052f, 0.051f, 0.044f, 0.037f], shirt, 0.022f);
+            var foot = new Vector3(knee.X + 0.008f * side, 0.1f, 0);
+            var ankle = new Vector3(j[7 + k * 2].X, 0.14f, 0.0f);
+            s.Follow = p => p.Y > 0.7f ? (leg, 3, Blend(p.Y, 0.74f, 0.88f)) : p.Y > 0.25f ? (leg + 1, leg, Blend(p.Y, knee.Y - 0.06f, knee.Y + 0.06f)) : (leg + 1, leg + 1, 0);
+            Sleeve(s, F, [hip + new Vector3(-0.005f * side, 0.05f, 0), hip - new Vector3(-0.002f * side, 0.04f, 0), hip.Lerp(knee, 0.35f), hip.Lerp(knee, 0.7f), knee, knee.Lerp(ankle, 0.3f), knee.Lerp(ankle, 0.65f), ankle + new Vector3(0, 0.04f, 0)],
+                [0.076f, 0.09f, 0.088f, 0.075f, 0.066f, 0.068f, 0.062f, 0.056f], trousers, 0.02f);
+        }
+    }
+
+    /// <summary>A cloth tube through points, with folds that gather at the joints.</summary>
+    static void Sleeve(Shapes s, Surface f, Vector3[] key, float[] wide, Color c, float fold)
+    {
+        const int each = 5;
+        List<Vector3> path = [];
+        List<float> radii = [];
+        for (int i = 0; i + 1 < key.Length; i++)
+            for (int k = 0; k < each; k++)
+            {
+                float t = k / (float)each;
+                path.Add(key[i].CubicInterpolate(key[i + 1], key[Math.Max(0, i - 1)], key[Math.Min(key.Length - 1, i + 2)], t));
+                int n = path.Count;
+                radii.Add(Mathf.Lerp(wide[i], wide[i + 1], t) * (1 + fold * (Mathf.Sin(n * 1.9f) + 0.6f * Mathf.Sin(n * 3.1f + 1))));
+            }
+        path.Add(key[^1]);
+        radii.Add(wide[^1]);
+        s.Tube(f, [.. path], [.. radii], c, 16, true, 1.04f);
+    }
+
+    /// <summary>Gear and hands that go with one hit box.</summary>
+    static void Part(Shapes s, int index, Vector3 half, bool foe, int kind, Color team, Armor armor, Zone zone, Style style)
+    {
         const Surface F = Surface.Cloth, G = Surface.Gear;
         // Friends wear a uniform, a helmet and a team color on the arms. Foes wear mixed clothes, a wrapped head and no color.
-        Color skin = style.Pick("d9a27a", "a87a5c"), shirt = foe ? style.Pick("8a4f42", "6b5247") : style.Pick("8f9f78", "8b8c70"), trousers = foe ? style.Pick("5d6470", "5a5852") : shirt.Darkened(0.12f),
-            gear = foe ? style.Pick("5a4a36", "4a4234") : style.Pick("5f6b4a", "62634c"), dark = style.Pick("33363a", "2b2a28"), scarf = style.Pick("e8d9b8", "b5a688");
+        var (shirt, trousers) = Clothes(foe, kind, style);
+        Color skin = style.Pick("d9a27a", "a87a5c"),
+            gear = foe ? style.Pick("5a4a36", "4a4234") : style.Pick("5f6b4a", "62634c"), dark = style.Pick("33363a", "2b2a28"), scarf = kind switch { 1 => style.Pick("4a4f55", "46443f"), 2 => style.Pick("c9563f", "8f5a48"), 3 => style.Pick("9aa08a", "85856f"), _ => style.Pick("e8d9b8", "b5a688") };
         bool worn = armor.Over(zone) is not null;
         float hx = half.X, hy = half.Y, hz = half.Z;
         switch (index)
@@ -24,7 +139,23 @@ public static class People
                 s.Blob(G, new(0, -0.005f, -0.002f), new(0.076f, hy * 1.02f, 0.097f), skin, 0.1f, 18, 14, null, 1.04f, 0.8f);
                 s.Tube(G, [new(0, 0.014f, -0.094f), new(0, -0.014f, -0.113f), new(0, -0.022f, -0.098f)], [0.007f, 0.012f, 0.009f], skin, 8, true);
                 foreach (int e in new[] { -1, 1 }) { s.Blob(G, new(0.031f * e, 0.012f, -0.086f), new(0.013f, 0.007f, 0.008f), new("1a1614"), 0, 8, 6); s.Blob(G, new(0.032f * e, 0.029f, -0.09f), new(0.018f, 0.005f, 0.007f), new("2c211b"), 0, 8, 5); }
-                if (foe || !worn)
+                if (foe && kind == 1)
+                {
+                    // A knitted hood that leaves only the eyes.
+                    s.Blob(F, new(0, 0.006f, 0.006f), new(0.088f, hy * 1.12f, 0.108f), scarf, 0.06f, 20, 14, null, 1.03f, 0.86f);
+                    s.Blob(G, new(0, 0.013f, -0.06f), new(0.056f, 0.017f, 0.052f), skin, 0.3f, 14, 7);
+                    foreach (int e in new[] { -1, 1 }) s.Blob(G, new(0.029f * e, 0.013f, -0.107f), new(0.012f, 0.007f, 0.006f), new("1a1614"), 0, 8, 6);
+                    Ring(s, F, new(0, -hy * 1.1f, 0.01f), 0.066f, 0.072f, 0.018f, scarf.Darkened(0.1f), 0.1f, 0);
+                }
+                else if (foe && kind == 3)
+                {
+                    // A peaked cap and a full beard.
+                    s.Blob(F, new(0, 0.05f, 0.01f), new(0.087f, 0.07f, 0.108f), scarf, 0.12f, 20, 10, new Basis(Vector3.Right, 0.08f));
+                    s.Blob(F, new(0, 0.044f, -0.115f), new(0.062f, 0.007f, 0.058f), scarf.Darkened(0.12f), 0.15f, 16, 6, new Basis(Vector3.Right, -0.12f));
+                    s.Blob(F, new(0, -0.058f, -0.032f), new(0.07f, 0.052f, 0.074f), new("2c231d"), 0.12f, 16, 9);
+                    s.Blob(F, new(0, 0.0f, 0.03f), new(0.08f, 0.055f, 0.078f), new("2c231d"), 0.1f, 14, 8);
+                }
+                else if (foe || !worn)
                 {
                     // A scarf wound round the head and lower face.
                     s.Blob(F, new(0, 0.045f, 0.008f), new(0.094f, 0.078f, 0.114f), scarf, 0.05f, 18, 10, new Basis(Vector3.Right, 0.18f));
@@ -49,60 +180,52 @@ public static class People
                 }
                 break;
             case 1:
-                s.Blob(F, new(0, -0.005f, 0), new(hx * 1.06f, hy * 1.12f, hz * 1.0f), shirt, 0.3f, 22, 14, null, 0.86f, 0.94f);
-                s.Blob(F, new(0, hy * 0.9f, 0.01f), new(0.105f, 0.055f, 0.085f), foe ? scarf.Darkened(0.1f) : shirt.Darkened(0.1f), 0.1f, 16, 8);
-                s.Blob(F, new(0, hy * 0.66f, 0), new(0.205f, 0.085f, 0.09f), shirt, 0.12f, 18, 9);
-                Vest(s, half, gear, dark, worn, foe);
+                Vest(s, half, gear, dark, worn, foe, kind);
                 break;
             case 2:
-                s.Blob(F, default, new(hx * 1.06f, hy * 1.55f, hz * 1.04f), shirt.Darkened(0.05f), 0.45f, 20, 10);
-                if (worn) s.Box(F, new(0, 0.02f, 0), new(hx * 2.12f, hy * 1.75f, hz * 2.16f), gear.Darkened(0.04f), 0.05f);
+                if (worn) s.Blob(F, new(0, 0.05f, 0), new(hx * 1.1f, hy * 0.95f, hz * 1.24f), gear.Darkened(0.05f), 0.5f, 22, 8);
                 break;
             case 3:
-                s.Blob(F, new(0, -0.02f, 0), new(hx * 1.04f, hy * 2.3f, hz * 1.08f), trousers, 0.4f, 18, 9, null, 1, 0.85f);
-                Ring(s, F, new(0, hy * 0.75f, 0), hx * 1.07f, hz * 1.13f, 0.02f, dark, 0, 0);
-                foreach (int e in new[] { -1, 1 }) { s.Box(F, new(0.12f * e, 0.02f, -hz - 0.025f), new(0.075f, 0.1f, 0.05f), gear, 0.012f); s.Box(F, new((hx + 0.03f) * e, -0.01f, 0.02f), new(0.055f, 0.14f, 0.11f), gear.Darkened(0.1f), 0.014f); }
-                s.Box(G, new(0, hy * 0.75f, -hz * 1.18f), new(0.05f, 0.036f, 0.014f), dark.Lightened(0.15f), 0.004f);
+                Ring(s, F, new(0, hy * 1.3f, 0), hx * 1.1f, hz * 1.18f, 0.017f, dark, 0, 0);
+                foreach (int e in new[] { -1, 1 })
+                {
+                    s.Box(F, new(0.105f * e, 0.03f, -hz - 0.034f), new(0.07f, 0.095f, 0.04f), gear, 0.014f);
+                    if (!foe || kind != 1) s.Box(F, new((hx + 0.034f) * e, 0.0f, 0.02f), new(0.045f, 0.13f, 0.105f), gear.Darkened(0.1f), 0.016f);
+                }
+                s.Box(G, new(0, hy * 1.3f, -hz * 1.24f), new(0.045f, 0.034f, 0.012f), dark.Lightened(0.15f), 0.004f);
                 break;
             case 4 or 7:
-                s.Blob(F, default, new(hx * 1.08f, hy * 1.4f, hz * 1.08f), shirt, 0.05f, 16, 10, null, 1, 0.94f);
-                if (!foe) Ring(s, F, new(0, -hy * 0.7f, 0), hx * 1.13f, hz * 1.13f, 0.017f, team, 0, 0);
-                if (worn) s.Blob(F, new(0, 0.01f, 0), new(hx * 1.3f, hy * 1.1f, hz * 1.28f), gear, 0.3f, 14, 9);
-                break;
-            case 5 or 8:
-                Limb(s, F, hx * 1.02f, hz * 0.98f, hy, 0.86f, shirt);
+                if (!foe) Ring(s, F, new(0, -hy * 0.45f, 0), 0.066f, 0.068f, 0.009f, team, 0, 0);
+                if (worn) s.Blob(F, new(0.008f * (index == 4 ? 1 : -1), 0.015f, 0), new(hx * 1.36f, hy * 1.05f, hz * 1.34f), gear, 0.25f, 16, 9);
                 break;
             case 6 or 9:
-                bool rolled = foe;
-                Limb(s, F, hx * 1.16f, hz * 1.16f, hy, 0.78f, rolled ? shirt : shirt.Darkened(0.04f));
-                Ring(s, F, new(0, -hy * 0.72f, 0), hx * 0.96f, hz * 0.96f, 0.009f, dark, 0, 0);
-                // A gloved fist closed round whatever it holds.
+                // A fist closed round whatever it holds.
                 var glove = foe ? skin : dark.Lightened(0.08f);
                 float side = index == 6 ? 1 : -1;
-                s.Blob(G, new(0, -hy - 0.028f, -0.004f), new(0.036f, 0.05f, 0.042f), glove, 0.3f, 14, 9);
-                for (int i = 0; i < 4; i++) s.Tube(G, [new(0.02f * side, -hy - 0.012f - i * 0.019f, -0.036f), new(-0.008f * side, -hy - 0.014f - i * 0.019f, -0.052f), new(-0.034f * side, -hy - 0.016f - i * 0.019f, -0.034f)], [0.0098f], glove, 7, true);
+                Ring(s, F, new(0, -hy + 0.035f, 0), 0.0375f, 0.039f, 0.007f, foe ? shirt.Darkened(0.2f) : dark, 0, 0);
+                s.Blob(G, new(0, -hy - 0.024f, -0.002f), new(0.032f, 0.052f, 0.038f), glove, 0.25f, 14, 9);
+                for (int i = 0; i < 4; i++) s.Tube(G, [new(0.02f * side, -hy - 0.01f - i * 0.018f, -0.03f), new(-0.006f * side, -hy - 0.012f - i * 0.018f, -0.046f), new(-0.03f * side, -hy - 0.014f - i * 0.018f, -0.03f)], [0.0095f], glove, 7, true);
+                s.Tube(G, [new(-0.015f * side, -hy + 0.005f, 0.012f), new(-0.033f * side, -hy - 0.02f, 0.0f), new(-0.034f * side, -hy - 0.045f, -0.014f)], [0.012f, 0.011f, 0.009f], glove, 8, true);
                 break;
             case 10 or 13:
-                Limb(s, F, hx * 1.06f, hz * 1.06f, hy, 0.8f, trousers);
                 float o = index == 10 ? 1 : -1;
-                s.Box(F, new(hx * 1.02f * o, -0.02f, 0), new(0.04f, 0.17f, 0.12f), trousers.Darkened(0.12f), 0.014f);
-                s.Box(F, new(hx * 1.04f * o, 0.05f, 0), new(0.042f, 0.05f, 0.125f), trousers.Darkened(0.06f), 0.01f);
+                s.Box(F, new(hx * 1.04f * o, -0.01f, 0.005f), new(0.03f, 0.16f, 0.115f), trousers.Darkened(0.1f), 0.014f);
+                s.Box(F, new(hx * 1.07f * o, 0.055f, 0.005f), new(0.032f, 0.045f, 0.12f), trousers.Darkened(0.04f), 0.01f);
                 break;
             case 11 or 14:
-                Limb(s, F, hx * 1.1f, hz * 1.1f, hy, 0.76f, trousers);
-                s.Blob(foe ? F : G, new(0, hy * 0.86f, -hz * 0.75f), new(0.056f, 0.075f, 0.04f), foe ? trousers.Darkened(0.12f) : dark, 0.35f, 14, 9);
-                s.Rod(F, new(0, -hy, 0), new(0, -hy + 0.16f, 0), hx * 0.92f, foe ? style.Pick("7a5a3c", "5f4a38") : style.Pick("9a7a52", "82694c"), 14, hx * 0.98f);
+                if (!foe) { s.Blob(G, new(0, hy * 0.9f, -hz * 0.72f), new(0.053f, 0.07f, 0.036f), dark, 0.35f, 14, 9); Ring(s, F, new(0, hy * 0.72f, 0.004f), 0.07f, 0.072f, 0.006f, dark, 0, 0); }
+                var leather = foe ? style.Pick("7a5a3c", "5f4a38") : style.Pick("9a7a52", "82694c");
+                s.Tube(F, [new(0, -hy + 0.17f, 0.003f), new(0, -hy + 0.09f, 0.002f), new(0, -hy + 0.02f, 0), new(0, -hy - 0.02f, 0)], [0.058f, 0.053f, 0.05f, 0.05f], leather, 14);
+                Ring(s, F, new(0, -hy + 0.165f, 0.003f), 0.057f, 0.058f, 0.007f, leather.Darkened(0.15f), 0, 0);
                 break;
-            default:
+            case 12 or 15:
                 var boot = foe ? style.Pick("7a5a3c", "5f4a38") : style.Pick("9a7a52", "82694c");
-                s.Blob(G, new(0, 0.004f, -0.005f), new(hx * 0.98f, hy * 1.05f, hz * 1.02f), boot, 0.35f, 16, 9, null, 0.86f, 1);
-                s.Blob(G, new(0, 0.045f, 0.055f), new(hx * 0.98f, 0.065f, 0.064f), boot, 0.3f, 14, 8);
-                s.Box(G, new(0, -hy + 0.008f, 0), new(hx * 1.86f, 0.022f, hz * 1.9f), new("231f1c"), 0.01f);
-                for (int i = 0; i < 4; i++) s.Rod(F, new(-0.026f, 0.05f - i * 0.004f, -0.005f - i * 0.022f), new(0.026f, 0.05f - i * 0.004f, -0.005f - i * 0.022f), 0.0035f, dark, 5);
+                s.Blob(G, new(0, 0.0f, -0.012f), new(hx * 0.94f, hy * 0.98f, hz * 0.98f), boot, 0.28f, 18, 10, null, 0.8f, 1.02f);
+                s.Blob(G, new(0, 0.04f, 0.05f), new(hx * 0.93f, 0.06f, 0.062f), boot, 0.2f, 14, 8);
+                s.Blob(G, new(0, -hy + 0.012f, -0.008f), new(hx * 1.0f, 0.016f, hz * 1.02f), new("231f1c"), 0.4f, 18, 5);
+                for (int i = 0; i < 4; i++) s.Rod(F, new(-0.022f, 0.052f - i * 0.006f, -0.0f - i * 0.02f), new(0.022f, 0.052f - i * 0.006f, -0.0f - i * 0.02f), 0.003f, dark, 5);
                 break;
         }
-        s.AddTo(node, style, moves: true);
-        return node;
     }
 
     static void Limb(Shapes s, Surface f, float x, float z, float hy, float end, Color c)
@@ -120,7 +243,7 @@ public static class People
         s.Tube(f, [.. Enumerable.Range(0, 25).Select(i => { var a = i * Mathf.Tau / 24; return at + turn * new Vector3(Mathf.Cos(a) * rx, 0, Mathf.Sin(a) * rz); })], [thick], c, 7, false, 1, 0, false);
     }
 
-    static void Vest(Shapes s, Vector3 half, Color gear, Color dark, bool plates, bool foe)
+    static void Vest(Shapes s, Vector3 half, Color gear, Color dark, bool plates, bool foe, int kind)
     {
         const Surface F = Surface.Cloth, G = Surface.Gear;
         float hy = half.Y, hz = half.Z;
@@ -128,8 +251,8 @@ public static class People
             s.Tube(F, [new(0.105f * e, hy * 0.35f, -hz * 0.98f), new(0.112f * e, hy * 0.98f, -hz * 0.62f), new(0.114f * e, hy * 1.07f, 0), new(0.112f * e, hy * 0.98f, hz * 0.62f), new(0.105f * e, hy * 0.35f, hz * 0.98f)], [0.024f], gear.Darkened(0.08f), 8, false, 0.8f);
         if (plates)
         {
-            foreach (int z in new[] { -1, 1 }) s.Box(F, new(0, -0.02f, (hz + 0.008f) * z), new(0.29f, hy * 1.72f, 0.05f), gear, 0.02f, 0, false, 0, new Basis(Vector3.Right, 0.05f * z), 0.86f);
-            foreach (int e in new[] { -1, 1 }) s.Box(F, new((half.X + 0.004f) * e, -0.08f, 0), new(0.035f, 0.14f, hz * 1.9f), gear.Darkened(0.06f), 0.014f);
+            foreach (int z in new[] { -1, 1 }) s.Blob(F, new(0, -0.025f, (hz + 0.002f) * z), new(0.158f, hy * 0.92f, 0.036f), gear, 0.55f, 24, 12, new Basis(Vector3.Right, 0.04f * z), 0.84f, 1);
+            foreach (int e in new[] { -1, 1 }) s.Blob(F, new((half.X - 0.006f) * e, -0.085f, 0), new(0.022f, 0.075f, hz * 1.02f), gear.Darkened(0.06f), 0.5f, 14, 8);
         }
         // Magazine pouches across the front, a radio and a pack.
         for (int i = 0; i < 3; i++)
@@ -138,13 +261,19 @@ public static class People
             s.Box(F, new(x, -0.085f, -hz - 0.052f), new(0.078f, 0.135f, 0.044f), gear.Darkened(0.05f * (i % 2)), 0.012f);
             s.Box(F, new(x, -0.03f, -hz - 0.057f), new(0.08f, 0.045f, 0.048f), gear.Darkened(0.14f), 0.01f);
         }
+        if (foe && kind == 2)
+        {
+            // A rolled blanket slung across the back.
+            s.Tube(F, [new(-0.17f, -0.1f, hz + 0.05f), new(0, 0, hz + 0.065f), new(0.17f, 0.1f, hz + 0.05f)], [0.052f, 0.056f, 0.052f], gear.Lightened(0.15f), 12, true);
+        }
         if (!foe)
         {
             s.Box(G, new(0.1f, 0.075f, -hz - 0.04f), new(0.055f, 0.1f, 0.034f), dark, 0.008f);
             s.Rod(G, new(0.115f, 0.12f, -hz - 0.04f), new(0.13f, 0.29f, -hz - 0.01f), 0.004f, dark, 6);
             s.Box(F, new(-0.07f, 0.085f, -hz - 0.03f), new(0.09f, 0.05f, 0.02f), gear.Lightened(0.08f), 0.006f);
-            s.Box(F, new(0, 0.0f, hz + 0.085f), new(0.25f, 0.31f, 0.12f), gear.Darkened(0.05f), 0.04f);
-            s.Box(F, new(0, -0.05f, hz + 0.15f), new(0.18f, 0.15f, 0.04f), gear.Darkened(0.12f), 0.018f);
+            s.Blob(F, new(0, 0.0f, hz + 0.085f), new(0.13f, 0.165f, 0.07f), gear.Darkened(0.05f), 0.5f, 20, 11, null, 0.92f);
+            s.Blob(F, new(0, -0.055f, hz + 0.15f), new(0.092f, 0.072f, 0.028f), gear.Darkened(0.12f), 0.5f, 16, 8);
+            foreach (int e in new[] { -1, 1 }) s.Tube(F, [new(0.075f * e, 0.15f, hz + 0.1f), new(0.075f * e, 0.02f, hz + 0.16f), new(0.075f * e, -0.15f, hz + 0.11f)], [0.007f], dark, 5);
         }
     }
 
