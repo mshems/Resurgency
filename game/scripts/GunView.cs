@@ -32,7 +32,7 @@ public partial class GunView : Node3D
     static readonly Vector3 Hip = new(0.13f, -0.125f, -0.39f), Sights = new(0, 0, -0.27f), ShortHip = new(0.1f, -0.12f, -0.46f), ShortSights = new(0, 0, -0.44f);
     const float UpperArm = 0.3f, LowerArm = 0.27f;
     readonly Node3D _gun = new();
-    readonly MeshInstance3D[] _arms = new MeshInstance3D[6];
+    readonly Node3D[] _arms = new Node3D[6];
     GunModel _model = null!;
     OmniLight3D _light = null!;
     Vector2 _lag, _lastLook;
@@ -81,6 +81,7 @@ public partial class GunView : Node3D
         for (int i = 0; i < 6; i++)
         {
             _arms[i]?.QueueFree();
+            if (Style.Now is { } style) { AddChild(_arms[i] = People.Sleeve(i, cloth, style)); continue; }
             // Upper arm, forearm and glove, right then left.
             var size = (i % 3) switch { 0 => new Vector3(0.085f, UpperArm, 0.09f), 1 => new(0.066f, LowerArm, 0.07f), _ => new(0.062f, 0.055f, 0.09f) };
             AddChild(_arms[i] = new MeshInstance3D
@@ -232,7 +233,7 @@ public partial class GunView : Node3D
         _arms[first + 2].Transform = new(gun, reached + (hand - wrist));
     }
 
-    static void Bone(MeshInstance3D box, Vector3 from, Vector3 to)
+    static void Bone(Node3D box, Vector3 from, Vector3 to)
     {
         var q = Limb.Along(from.N(), to.N(), System.Numerics.Vector3.UnitX);
         box.Transform = new(new Basis(new Quaternion(q.X, q.Y, q.Z, q.W)), (from + to) / 2);

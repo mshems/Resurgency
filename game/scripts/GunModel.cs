@@ -35,7 +35,7 @@ public partial class GunModel : Node3D
         AddChild(Magazine);
         AddChild(_bolt);
         // Heights are measured down from the sight line. The muzzle points along -Z.
-        float bore = kit.Weapon.Look.Shape == Shape.Pistol ? Pistol(kit.Weapon, tint, optic) : Rifle(kit.Weapon, tint, optic);
+        float bore = kit.Weapon.Look.Shape == Shape.Pistol ? Pistol(kit.Weapon, tint, optic) : Style.Now is { } style ? DressedRifle(kit.Weapon, tint, optic, style) : Rifle(kit.Weapon, tint, optic);
         if (fitted.Contains(Fitting.Suppressor))
         {
             Part(new(0, bore, Muzzle - 0.08f), new(0.036f, 0.036f, 0.17f), Metal);

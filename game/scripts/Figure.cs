@@ -9,7 +9,8 @@ public partial class Figure : Node3D
 {
     static readonly Color[] Colors = [new("b8633f"), new("3f7f8c"), new("8c8a3f"), new("7a5a94"), new("4d8a5b"), new("a34f6b"), new("5b6fa8"), new("9a7443")];
     static readonly Color Skin = new("cbb29a"), Boot = new("2d2b28");
-    readonly List<MeshInstance3D> _parts = [], _vests = [];
+    readonly List<Node3D> _parts = [], _vests = [];
+    readonly List<float> _tall = [];
     readonly GunModel[] _guns;
     GunModel _gun;
     readonly float _twist;
@@ -34,6 +35,15 @@ public partial class Figure : Node3D
         _twist = GD.Randf() * 2 - 1;
         foreach (var part in Hitbox.Parts(new Pose { Height = kit.Movement.StandHeight }, kit.Movement))
         {
+            _tall.Add(part.Half.Y * 2);
+            if (Style.Now is { } style)
+            {
+                var piece = People.Part(_parts.Count, part.Half.G(), team == 2, Cloth(id), kit.Armor, part.Zone, style);
+                AddChild(piece);
+                _parts.Add(piece);
+                _vests.Add(null!);
+                continue;
+            }
             bool boot = part.Zone == Zone.Legs && part.Half.Y < 0.05f;
             _parts.Add(Box(part.Half.G() * 2, part.Zone switch { Zone.Head => Skin, Zone.Legs => boot ? Boot : cloth.Darkened(0.35f), _ => cloth }));
             // Armor is drawn on exactly the parts it protects. A helmet leaves the face showing.
@@ -86,7 +96,7 @@ public partial class Figure : Node3D
         for (int i = 0; i < parts.Length; i++)
         {
             // Heights squash a little when crouching.
-            var squash = new Vector3(1, parts[i].Half.Y * 2 / ((BoxMesh)_parts[i].Mesh).Size.Y, 1);
+            var squash = new Vector3(1, parts[i].Half.Y * 2 / _tall[i], 1);
             var place = new Transform3D(new Basis(Turn(parts[i].Turn)).ScaledLocal(squash), parts[i].Centre.G() + new Vector3(0, -0.03f * _flinch, 0));
             _parts[i].Transform = place;
             if (_vests[i] is { } vest) vest.Transform = parts[i].Zone == Zone.Head ? place.TranslatedLocal(new(0, 0.036f, 0.012f)) : place;

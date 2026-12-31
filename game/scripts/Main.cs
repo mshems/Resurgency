@@ -96,7 +96,8 @@ public partial class Main : Node3D
 
     public override void _Ready()
     {
-        AddLight();
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--look") is >= 0 and var look) Style.Choose(OS.GetCmdlineUserArgs()[look + 1]);
+        if (Style.Now is { } style) style.AddLight(this); else AddLight();
         AddChild(_place);
         BuildPlace(null);
         AddChild(_camera);
@@ -145,6 +146,7 @@ public partial class Main : Node3D
         if (args.Contains("--demo")) AddChild(new Demo(this));
         if (args.Contains("--duel")) AddChild(new Duel(this));
         if (args.Contains("--assault")) AddChild(new CoOp(this));
+        if (args.Contains("--gallery")) AddChild(new Gallery(this));
         if (args.Contains("--menushot")) AddChild(new MenuShot());
         if (Value("--netcheck") is { Length: > 0 } role) AddChild(new NetCheck(this, role));
     }
@@ -168,6 +170,9 @@ public partial class Main : Node3D
         if (map is null) Course.Build(_place); else Course.Build(_place, map);
         return true;
     }
+
+    /// <summary>Puts up a map without a match, for pictures.</summary>
+    public void ShowPlace(MapStats? map) => BuildPlace(map);
 
     void AddLight()
     {

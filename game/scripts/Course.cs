@@ -41,8 +41,10 @@ public static class Course
     /// <summary>Builds a map file: the same boxes the server gives its bots.</summary>
     public static void Build(Node3D root, Sim.MapStats map)
     {
+        if (Style.Now is { } style) { Dressing.Build(root, map, style); _bare = true; }
         foreach (var b in map.Boxes)
             Box(root, ((b.Min + b.Max) / 2).G(), (b.Max - b.Min).G(), Color.FromString(b.Color, Looks.GetValueOrDefault(b.Material, Wall)), b.Material);
+        _bare = false;
     }
 
     public static void Build(Node3D root)
@@ -143,11 +145,14 @@ public static class Course
 
     static void AddTarget(Node3D root, Vector3 at, int metres) => root.AddChild(new Target { Position = at, Metres = metres });
 
+    /// <summary>Set while a dressed map is drawn separately, so boxes only collide.</summary>
+    static bool _bare;
+
     static void Box(Node3D root, Vector3 centre, Vector3 size, Color color, string material = "material.concrete")
     {
         var body = new StaticBody3D { Position = centre };
         body.SetMeta("material", material);
-        body.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = size }, MaterialOverride = Grid(color) });
+        if (!_bare) body.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = size }, MaterialOverride = Grid(color) });
         body.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = size } });
         root.AddChild(body);
     }
