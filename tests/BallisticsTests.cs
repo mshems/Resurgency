@@ -279,6 +279,19 @@ public class BallisticsTests
         Assert.True(turned.Steps.Right.Length() < 0.1f && turned.Steps.Left.Length() < 0.1f, "feet end up under the body");
     }
 
+    /// <summary>In the air the legs follow a recorded jump, and they are back in the stance soon after landing.</summary>
+    [Theory, InlineData(0), InlineData(1)]
+    public void JumpsFollowARecordingAndLand(float forward)
+    {
+        var m = Rifleman.Movement;
+        Pose[] did = [.. Going(t => new() { Forward = t < 2 ? forward : 0, Jump = t is > 1 and < 1.1f }, 4)];
+        var aloft = did.Where(p => !p.Grounded).ToArray();
+        Assert.True(aloft.Length > 20);
+        Assert.All(aloft[15..], p => Assert.True(p.Steps.Leaping > 0.9f));
+        Assert.All(did, p => Assert.All(Hitbox.Parts(p, m), part => Assert.True(part.Centre.Y > p.Position.Y)));
+        Assert.Equal(0, did[^1].Steps.Leaping);
+    }
+
     /// <summary>What another screen makes of two updates is what the person did in between, so shots at legs land.</summary>
     [Fact]
     public void LegsLookTheSameOnEveryScreen()

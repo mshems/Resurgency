@@ -324,7 +324,7 @@ public static class Hitbox
             float move = Smooth(_speed / 0.9f);
             _still = (1 - move) * up;
 
-            _stand = Moved(p, m, _going * _speed);
+            _stand = Moved(p, m, Vector3.Transform(p.Velocity with { Y = 0 }, Quaternion.Conjugate(Facing)));
 
             // A clip leans for swinging arms; hands on a weapon hold the chest steadier and more upright.
             float low = Smooth(p.Lowered), steady = 0.5f + 0.25f * low;
@@ -381,7 +381,7 @@ public static class Hitbox
             var stand = steps.Any ? steps.Stand : Moves.Frames[(m.StandHeight - p.Height) / (m.StandHeight - m.CrouchHeight) > 0.5f ? Moves.Kneel.From : Moves.Ready.From];
             var by = Spin(steps.Yaw);
             stand = stand.Turned(by);
-            float speed = going.Length(), theirs = stand.Going.Length(), known = Smooth((MathF.Min(speed, theirs) - 0.25f) / 0.6f);
+            float speed = going.Length(), theirs = stand.Going.Length(), known = Smooth((MathF.Min(speed, theirs) - 0.25f) / 0.6f) * (1 - steps.Leaping);
             if (!steps.Any || known <= 0) return stand;
             var way = Vector3.Transform(new(stand.Going.X / theirs, 0, -stand.Going.Y / theirs), by);
             var longer = going / speed * Math.Clamp(speed / (theirs * Steps.Quicker(speed, theirs)), 0.4f, 1.8f);
@@ -401,15 +401,17 @@ public static class Hitbox
             var foot = under + leg.Ankle + Vector3.Transform(side > 0 ? p.Steps.Right : p.Steps.Left, Quaternion.Conjugate(Facing));
             foot.Y = 0.05f + MathF.Max(0, leg.Ankle.Y) + (side > 0 ? p.Steps.Right : p.Steps.Left).Y;
             var sole = Quaternion.Normalize(leg.Foot);
-            if (!p.Grounded) foot = new(0.1f * side, 0.2f + 0.08f * side, 0.1f * side);
+            if (!p.Grounded && !p.Steps.Any) foot = new(0.1f * side, 0.2f + 0.08f * side, 0.1f * side);
             var knee = leg.Knee;
             if (flat > 0)
             {
                 // Lying down, legs trail behind, and crawling draws the knees up in turn.
-                float draw = MathF.Max(0, MathF.Cos(p.Stride + (side > 0 ? 0 : MathF.PI))) * MathF.Min(1, _speed / m.ProneSpeed);
-                var trail = new Vector3(0.2f * side + side * 0.12f * draw, 0.08f, Hip.Z + 0.75f - 0.45f * draw);
+                float draw = Smooth(0.5f + 0.75f * MathF.Cos(p.Stride + (side > 0 ? 0 : MathF.PI))) * MathF.Min(1, _speed / m.ProneSpeed);
+                // Going down, the knees come first and then the legs slide out behind.
+                float kneel = MathF.Sin(flat * MathF.PI);
+                var trail = new Vector3((0.2f + 0.2f * draw - 0.06f * kneel) * side, 0.08f, Hip.Z + 0.75f - 0.5f * draw - 0.22f * kneel);
                 foot = Vector3.Lerp(foot, trail, flat);
-                knee = Vector3.Lerp(knee, new(side, 0.1f, 0), flat);
+                knee = Vector3.Lerp(knee, new(side, 0.1f, 0), Smooth((flat - 0.55f) / 0.45f));
                 sole = Quaternion.Slerp(sole, Spin(-0.5f * side) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -1.2f), flat);
             }
             return (foot, knee, sole);

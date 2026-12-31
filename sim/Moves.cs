@@ -33,7 +33,7 @@ public struct Stand
     public readonly Stand Mirrored() => new()
     {
         Hips = Flip(Hips), Spine = Flip(Spine), Chest = Flip(Chest), Pelvis = Flip(Pelvis), Right = Flip(Left), Left = Flip(Right),
-        Going = Going with { X = -Going.X }, Turning = -Turning, Phase = (Phase + 0.5f) % 1, RightDown = LeftDown, LeftDown = RightDown,
+        Going = Going with { X = -Going.X }, Turning = -Turning, Phase = Phase, RightDown = LeftDown, LeftDown = RightDown,
     };
 
     static Vector3 Flip(Vector3 v) => v with { X = -v.X };
@@ -79,13 +79,15 @@ public static class Moves
     /// <summary>Loops made by hand: standing ready, and kneeling.</summary>
     public static readonly Take Ready, Kneel;
     static readonly Take[] Tall, Low;
+    /// <summary>Jumps. Their phase is the share of the flight that has passed: below 0 before it and above 1 after.</summary>
+    static readonly Take[] Jumps;
     static readonly int[] TakeOf;
     static readonly float[] Known, Scale;
 
     static Moves()
     {
         using var file = new BinaryReader(typeof(Moves).Assembly.GetManifestResourceStream("moves.bin")!);
-        int count = file.ReadInt32(), low = file.ReadInt32(), wide = file.ReadInt32();
+        int count = file.ReadInt32(), low = file.ReadInt32(), jumps = file.ReadInt32(), wide = file.ReadInt32();
         var lengths = new int[count];
         for (int i = 0; i < count; i++) lengths[i] = file.ReadInt32();
         int half = lengths.Sum();
@@ -102,8 +104,11 @@ public static class Moves
             Array.Fill(TakeOf, i, at, Takes[i].Count);
         }
         (Ready, Kneel) = (Takes[0], Takes[1]);
+        // The other foot is half a stride on, but a jump is a jump.
+        for (int i = half; i < Frames.Length; i++) if (!IsJumpTake(TakeOf[i], count, low, jumps)) Frames[i].Phase = (Frames[i].Phase + 0.5f) % 1;
         // Nobody stands ready left-handed.
-        Tall = [Ready, .. Takes[2..(count - low)], .. Takes[(count + 2)..^low]];
+        Tall = [Ready, .. Takes[2..(count - low - jumps)], .. Takes[(count + 2)..^(low + jumps)]];
+        Jumps = [.. Takes[(count - low - jumps)..(count - low)], .. Takes[^(low + jumps)..^low]];
         Low = [Kneel, .. Takes[(count - low)..count], .. Takes[^low..]];
 
         Known = new float[Frames.Length * Traits];
@@ -120,9 +125,38 @@ public static class Moves
         for (int i = 0; i < Known.Length; i++) Known[i] *= Scale[i % Traits];
     }
 
+    static bool IsJumpTake(int take, int count, int low, int jumps) => take % count >= count - low - jumps && take % count < count - low;
+
     public static Take Of(int frame) => Takes[TakeOf[frame]];
 
     public static bool IsLow(int frame) => Array.IndexOf(Low, Of(frame)) >= 0;
+
+    /// <summary>Asked for every person drawn or shot at, so it only compares numbers.</summary>
+    public static bool IsJump(int frame) => Jumps[0].From <= frame && frame < Jumps[Jumps.Length / 2 - 1].End || Jumps[Jumps.Length / 2].From <= frame && frame < Jumps[^1].End;
+
+    /// <summary>The moment of this take's flight, by the share of it that has passed.</summary>
+    public static float Aloft(in Take jump, float share)
+    {
+        int from = jump.From, to = jump.End - 1;
+        while (from < to && Frames[from].Phase < 0) from++;
+        while (to > from && Frames[to].Phase > 1) to--;
+        return from + Math.Clamp(share, 0, 1) * (to - from) + 0.001f;
+    }
+
+    /// <summary>The jump that starts most like this: going this way, with feet as they are in this frame.</summary>
+    public static Take Jump(int feet, Vector2 going)
+    {
+        var best = Jumps[0];
+        float least = float.PositiveInfinity;
+        foreach (var jump in Jumps)
+        {
+            int at = (int)Aloft(jump, 0);
+            var off = Vector2.DistanceSquared(Frames[(int)Aloft(jump, 0.5f)].Going, going) * 0.3f;
+            for (int k = 0; k < 6; k++) off += MathF.Pow((Known[at * Traits + k] - Known[feet * Traits + k]) / Scale[k], 2) * 3;
+            if (off < least) (best, least) = (jump, off);
+        }
+        return best;
+    }
 
     static bool Loops(in Take take) => take.From <= Kneel.From;
 

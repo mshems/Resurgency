@@ -17,6 +17,8 @@ TAKES = {
     "008": [1, 2, 5, 6, 8, 9], "016": [8, *range(17, 47), *range(48, 55), 57], "035": [1, 2, 3, 17, 18, 20, 22, 24, 26], "009": [1, 2, 4, 6, 8, 10],
     "127": [3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20], "139": [10, 11, 12, 13], "143": [1, 2, 3, 4, 14, 29, 32, 39, 40, 42],
     "069": [1, 3, 4, 5, 16, 18, 50, 51, 53, 54, 56, 57, 59, 60, 62, 65],
+    # Jumps: on the spot, forward and at a run. Only the jump itself is kept.
+    "016 jump": [1, 2, 3, 4, 5, 6, 7, 9, 10], "013 jump": [39, 40], "075 jump": [2, 3], "049 jump": [4, 5],
     # Bent low, for crouching. These have to come last.
     "139 low": [14, 15], "078 low": [21, 22, 25, 26, 27, 28, 29, 30, 32, 33], "108 low": [23], "143 low": [39],
 }
@@ -208,6 +210,24 @@ back = np.concatenate([unit(t.inside(t.of("neck") - t.hip)) for t in walks]).mea
 fix = np.arctan2(-back[2], back[1]) - np.radians(3)
 lean = np.array([[1, 0, 0], [0, np.cos(fix), -np.sin(fix)], [0, np.sin(fix), np.cos(fix)]])
 
+def leap(t, d):
+    """Cuts a jump out of a recording. In the air the ground is taken to rise with the body, as the game moves it, and the phase tells how far through the flight it is: below 0 before, above 1 after."""
+    toes = np.minimum(t.of("toes_l")[:, 2], t.of("toes_r")[:, 2])
+    up = np.r_[False, toes > np.percentile(toes, 10) + 0.07, False].astype(int)
+    starts, ends = np.flatnonzero(np.diff(up) == 1), np.flatnonzero(np.diff(up) == -1)
+    k = max(range(len(starts)), key=lambda k: toes[starts[k]:ends[k]].max())
+    a, b = starts[k], ends[k]
+    lift = np.zeros(len(d)); lift[a:b] = np.maximum(0, d[a:b, 1])
+    lift = np.minimum(lift, np.minimum(d[:, 12], d[:, 22]) + 0.02).clip(0)
+    for c in (1, 12, 22): d[:, c] -= lift
+    d[:, [12, 22]] = d[:, [12, 22]].clip(0)
+    d[:, 37] = (np.arange(len(d)) - a) / (b - a)
+    d[a:b, 38:40] = 0
+    first, last = max(0, a - 2), min(len(d), b + 26)
+    print(f"{t.name} leaves the ground at {a} and lands at {b}, going {d[a:b, 35].mean():.1f} m/s")
+    return d[first:last]
+
+
 data = [clip("Pistol_Idle_Loop"), clip("Crouch_Idle_Loop")] + [describe(t, people[t.who], lean) for t in takes]
 # Everyone stands straight, with feet under the hips, when they stand still.
 for who in TAKES:
@@ -218,12 +238,13 @@ for who in TAKES:
     for d in theirs:
         d[:, 1] += np.clip(-0.008 - low, 0, 0.03)
         d[:, [16, 26]] -= behind - 0.02
+data = data[:2] + [leap(t, d) if t.who.endswith("jump") else d for t, d in zip(takes, data[2:])]
 for t, d in zip(takes, data[2:]):
     s = np.hypot(d[:, 34], d[:, 35])
     print(f"{t.name} {len(d):4} frames  {s.min():.1f}-{s.max():.1f} m/s  hips {d[:, 1].min():.2f} to {d[:, 1].max():.2f}  feet down {d[:, 38].mean():.2f} {d[:, 39].mean():.2f}")
 frames = np.concatenate(data)
 assert np.abs(frames).max() < 8 and np.isfinite(frames).all()
 with open(sys.argv[3], "wb") as out:
-    out.write(struct.pack("<iii", len(data), sum(t.who.endswith("low") for t in takes), frames.shape[1]) + np.array([len(d) for d in data], "<i4").tobytes() + np.round(frames * 4000).astype("<i2").tobytes())
+    out.write(struct.pack("<iiii", len(data), *(sum(t.who.endswith(k) for t in takes) for k in ("low", "jump")), frames.shape[1]) + np.array([len(d) for d in data], "<i4").tobytes() + np.round(frames * 4000).astype("<i2").tobytes())
 print(len(frames), "frames of", frames.shape[1], "numbers")
 np.savez("/tmp/w/bake.npz", **{f"{i:03d}": d for i, d in enumerate(data)})
