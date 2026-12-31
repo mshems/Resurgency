@@ -752,7 +752,7 @@ public partial class Main : Node3D
             var kit = _client.Rules!.KitOrFirst(p.Loadout);
             if (!_figures.TryGetValue(p.Id, out var entry))
             {
-                entry = (new Figure(p.Id, kit, p.Team, p.Team != 0 && p.Team == _client.Me!.Team ? p.Name : "", Uniform(p.Team)), p.Loadout);
+                entry = (new Figure(p.Id, kit, p.Team, p.Team != 0 && p.Team == _client.Me!.Team ? p.Name : "", Uniform(p.Team) ?? (p.Team == 1 && p.Id >= Protocol.FirstBot ? "4a6f8a" : null)), p.Loadout);
                 AddChild(entry.Figure);
                 _figures[p.Id] = entry;
             }
@@ -859,8 +859,8 @@ public partial class Main : Node3D
         var point = assault.Points[round.Point];
         if (round.Holding)
         {
-            var threat = round.Contested ? "they are inside, clear them out" : round.Progress > 0 ? $"they are taking it back, {round.Progress * 100:0}%" : "hold it";
-            return $"{point.Name}  {point.Title}: {threat}\nHold for {Math.Ceiling(round.NextIn):0} s     Respawns {round.Respawns}     Bots {round.BotsLeft}";
+            var threat = round.Contested ? "they are inside, clear them out" : round.Progress > 0 ? $"they are taking it back, {round.Progress * 100:0}%" : round.BotsLeft == 0 ? "hold it, they are on their way" : "hold it";
+            return $"{point.Name}  {point.Title}: {threat}\nHold for {Math.Ceiling(round.NextIn):0} s     Respawns {round.Respawns}{(round.BotsLeft > 0 ? $"     Bots {round.BotsLeft}" : "")}";
         }
         var state = round.Contested ? "contested, clear the bots out" : round.Progress > 0 ? $"taking, {round.Progress * 100:0}%" : "get inside the ring";
         return $"{point.Name}  {point.Title}: {state}\n{(int)round.TimeLeft / 60}:{(int)round.TimeLeft % 60:00}     Respawns {round.Respawns}     Bots {round.BotsLeft}";
