@@ -63,6 +63,8 @@ public struct Arms
     public int Spent;                 // one bit for each grenade already thrown
     public float ReadyTime, Recover;  // seconds since reaching for it, and left after a throw
     public bool Loose;                // let go early: throw as soon as it is ready
+    public float Throw;               // how far the arm is: up to 0.5 while readying, on to 1 after letting go, 0 when not throwing
+    public int Last;                  // the grenade that motion is for, from 1
 
     /// <param name="grenade">Counted from 1.</param>
     public readonly bool Has(Kit kit, int grenade) => grenade > 0 && grenade <= kit.Grenades.Count && (Spent & 1 << grenade) == 0;
@@ -112,6 +114,8 @@ public struct Arms
                 (a.Spent, a.Ready, a.Recover) = (a.Spent | 1 << thrown, 0, stats.RecoverTimeS);
             }
         }
+        if (a.Ready > 0) (a.Last, a.Throw) = (a.Ready, 0.5f * Math.Clamp(a.ReadyTime / MathF.Max(kit.Grenades[a.Ready - 1].Stats.ReadyTimeS, 0.01f), 0.02f, 1));
+        else a.Throw = a.Recover > 0 && a.Last > 0 ? 1 - 0.5f * Math.Clamp(a.Recover / MathF.Max(kit.Grenades[a.Last - 1].Stats.RecoverTimeS, 0.01f), 0, 1) : 0;
         if (a.Ready > 0 || a.Recover > 0) g.Away = Movement.Approach(g.Away, 1, dt / (time * PutAwayShare));
         else if (a.Wanted == a.Held) g.Away = Movement.Approach(g.Away, 0, dt / time);
         else

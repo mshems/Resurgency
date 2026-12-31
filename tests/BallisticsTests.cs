@@ -250,7 +250,7 @@ public class BallisticsTests
             var pose = new Pose
             {
                 Height = float.Lerp(m.ProneHeight, m.StandHeight, Any()), Lean = Any() * 2 - 1, Pitch = Any() * 3 - 1.5f, Yaw = Any() * 6, Aim = Any(), Lowered = Any(),
-                Reload = Any() < 0.5f ? 0 : Any(), Stride = Any() * MathF.Tau, Breath = Any() * 40, Grounded = Any() < 0.8f,
+                Reload = Any() < 0.5f ? 0 : Any(), Away = Any() < 0.5f ? 0 : Any(), Throw = Any() < 0.5f ? 0 : Any(), Sidearm = Any() < 0.3f, Stride = Any() * MathF.Tau, Breath = Any() * 40, Grounded = Any() < 0.8f,
                 Velocity = new Vector3(Any() - 0.5f, 0, Any() - 0.5f) * 12,
             };
             foreach (var part in Hitbox.Parts(pose, m))
@@ -259,6 +259,32 @@ public class BallisticsTests
                 Assert.True(part.Centre.Y > 0.02f && part.Centre.Length() < 2.3f, $"{part.Zone} at {part.Centre}");
             }
         }
+    }
+
+    /// <summary>A throw goes back over the shoulder and then forward, and only for as long as the grenade takes.</summary>
+    [Fact]
+    public void ThrowingSwingsTheArm()
+    {
+        var kit = Rifleman;
+        var m = kit.Movement;
+        var arms = Arms.Fresh(kit);
+        var p = PlayerState.Spawn(default, m);
+        const float dt = 1 / 60f;
+        float back = 0, front = 0;
+        for (float t = 0; t < 3; t += dt)
+        {
+            var c = new Command { Grenade = t < 1 ? 1 : 0 };
+            Movement.Step(ref p, c, m, 0, BoxWorld.Flat(), dt);
+            Arms.Step(ref arms, c, p, kit, BoxWorld.Flat(), dt);
+            var pose = Pose.Of(p, arms, 0, 0);
+            // The right hand is at the far end of the right forearm.
+            var arm = Hitbox.Parts(pose, m)[6];
+            var hand = arm.Centre - Vector3.Transform(Vector3.UnitY, arm.Turn) * arm.Half.Y;
+            if (pose.Throw is > 0 and <= 0.5f) back = MathF.Max(back, hand.Z);
+            if (pose.Throw > 0.5f) front = MathF.Min(front, hand.Z);
+        }
+        Assert.True(back > 0.08f && front < -0.3f, $"back {back:0.00}, front {front:0.00}");
+        Assert.Equal(0, arms.Throw);
     }
 
     [Fact]

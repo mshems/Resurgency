@@ -97,7 +97,7 @@ public partial class Gallery(Main game) : Node
         }
     }
 
-    /// <summary>People and weapons in motion, for --write-movie: passing, steps, falling or hands.</summary>
+    /// <summary>People and weapons in motion, for --write-movie: passing, steps, falling, throwing, moving or hands.</summary>
     async Task Moves(Camera3D eye, Node3D place, GunView gun, Kit kit, Rules rules, string shot)
     {
         game.ShowPlace(rules.Map);
@@ -146,6 +146,7 @@ public partial class Gallery(Main game) : Node
             var way = new Vector3(-Mathf.Sin(facing + slant), 0, -Mathf.Cos(facing + slant));
             people.Add((figure, new Pose { Position = at.N(), Yaw = facing, Height = height == 0 ? m.StandHeight : height, Aim = aim, Lowered = lowered, Grounded = true, Velocity = (way * pace).N(), Stride = people.Count * 1.3f }, start));
         }
+        if (shot is "throwing" or "moving") { await Act(eye, place, kit, shot, Frame); return; }
         bool walking = shot is "passing" or "steps";
         if (shot == "steps")
         {
@@ -183,6 +184,49 @@ public partial class Gallery(Main game) : Node
                 figure.Show(pose, alive, kit, dt);
             }
             await Frame();
+        }
+    }
+
+    /// <summary>People following commands through the real rules, close up.</summary>
+    async Task Act(Camera3D eye, Node3D place, Kit kit, string shot, Func<Task> frame)
+    {
+        const float right = -Mathf.Pi / 2, dt = 1 / 30f;
+        var world = BoxWorld.Flat();
+        (eye.Position, eye.Fov) = (new(-1.2f, 1.45f, 31), 44);
+        eye.LookAt(new(-1.2f, 0.9f, 26));
+        // Who, where, which way, and what they do at each moment.
+        (Vector3 At, float Yaw, bool Foe, Func<float, Command> Does, float[] Hits)[] cast = shot == "throwing"
+            ? [
+                (new(-3.2f, 0, 26.6f), right - 0.35f, false, t => new() { Grenade = t is > 0.4f and < 1.3f ? 1 : 0, Aim = t > 3 }, []),
+                (new(-1.4f, 0, 26.9f), Mathf.Pi + 0.35f, false, t => new() { Weapon = t is > 0.4f and < 2.6f ? 2 : 1, Aim = t is > 1.7f and < 2.5f or > 4 }, []),
+                (new(0.4f, 0, 26.6f), Mathf.Pi, true, t => new() { Aim = true }, [0.6f, 1.6f, 2.6f, 2.8f]),
+                (new(2.4f, 0, 25.4f), -right, true, t => new() { Grenade = t is > 1.6f and < 2 ? 1 : 0, Forward = t is > 1 and < 3.2f ? 1 : 0 }, []),
+            ]
+            : [
+                (new(-7.4f, 0, 27.2f), right, false, t => new() { Forward = t < 1.3f || t > 3.2f ? 1 : 0, Stance = t is > 1.9f and < 4.6f ? Stance.Prone : Stance.Stand, Aim = t is > 2 and < 3 }, []),
+                (new(0.7f, 0, 26.9f), Mathf.Pi + 0.2f, true, t => new() { Aim = true, Lean = t is > 0.5f and < 1.6f ? 1 : t is > 1.9f and < 3 ? -1 : 0, Stance = t > 3.5f ? Stance.Crouch : Stance.Stand }, []),
+                (new(1.6f, 0, 25.3f), -right, true, t => new() { Forward = t is > 0.4f and < 1.1f or > 3 ? 1 : 0, Right = t is > 1.7f and < 2.4f ? 1 : 0, Jump = t is > 4 and < 4.1f }, []),
+            ];
+        var who = new (Figure Figure, PlayerState State, Arms Arms)[cast.Length];
+        for (int i = 0; i < cast.Length; i++)
+        {
+            place.AddChild(who[i].Figure = new Figure(i, kit, cast[i].Foe ? 2 : 0));
+            (who[i].State, who[i].Arms) = (PlayerState.Spawn(cast[i].At.N(), kit.Movement), Arms.Fresh(kit));
+        }
+        for (float t = 0; t < 5.5f; t += dt)
+        {
+            for (int i = 0; i < cast.Length; i++)
+            {
+                var c = cast[i].Does(t) with { Yaw = cast[i].Yaw };
+                for (int k = 0; k < 2; k++)
+                {
+                    Movement.Step(ref who[i].State, c, kit.Movement, 12, world, dt / 2);
+                    Arms.Step(ref who[i].Arms, c, who[i].State, kit, world, dt / 2);
+                }
+                foreach (var hit in cast[i].Hits) if (t <= hit && t + dt > hit) who[i].Figure.Struck(new Vector3(Mathf.Sin(hit * 5), 0, -1).Normalized() * 1.3f);
+                who[i].Figure.Show(Pose.Of(who[i].State, who[i].Arms, c.Yaw, 0), true, kit, dt);
+            }
+            await frame();
         }
     }
 
