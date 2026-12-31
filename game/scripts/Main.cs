@@ -574,6 +574,7 @@ public partial class Main : Node3D
                     case Key.F3 when _server is not null: LookDown(_overhead is null); break;
                     case Key.F2: DrawTrails = !DrawTrails; break;
                     case >= Key.Key1 and <= Key.Key9 when Over: Vote(_client!.Rules!.Rounds, key.PhysicalKeycode - Key.Key1); break;
+                    case Key.Key0 when Over: Vote(_client!.Rules!.Rounds, 9); break;
                     case >= Key.F5 and <= Key.F12 when Over: Vote(_levels, key.PhysicalKeycode - Key.F5); break;
                     case Key.Key1: _weaponPressed = 1; break;
                     case Key.Key2: _weaponPressed = 2; break;
@@ -997,11 +998,11 @@ public partial class Main : Node3D
             {
                 var votes = _client.Votes.Values.Count(v => v.Match == id || v.Level == id);
                 var (match, level) = _client.Votes.GetValueOrDefault(_client.Me!.Id);
-                text.AppendLine($"{(match == id || level == id ? ">" : " ")} {key}{first + i}  {name + (now == name ? "  (now)" : ""),-40}{(votes == 0 ? "" : votes == 1 ? "1 vote" : $"{votes} votes")}");
+                text.AppendLine($"{(match == id || level == id ? ">" : " ")} {key}{(first + i == 10 ? 0 : first + i)}  {name + (now == name ? "  (now)" : ""),-40}{(votes == 0 ? "" : votes == 1 ? "1 vote" : $"{votes} votes")}");
             }
             return text.ToString();
         }
-        text.AppendLine(Beside([Choices("NEXT MATCH   press a number to vote", rounds, "", 1, 9, _client.Rules.Match.Name), Choices("BOTS   F5 and up", _levels, "F", 5, 8, _client.Level)]));
+        text.AppendLine(Beside([Choices("NEXT MATCH   press a number to vote", rounds, "", 1, 10, _client.Rules.Match.Name), Choices("BOTS   F5 and up", _levels, "F", 5, 8, _client.Level)]));
         return text.Append($"\nStarts in {Math.Max(0, Math.Ceiling(round.NextIn)):0}. Without votes nothing changes.").ToString();
     }
 
