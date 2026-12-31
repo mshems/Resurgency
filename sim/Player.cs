@@ -20,6 +20,7 @@ public struct PlayerState
 {
     public Vector3 Position;          // centre of the feet
     public Vector3 Velocity;
+    public Vector3 Wish;              // the velocity asked for this tick, which the body is on its way to
     public float Height;              // current body height, moves between stances
     public float Lean;                // -1 to 1 after walls are considered
     public float Stamina;             // 0 to 1
@@ -84,6 +85,7 @@ public static class Movement
         s.LandingPenalty = Approach(s.LandingPenalty, 0, dt / m.LandingRecoverS);
         top *= direction * (1 - m.LandingSpeedLoss * s.LandingPenalty);
         var wanted = top * amount;
+        s.Wish = wish * wanted;
 
         var flat = new Vector3(s.Velocity.X, 0, s.Velocity.Z);
         if (s.Grounded)

@@ -17,9 +17,20 @@ public class SoundTests
         foreach (var gun in Mix.Guns.Values)
             foreach (var kind in new[] { "own", "near", "far" }) Assert.Contains($"{gun.Sample}_{kind}", files);
         // A recorded gun needs all three, or it would change character with distance.
-        foreach (var real in files.Where(f => f.StartsWith("real_")).Select(f => Regex.Replace(f, "_(own|near|far)$", "")).Distinct())
-            foreach (var kind in new[] { "own", "near", "far" }) Assert.Contains($"{real}_{kind}", files);
+        foreach (var gun in Mix.Guns.Values.Where(g => files.Contains($"real_{g.Sample}_near")))
+            foreach (var kind in new[] { "own", "far" }) Assert.Contains($"real_{gun.Sample}_{kind}", files);
+        // A recording is only heard in place of a made-up sound of the same name.
+        foreach (var real in files.Where(f => f.StartsWith("real_"))) Assert.Contains(real[5..], files);
         foreach (var step in Mix.Steps.Values) Assert.Contains("step_" + step, files);
+    }
+
+    [Fact]
+    public void LoudShotsAndTheRestHaveTheirOwnSwitchForRecordings()
+    {
+        var guns = new Dictionary<string, GunSound> { ["cal.a"] = new() { Sample = "a" } };
+        var mix = new SoundStats { Guns = guns, Recorded = false, Shots = new() { Recorded = true } };
+        Assert.True(mix.Real("a_own") && mix.Real("a_near") && mix.Real("a_far"));
+        Assert.False(mix.Real("a_quiet") || mix.Real("blast_near") || mix.Real("step_wood"));
     }
 
     [Fact]

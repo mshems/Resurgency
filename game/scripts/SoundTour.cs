@@ -6,7 +6,7 @@ namespace Resurgency.Game;
 /// <summary>
 /// Plays every kind of sound in the test yard, one scene after another.
 /// To record it:  godot --path game --fixed-fps 60 --write-movie out.avi -- --soundtour   (add --blind to record only the sound, quickly)
-/// To compare recorded and made-up guns, add --guns recorded or --guns made
+/// To compare recorded and made-up sounds, add --guns recorded or --guns made, or --rest for everything but loud shots
 /// To check it:   godot --headless --path game --fixed-fps 60 -- --soundcheck
 /// </summary>
 public partial class SoundTour(Main game, bool check) : Node
@@ -32,8 +32,8 @@ public partial class SoundTour(Main game, bool check) : Node
             return c;
         };
         var args = OS.GetCmdlineUserArgs();
-        int guns = Array.IndexOf(args, "--guns");
-        try { if (guns >= 0) await Guns(args.ElementAtOrDefault(guns + 1) != "made"); else await Run(); if (check) await Crowd(); }
+        int guns = Array.IndexOf(args, "--guns"), rest = Array.IndexOf(args, "--rest");
+        try { if (guns >= 0) await Guns(args.ElementAtOrDefault(guns + 1) != "made"); else if (rest >= 0) await Rest(args.ElementAtOrDefault(rest + 1) != "made"); else await Run(); if (check) await Crowd(); }
         catch (Exception e) { GD.PrintErr(e); _failed++; }
         _other?.Dispose();
         if (check) GD.Print(_failed == 0 ? "SOUNDCHECK PASSED" : $"SOUNDCHECK FAILED: {_failed}");
@@ -124,6 +124,41 @@ public partial class SoundTour(Main game, bool check) : Node
             for (int n = 0; n < 4; n++) { _other.Keys.Fire = n != 1; await Do(n == 3 ? 0.35f : n == 1 ? 0.55f : 0.05f, aim); }
             _other.Keys.Fire = false;
             await Do(1.2f, aim);
+        }
+    }
+
+    /// <summary>The same steps, reloads, suppressed shots, impacts and blasts with either set of sounds.</summary>
+    async Task Rest(bool recorded)
+    {
+        Sounds.Recorded = recorded;
+        var set = recorded ? "RECORDED" : "MADE UP";
+        var aim = new Command { Aim = true };
+        Cut($"{set}: steps on concrete, then wood", new(-8, 0, 0.5f));
+        await Do(0.3f, default);
+        await Do(2.6f, new() { Forward = 1 });
+        await Do(0.4f, default);
+        await Loadout("quiet");
+        Cut($"{set}: suppressed carbine and reload", new(0, 0, 4));
+        await Do(0.7f, aim);
+        await Single(3, 0.4f, aim);
+        await Do(0.5f, aim with { Fire = true });
+        await Do(0.6f, aim);
+        await Do(0.05f, new() { Reload = true });
+        await Do(game.Kit.Weapon.ReloadTimeS + 0.2f, default);
+        Cut($"{set}: hits on plasterboard, timber, sandbags, steel and concrete", new(-37, 0, -5));
+        foreach (var i in new[] { 0, 1, 3, 4, 5 })
+        {
+            Aim(new(-30 - i * 2.8f, 1.35f, -12));
+            await Do(0.55f, aim);
+            await Single(2, 0.3f, aim);
+        }
+        var frag = game.Client!.Rules!.Catalog.Grenades.Values.First(g => g.Blast is not null);
+        foreach (var metres in new[] { 45f, 14f })
+        {
+            Cut($"{set}: a frag {metres} m away", new(0, 0, 4));
+            await Do(0.5f, default);
+            game.Thrown.Burst(frag, new(0.6f, 0.04f, 4 - metres), game.Now);
+            await Do(2.4f, default);
         }
     }
 

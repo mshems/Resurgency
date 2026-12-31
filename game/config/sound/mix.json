@@ -3,6 +3,8 @@
 {
   "id": "sound.mix",
   "master_db": 0,
+  // true: recordings for suppressed shots, explosions, steps, reloads and impacts. false: the made-up ones. Loud shots have their own switch below.
+  "recorded": true,
   // How many sounds in the world play at once. When there are more, the least noticeable are left out.
   "voices": 48,
   // Metres per second. Distant shots are seen before they are heard. 0 makes every sound arrive at once.
@@ -12,7 +14,7 @@
   "silent_db": -58,
 
   "shots": {
-    // true: recordings of real guns. false: the made-up ones. Suppressed shots are made up either way.
+    // true: recordings of real guns. false: the made-up ones.
     "recorded": true,
     "own_db": -5,
     "others_db": -2,

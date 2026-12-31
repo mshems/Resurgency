@@ -534,7 +534,9 @@ public sealed partial class GameServer
                 SendAll();
                 if (_skirmish is not null || Mates.Any()) TellBots(p, soldier.Arms.Held, eye);
             }
-            (p.Pose, p.PoseTime, p.PoseFresh) = (Pose.Of(soldier.State, soldier.Arms, c.Yaw, c.Pitch), time, true);
+            var pose = Pose.Of(soldier.State, soldier.Arms, c.Yaw, c.Pitch);
+            p.Walker.Step(ref pose, soldier.State.Wish, kit.Movement, Dt);
+            (p.Pose, p.PoseTime, p.PoseFresh) = (pose, time, true);
         }
 
         FlyGrenades(bots);

@@ -196,47 +196,109 @@ public class BallisticsTests
         }
     }
 
+    /// <summary>Someone doing as they are told for a while, tick by tick.</summary>
+    static IEnumerable<Pose> Going(Func<float, Command> does, float seconds)
+    {
+        var m = Rifleman.Movement;
+        var (s, world, walker) = (PlayerState.Spawn(default, m), BoxWorld.Flat(), new Walker());
+        const float dt = 1 / 60f;
+        for (float t = 0; t < seconds; t += dt)
+        {
+            var c = does(t);
+            Movement.Step(ref s, c, m, Rifleman.CarriedKg, world, dt);
+            var pose = Pose.Of(s, default(GunState) with { Aim = c.Aim ? 1 : 0 }, c.Yaw, 0);
+            walker.Step(ref pose, s.Wish, m, dt);
+            yield return pose;
+        }
+    }
+
     /// <summary>Legs swing with the steps, and rounds are tested against them where they are drawn.</summary>
     [Fact]
     public void SwingingLegsAreHitWhereTheyAre()
     {
         var m = Rifleman.Movement;
-        var pose = new Pose { Height = m.StandHeight, Grounded = true, Velocity = new(0, 0, -4.6f), Stride = MathF.PI / 2 };
-        var boots = Hitbox.Parts(pose, m).Where(p => p.Zone == Zone.Legs && p.Half.Y < 0.05f).ToArray();
-        Assert.True(MathF.Abs(boots[0].Centre.Z - boots[1].Centre.Z) > 0.4f, "one foot ahead, one behind");
-        foreach (var boot in boots)
-            Assert.Equal(Zone.Legs, Hitbox.Ray(pose, m, boot.Centre + new Vector3(3, 0, 0), boot.Centre - new Vector3(3, 0, 0), Rules.Body)!.Value.Zone);
-        // Head, chest and stomach bob and lean with the steps, but never far, so aiming at the middle of a runner still works.
-        var still = Hitbox.Parts(pose with { Velocity = default }, m);
-        for (pose.Stride = 0; pose.Stride < MathF.Tau; pose.Stride += 0.2f)
-            for (int i = 0; i < 3; i++) Assert.True(Vector3.Distance(still[i].Centre, Hitbox.Parts(pose, m)[i].Centre) < 0.14f, $"{still[i].Zone} moved {Vector3.Distance(still[i].Centre, Hitbox.Parts(pose, m)[i].Centre):0.00}");
+        var still = Hitbox.Parts(new Pose { Height = m.StandHeight, Grounded = true }, m);
+        float widest = 0;
+        foreach (var pose in Going(_ => new() { Forward = 1 }, 4))
+        {
+            var parts = Hitbox.Parts(pose, m);
+            // Head, chest and stomach bob and lean with the steps, but never far, so aiming at the middle of a runner still works.
+            for (int i = 0; i < 3; i++) Assert.True(Vector3.Distance(still[i].Centre + pose.Position, parts[i].Centre) < (i < 2 ? 0.16f : 0.25f), $"{still[i].Zone} moved {Vector3.Distance(still[i].Centre + pose.Position, parts[i].Centre):0.00}");
+            var (right, left) = (parts[12].Centre, parts[15].Centre);
+            if (MathF.Abs(right.Z - left.Z) < 0.4f) continue;
+            widest = MathF.Max(widest, MathF.Abs(right.Z - left.Z));
+            foreach (var boot in new[] { right, left })
+                Assert.Equal(Zone.Legs, Hitbox.Ray(pose, m, boot + new Vector3(3, 0, 0), boot - new Vector3(3, 0, 0), Rules.Body)!.Value.Zone);
+        }
+        Assert.True(widest > 0.6f, $"feet never more than {widest:0.00} m apart");
     }
 
-    /// <summary>A foot on the ground stays put while the body walks over it, and while someone standing looks around a little.</summary>
+    /// <summary>A foot on the ground stays put while the body walks over it, whichever way that is.</summary>
     [Theory]
-    [InlineData(1.6f, 0)]
-    [InlineData(4.6f, 0)]
-    [InlineData(2.2f, 180)]
-    [InlineData(2.2f, 90)]
-    [InlineData(2.2f, -90)]
-    public void FeetDoNotSlide(float speed, float way)
+    [InlineData(1, 0, false, false)]
+    [InlineData(1, 0, true, false)]
+    [InlineData(-1, 0, true, false)]
+    [InlineData(0, 1, true, false)]
+    [InlineData(0, -1, true, false)]
+    [InlineData(0, 1, false, false)]
+    [InlineData(-1, 1, false, false)]
+    [InlineData(1, 0, false, true)]
+    [InlineData(-1, 0, false, true)]
+    public void FeetDoNotSlide(float forward, float right, bool aim, bool crouched)
     {
         var m = Rifleman.Movement;
-        const float dt = 0.005f;
-        var pose = new Pose { Height = m.StandHeight, Grounded = true, Yaw = way * MathF.PI / 180, Velocity = new(0, 0, -speed) };
-        float slid = 0;
-        int down = 0;
-        for (Vector3? was = null; pose.Stride < MathF.Tau; pose.Stride += Movement.StrideRate(speed, Movement.Ahead(pose.Velocity, pose.Yaw)) * dt, pose.Position += pose.Velocity * dt)
+        // The ball of each foot, from the boots as they are hit and drawn.
+        static Vector3 Ball(Part boot) => boot.Centre + Vector3.Transform(new(0, -0.045f, -0.065f), boot.Turn);
+        var was = new Vector3?[2];
+        float slid = 0, gone = 0;
+        int steps = 0;
+        foreach (var pose in Going(_ => new() { Forward = forward, Right = right, Aim = aim, Stance = crouched ? Stance.Crouch : Stance.Stand }, 5))
         {
-            var boot = Hitbox.Parts(pose, m)[12].Centre;
-            if (boot.Y > 0.085f) { was = null; continue; }
-            if (was is { } last) { slid += MathF.Abs(boot.Z - last.Z); down++; }
-            was = boot;
+            var parts = Hitbox.Parts(pose, m);
+            for (int i = 0; i < 2; i++)
+            {
+                var ball = Ball(parts[12 + 3 * i]);
+                if (!Hitbox.Foot(pose, m, i == 0 ? 1 : -1).Down) { was[i] = null; continue; }
+                if (was[i] is { } last) { slid += Vector3.Distance(ball with { Y = 0 }, last with { Y = 0 }); gone += pose.Velocity.Length() / 60; }
+                else steps++;
+                was[i] = ball;
+            }
         }
-        Assert.True(down * dt * speed > 0.35f && slid < 0.2f * down * dt * speed, $"slid {slid:0.00} m of {down * dt * speed:0.00}");
+        Assert.True(steps >= 8 && gone > 2 && slid < 0.12f * gone, $"slid {slid:0.00} m of {gone:0.00} in {steps} steps");
+    }
 
-        Vector3 Foot(float yaw) => Hitbox.Parts(new Pose { Height = m.StandHeight, Grounded = true, Yaw = yaw }, m)[12].Centre;
-        Assert.True(Vector3.Distance(Foot(-0.2f), Foot(0.2f)) < 0.01f);
+    /// <summary>Standing still, the feet stay where they are while someone looks round a little, and follow when they turn away.</summary>
+    [Fact]
+    public void FeetStayUntilTheBodyTurnsAway()
+    {
+        var m = Rifleman.Movement;
+        Vector3[] feet = [.. Going(t => new() { Yaw = t < 1 ? 0 : 0.35f }, 3).Select(p => Hitbox.Foot(p, m, 1).Ball)];
+        Assert.True(feet.Max(f => Vector3.Distance(f, feet[0])) < 0.02f);
+        var turned = Going(t => new() { Yaw = t < 1 ? 0 : 2 }, 5).Last();
+        Assert.InRange(turned.Steps.Yaw, -0.5f, 0.1f);
+        Assert.True(turned.Steps.Right.Length() < 0.1f && turned.Steps.Left.Length() < 0.1f, "feet end up under the body");
+    }
+
+    /// <summary>What another screen makes of two updates is what the person did in between, so shots at legs land.</summary>
+    [Fact]
+    public void LegsLookTheSameOnEveryScreen()
+    {
+        var m = Rifleman.Movement;
+        Pose[] did = [.. Going(t => new() { Forward = t % 2.4f < 1.6f ? 1 : 0, Right = t % 3 < 1 ? 1 : 0, Sprint = t % 5 < 2, Yaw = 0.8f * MathF.Sin(t * 2) }, 8)];
+        static Pose Sent(Pose p)
+        {
+            var w = new LiteNetLib.Utils.NetDataWriter();
+            Resurgency.Net.Protocol.Put(w, p);
+            return Resurgency.Net.Protocol.GetPose(new LiteNetLib.Utils.NetDataReader(w.CopyData()));
+        }
+        var off = new List<float>();
+        for (int i = 0; i + 2 < did.Length; i += 2)
+        {
+            Part[] real = Hitbox.Parts(did[i + 1], m), seen = Hitbox.Parts(Pose.Lerp(Sent(did[i]), Sent(did[i + 2]), 0.5f), m);
+            for (int k = 0; k < real.Length; k++) off.Add(Vector3.Distance(real[k].Centre, seen[k].Centre));
+        }
+        off.Sort();
+        Assert.True(off[off.Count * 99 / 100] < 0.03f && off[^1] < 0.08f, $"99 of 100 parts within {off[off.Count * 99 / 100]:0.000} m, the worst {off[^1]:0.000}");
     }
 
     [Fact]
@@ -253,6 +315,8 @@ public class BallisticsTests
                 Reload = Any() < 0.5f ? 0 : Any(), Away = Any() < 0.5f ? 0 : Any(), Throw = Any() < 0.5f ? 0 : Any(), Sidearm = Any() < 0.3f, Stride = Any() * MathF.Tau, Breath = Any() * 40, Grounded = Any() < 0.8f,
                 Velocity = new Vector3(Any() - 0.5f, 0, Any() - 0.5f) * 12,
             };
+            float Frame() => 1 + Any() * (Moves.Frames.Length - 2);
+            if (Any() < 0.8f) pose.Steps = new() { First = Frame(), Second = Frame(), Third = Frame(), SecondShare = Any(), ThirdShare = Any(), Yaw = Any() * 2 - 1, Right = new Vector3(Any() - 0.5f, 0, Any() - 0.5f) * 0.6f };
             foreach (var part in Hitbox.Parts(pose, m))
             {
                 Assert.True(float.IsFinite(part.Centre.LengthSquared()) && MathF.Abs(part.Turn.Length() - 1) < 0.01f);
