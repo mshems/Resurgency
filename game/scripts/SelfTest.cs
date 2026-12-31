@@ -16,7 +16,7 @@ public partial class SelfTest(Main game, bool shots) : Node
         for (int i = 0; i < 300 && !game.Playing; i++) await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
         try { await (shots ? Pictures() : Checks()); }
         catch (Exception e) { GD.PrintErr(e); _failed++; }
-        GetTree().Quit(_failed == 0 ? 0 : 1);
+        GetTree().Leave(_failed == 0 ? 0 : 1);
     }
 
     async Task Play(float seconds, Command c)

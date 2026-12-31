@@ -13,7 +13,7 @@ public partial class MenuShot : Node
         var folder = OS.HasFeature("editor") ? ProjectSettings.GlobalizePath("res://../shots") : Path.Combine(Main.ConfigFolder, "../shots");
         Directory.CreateDirectory(folder);
         GetViewport().GetTexture().GetImage().SavePng($"{folder}/0_menu.png");
-        GetTree().Quit();
+        GetTree().Leave();
     }
 }
 
@@ -95,9 +95,9 @@ public partial class Duel(Main game) : Node
         game.ShowForShot(false);
         game.Script = Steer;
         try { await Run(); }
-        catch (Exception e) { GD.PrintErr(e); GetTree().Quit(1); return; }
+        catch (Exception e) { GD.PrintErr(e); GetTree().Leave(1); return; }
         _other?.Dispose();
-        GetTree().Quit();
+        GetTree().Leave();
     }
 
     public override void _PhysicsProcess(double delta) => _other?.Tick(game.Now, (float)delta);

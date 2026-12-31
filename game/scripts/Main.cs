@@ -97,6 +97,7 @@ public partial class Main : Node3D
 
     public override void _Ready()
     {
+        GetTree().AutoAcceptQuit = false;
         ChooseLook();
         AddChild(_place);
         BuildPlace(Backdrop());
@@ -155,11 +156,21 @@ public partial class Main : Node3D
         if (Value("--netcheck") is { Length: > 0 } role) AddChild(new NetCheck(this, role));
     }
 
+    public override void _Notification(int what)
+    {
+        if (what == NotificationWMCloseRequest) GetTree().Leave();
+    }
+
     public override void _ExitTree()
+    {
+        HangUp();
+        _world.Dispose();
+    }
+
+    public void HangUp()
     {
         _client?.Dispose();
         _server?.Dispose();
-        _world.Dispose();
     }
 
     /// <summary>Puts up the map the server is playing, or the test yard when it names none.</summary>
@@ -529,7 +540,8 @@ public partial class Main : Node3D
                     case Key.F1: _hud.DetailsVisible = !_hud.DetailsVisible; DrawTrails = _hud.DetailsVisible; break;
                     case Key.F3 when _server is not null: LookDown(_overhead is null); break;
                     case Key.F2: DrawTrails = !DrawTrails; break;
-                    case >= Key.Key1 and <= Key.Key9 when Over: Vote(key.PhysicalKeycode - Key.Key1); break;
+                    case >= Key.Key1 and <= Key.Key9 when Over: Vote(_client!.Rules!.Rounds, key.PhysicalKeycode - Key.Key1); break;
+                    case >= Key.F5 and <= Key.F12 when Over: Vote(_levels, key.PhysicalKeycode - Key.F5); break;
                     case Key.Key1: _weaponPressed = 1; break;
                     case Key.Key2: _weaponPressed = 2; break;
                     case Key.J when playing: _client.ChangeSide(); break;
@@ -544,10 +556,9 @@ public partial class Main : Node3D
     IReadOnlyList<(string Id, string Name)> _levels = [];
 
     /// <summary>Asks for the next match or difficulty, by its place in the list on the results screen.</summary>
-    void Vote(long choice)
+    void Vote(IReadOnlyList<(string Id, string Name)> choices, long choice)
     {
-        var choices = _client!.Rules!.Rounds.Concat(_levels).ToList();
-        if (choice < choices.Count) _client.Vote(choices[(int)choice].Id);
+        if (choice < choices.Count) _client!.Vote(choices[(int)choice].Id);
     }
 
     Command ReadInput()
@@ -936,19 +947,18 @@ public partial class Main : Node3D
             .AppendLine(Table())
             .AppendLine();
         var rounds = _client.Rules.Rounds;
-        string Choices(string title, IEnumerable<(string Id, string Name)> list, int from, string now)
+        string Choices(string title, IReadOnlyList<(string Id, string Name)> list, string key, int first, int most, string now)
         {
             var text = new StringBuilder().AppendLine(title);
-            foreach (var (id, name) in list)
+            foreach (var (i, (id, name)) in list.Take(most).Index())
             {
-                if (++from > 9) break;
                 var votes = _client.Votes.Values.Count(v => v.Match == id || v.Level == id);
                 var (match, level) = _client.Votes.GetValueOrDefault(_client.Me!.Id);
-                text.AppendLine($"{(match == id || level == id ? ">" : " ")} {from}  {name + (now == name ? "  (now)" : ""),-40}{(votes == 0 ? "" : votes == 1 ? "1 vote" : $"{votes} votes")}");
+                text.AppendLine($"{(match == id || level == id ? ">" : " ")} {key}{first + i}  {name + (now == name ? "  (now)" : ""),-40}{(votes == 0 ? "" : votes == 1 ? "1 vote" : $"{votes} votes")}");
             }
             return text.ToString();
         }
-        text.AppendLine(Beside([Choices("NEXT MATCH   press a number to vote", rounds, 0, _client.Rules.Match.Name), Choices("BOTS", _levels, rounds.Count, _client.Level)]));
+        text.AppendLine(Beside([Choices("NEXT MATCH   press a number to vote", rounds, "", 1, 9, _client.Rules.Match.Name), Choices("BOTS   F5 and up", _levels, "F", 5, 8, _client.Level)]));
         return text.Append($"\nStarts in {Math.Max(0, Math.Ceiling(round.NextIn)):0}. Without votes nothing changes.").ToString();
     }
 

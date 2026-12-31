@@ -98,7 +98,7 @@ public partial class Menu : CanvasLayer
                 W A S D  move      Shift  sprint      Space  jump      C or Ctrl  crouch      Z  prone
                 Q / E  lean      Right mouse  aim      Left mouse  fire      R  reload
                 1 / 2 or wheel  switch weapon      G / F  frag, smoke (hold, let go)      L  loadout      T  redeploy
-                Tab  scores      1 to 9  vote for the next match      Esc  menu
+                Tab  scores      1 to 9  vote for the next match      F5 to F8  vote for the bots      Esc  menu
                 F1  details and bullet trails      F2  trails only      F3  bots from above
                 """,
         };
