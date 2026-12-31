@@ -12,6 +12,7 @@
   "turn_deg_s": 180,
   "bravery": 0.3,
   "callout_s": 3,
+  "gather_s": 0,
   "flank_share": 0.2,
   "grenade_chance": 0.2,
   "smoke_chance": 0.3,

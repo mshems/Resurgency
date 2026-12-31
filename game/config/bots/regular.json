@@ -28,6 +28,8 @@
   "spread_m": 9,
   // Defenders pull back to the next point, firing as they go, once no more are coming and this share of them is left. 0 keeps them there to the last.
   "fall_back_share": 0.4,
+  // Going for a point someone holds, they gather on different sides of it for up to this long and go in together. 0 turns that off.
+  "gather_s": 12,
   // The share of the group that goes around someone they have found, while others keep firing at where it was for this long.
   "flank_share": 0.4,
   "pin_s": 4,
