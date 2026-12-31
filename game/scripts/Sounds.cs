@@ -14,18 +14,32 @@ public partial class Sounds : Node
     // Each bus sends to an earlier one, as the engine requires.
     const string World = "World", Loud = "Shots", Soft = "Soft", Corner = "Corner", Behind = "Behind", Signals = "Signals";
 
+    /// <summary>
+    /// One of the sounds that can play at a time. It has two players that take turns, because one that was just stopped must be left alone
+    /// until the engine's audio thread has seen it stop: giving it a new sound at once can corrupt memory.
+    /// </summary>
     sealed class Voice
     {
-        public required AudioStreamPlayer3D Player;
+        public required AudioStreamPlayer3D Player, Spare;
+        public ulong Swapped;                   // real milliseconds, as the audio thread keeps real time
         public double At = double.MaxValue;     // when a sound still on its way arrives
     }
 
     /// <summary>What was last heard from one person.</summary>
+    const ulong Settle = 60;
+
     sealed class Person { public float Reload, Height; public bool Alive = true; public double Echoed; }
 
     readonly Dictionary<string, AudioStream[]> _files = [];
     readonly Dictionary<string, int> _last = [];
-    readonly Dictionary<string, AudioStreamPlayer> _own = [];
+    /// <summary>
+    /// Plays any number of the same sound at once. The engine objects are kept here for good: fetching them anew for every shot
+    /// leaves .NET's clean-up thread to let go of them while the game is using them, and that has crashed exported builds.
+    /// </summary>
+    sealed class Hand { public required AudioStreamPlayer Player; public required AudioStreamPolyphonic Stream; public AudioStreamPlaybackPolyphonic? Playback; }
+    readonly Dictionary<string, Hand> _own = [];
+    World3D? _world;
+    PhysicsDirectSpaceState3D? _space;
     readonly Dictionary<int, Person> _people = [];
     readonly HashSet<Round> _passed = [];
     readonly List<(double At, Action Play)> _later = [];
@@ -43,7 +57,7 @@ public partial class Sounds : Node
     (float Open, float Street, float Room) _around = (1, 0, 0);
     int _probe;
     float _dull, _aim, _volume = 1;
-    bool _listening;
+    bool _listening, _resting;
 
     /// <summary>Counts for the tests: sounds started, by file name.</summary>
     public Dictionary<string, int> Heard { get; } = [];
@@ -59,6 +73,7 @@ public partial class Sounds : Node
     public override void _Ready()
     {
         ProcessPriority = 100;  // after the camera has moved
+        GetTree().AutoAcceptQuit = false;
         BuildBuses();
         foreach (var file in ResourceLoader.ListDirectory("res://sounds"))
         {
@@ -119,15 +134,16 @@ public partial class Sounds : Node
         SetMaster();
         if (_voices.Length != (int)mix.Voices)
         {
-            foreach (var v in _voices) v.Player.QueueFree();
+            foreach (var v in _voices) { v.Player.QueueFree(); v.Spare.QueueFree(); }
             _book = new((int)mix.Voices);
             _voices = new Voice[(int)mix.Voices];
             for (int i = 0; i < _voices.Length; i++)
             {
                 // Loudness over distance is worked out here, so the engine only does left and right.
-                var player = new AudioStreamPlayer3D { AttenuationModel = AudioStreamPlayer3D.AttenuationModelEnum.Disabled, AttenuationFilterCutoffHz = 20500, MaxDb = 6, PanningStrength = 1.1f };
-                AddChild(player);
-                _voices[i] = new() { Player = player };
+                AudioStreamPlayer3D Make() => new() { AttenuationModel = AudioStreamPlayer3D.AttenuationModelEnum.Disabled, AttenuationFilterCutoffHz = 20500, MaxDb = 6, PanningStrength = 1.1f };
+                _voices[i] = new() { Player = Make(), Spare = Make() };
+                AddChild(_voices[i].Player);
+                AddChild(_voices[i].Spare);
             }
         }
         foreach (var name in mix.Sounds.Keys)
@@ -160,15 +176,19 @@ public partial class Sounds : Node
 
     void Mine(string name, float db, float pitch, string bus)
     {
-        if (Pick(name) is not { } stream) return;
-        if (!_own.TryGetValue(name, out var player))
+        if (_resting || Pick(name) is not { } stream) return;
+        if (!_own.TryGetValue(name, out var hand))
         {
-            AddChild(_own[name] = player = new() { MaxPolyphony = 1, Stream = new AudioStreamPolyphonic { Polyphony = 8 } });
-            player.Play();
+            var many = new AudioStreamPolyphonic { Polyphony = 8 };
+            _own[name] = hand = new() { Stream = many, Player = new() { MaxPolyphony = 1, Stream = many, Bus = bus } };
+            AddChild(hand.Player);
         }
-        if (!player.Playing) player.Play();
-        player.Bus = bus;
-        (player.GetStreamPlayback() as AudioStreamPlaybackPolyphonic)?.PlayStream(stream, 0, db, pitch * Vary(_mix.Level(name).Vary));
+        if (hand.Playback is null || !hand.Player.Playing)
+        {
+            hand.Player.Play();
+            hand.Playback = hand.Player.GetStreamPlayback() as AudioStreamPlaybackPolyphonic;
+        }
+        hand.Playback?.PlayStream(stream, 0, db, pitch * Vary(_mix.Level(name).Vary));
     }
 
     // ---- Sounds in the world ----
@@ -200,7 +220,11 @@ public partial class Sounds : Node
         int i = _book.Take(_now, wait + stream.GetLength() / pitch, db + priority);
         if (i < 0) return -1;
         var voice = _voices[i];
+        var clock = Time.GetTicksMsec();
+        // Cut off again within a few frames: keep what is playing. This needs a crowd firing all at once.
+        if (voice.Swapped > 0 && clock < voice.Swapped + Settle) return -1;
         voice.Player.Stop();
+        (voice.Player, voice.Spare, voice.Swapped) = (voice.Spare, voice.Player, clock);
         (voice.Player.Stream, voice.Player.VolumeDb, voice.Player.PitchScale, voice.Player.Bus) = (stream, db, pitch, bus);
         voice.Player.GlobalPosition = distance < 0.3f ? _ear + Vector3.Down * 0.3f : at;
         if (wait < 0.012f) { voice.At = double.MaxValue; voice.Player.Play(); }
@@ -218,19 +242,27 @@ public partial class Sounds : Node
         return Blocked(_ear, _ear + over) || Blocked(at, at + over) || Blocked(_ear + over, to + over) ? 2 : 1;
     }
 
-    bool Blocked(Vector3 from, Vector3 to) => Look(from, to) is not null;
+    bool Blocked(Vector3 from, Vector3 to)
+    {
+        using var hit = Look(from, to);
+        return hit is not null;
+    }
 
     Godot.Collections.Dictionary? Look(Vector3 from, Vector3 to)
     {
         (_ray.From, _ray.To) = (from, to);
-        var hit = GetViewport().World3D.DirectSpaceState.IntersectRay(_ray);
-        return hit.Count == 0 ? null : hit;
+        _space ??= (_world = GetViewport().World3D).DirectSpaceState;
+        var hit = _space.IntersectRay(_ray);
+        if (hit.Count > 0) return hit;
+        hit.Dispose();
+        return null;
     }
 
     /// <summary>What someone standing here has under their boots.</summary>
     string Ground(Vector3 feet)
     {
-        if (Look(feet + Vector3.Up * 0.3f, feet + Vector3.Down * 0.5f) is not { } hit) return "concrete";
+        using var hit = Look(feet + Vector3.Up * 0.3f, feet + Vector3.Down * 0.5f);
+        if (hit is null) return "concrete";
         var node = hit["collider"].As<Node>();
         var material = node.HasMeta("material") ? node.GetMeta("material").AsString() : "material.steel";
         var step = _mix.Steps.GetValueOrDefault(material, "concrete");
@@ -415,6 +447,7 @@ public partial class Sounds : Node
     /// <summary>Call every frame while in a match, with where the ear is.</summary>
     public void Listen(Vector3 ear, float shaken, float dt)
     {
+        if (_resting) return;
         _ear = ear;
         if (!_listening)
         {
@@ -443,7 +476,7 @@ public partial class Sounds : Node
             int i = _probe = (_probe + 1) % 13;
             var way = i < 8 ? new Vector3(Mathf.Cos(i * Mathf.Pi / 4), 0.02f, Mathf.Sin(i * Mathf.Pi / 4))
                 : i == 12 ? Vector3.Up : new Vector3(Mathf.Cos(i * Mathf.Pi / 2), 1.6f, Mathf.Sin(i * Mathf.Pi / 2)).Normalized();
-            var hit = Look(_ear, _ear + way * most);
+            using var hit = Look(_ear, _ear + way * most);
             var far = hit is null ? float.PositiveInfinity : _ear.DistanceTo(hit["position"].AsVector3());
             if (i < 8) _walls[i] = far; else _roofs[i - 8] = far;
         }
@@ -463,6 +496,22 @@ public partial class Sounds : Node
         _people.Clear();
         _dull = 0;
         for (int i = 0; i < _voices.Length; i++) { _voices[i].Player.Stop(); _voices[i].At = double.MaxValue; _book.Free(i); }
+    }
+
+    /// <summary>Stops all sound and gives the audio thread time to notice, before the game closes.</summary>
+    public async Task Rest()
+    {
+        Hush();
+        foreach (var hand in _own.Values) hand.Player.Stop();
+        _resting = true;
+        for (var from = Time.GetTicksMsec(); Time.GetTicksMsec() < from + 2 * Settle;) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    }
+
+    public override async void _Notification(int what)
+    {
+        if (what != NotificationWMCloseRequest) return;
+        await Rest();
+        GetTree().Quit();
     }
 
     public override void _Process(double delta)

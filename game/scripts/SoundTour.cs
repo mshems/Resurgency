@@ -31,6 +31,7 @@ public partial class SoundTour(Main game, bool check) : Node
         try { await Run(); if (check) await Crowd(); }
         catch (Exception e) { GD.PrintErr(e); _failed++; }
         _other?.Dispose();
+        await Sounds.Rest();
         if (check) GD.Print(_failed == 0 ? "SOUNDCHECK PASSED" : $"SOUNDCHECK FAILED: {_failed}");
         GetTree().Quit(_failed == 0 ? 0 : 1);
     }
