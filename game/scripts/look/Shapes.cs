@@ -56,15 +56,17 @@ public sealed class Shapes
 
     /// <summary>Adds a ready-made mesh, already placed at rest. Keep says which points count, and out swells it by that many metres.</summary>
     /// <param name="fit">Moves its points, for reuse at another size.</param>
-    public void Ready(Surface surface, Model m, Color tint, Func<Vector3, bool>? keep = null, float swell = 0, Func<Vector3, Vector3>? fit = null, bool skinned = true)
+    public void Ready(Surface surface, Model m, Color tint, Func<Vector3, bool>? keep = null, float swell = 0, Func<Vector3, Vector3>? fit = null, bool skinned = true, int bone = -1)
     {
         // Alpha tells the cloth it is a loose sleeve, which has no height above the ground to be dirty by.
         Use(surface, Vector3.Zero, tint, skinned ? 0 : 1, false, 0);
+        // A mesh that follows one bone is given in that bone's space, and Place says where that is.
         int first = _to.At.Count;
         for (int i = 0; i < m.At.Length; i++)
         {
             Vector3 p = m.At[i] + m.Out[i] * swell, n = m.Out[i];
             if (fit is not null) p = fit(p);
+            if (bone >= 0) (p, n) = (Place * p, Place.Basis * n);
             _to.At.Add(p);
             _to.Out.Add(n);
             _to.Paint.Add(_paint);
@@ -73,7 +75,8 @@ public sealed class Shapes
             _to.RestOut.AddRange([n.X, n.Y, n.Z]);
             if (!skinned) continue;
             var t = n.Cross(Mathf.Abs(n.Y) < 0.9f ? Vector3.Up : Vector3.Right).Normalized();
-            for (int k = 0; k < 4; k++) { _to.Bones.Add(m.Bones[i * 4 + k]); _to.Weights.Add(m.Shares[i * 4 + k] / 255f); }
+            if (bone >= 0) { _to.Bones.AddRange([bone, 0, 0, 0]); _to.Weights.AddRange([1, 0, 0, 0]); }
+            else for (int k = 0; k < 4; k++) { _to.Bones.Add(m.Bones[i * 4 + k]); _to.Weights.Add(m.Shares[i * 4 + k] / 255f); }
             _to.Along.AddRange([t.X, t.Y, t.Z, 1]);
         }
         for (int i = 0; i < m.Order.Length; i += 3)
