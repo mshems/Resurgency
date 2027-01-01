@@ -35,19 +35,21 @@ public partial class GunModel : Node3D
         AddChild(Magazine);
         AddChild(_bolt);
         // Heights are measured down from the sight line. The muzzle points along -Z.
-        float bore = kit.Weapon.Look.Shape == Shape.Pistol ? Pistol(kit.Weapon, tint, optic) : Style.Now is { } style ? DressedRifle(kit.Weapon, tint, optic, style) : Rifle(kit.Weapon, tint, optic);
-        if (fitted.Contains(Fitting.Suppressor))
+        var style = Style.Now;
+        float bore = kit.Weapon.Look.Shape == Shape.Pistol ? style is not null ? DressedPistol(kit.Weapon, tint, optic, style) : Pistol(kit.Weapon, tint, optic) : style is not null ? DressedRifle(kit.Weapon, tint, optic, style) : Rifle(kit.Weapon, tint, optic);
+        if (style is not null) DressedEnds(fitted, bore, style);
+        if (style is null && fitted.Contains(Fitting.Suppressor))
         {
             Part(new(0, bore, Muzzle - 0.08f), new(0.036f, 0.036f, 0.17f), Metal);
             Muzzle -= 0.16f;
         }
-        if (fitted.Contains(Fitting.Brake))
+        if (style is null && fitted.Contains(Fitting.Brake))
         {
             Part(new(0, bore, Muzzle - 0.02f), new(0.028f, 0.024f, 0.055f), Metal);
             Part(new(0, bore + 0.002f, Muzzle - 0.022f), new(0.03f, 0.01f, 0.01f), Brass.Darkened(0.5f));
             Muzzle -= 0.05f;
         }
-        if (fitted.Contains(Fitting.Grip)) Part(new(0, -0.12f, Guard.Z - 0.03f), new(0.028f, 0.085f, 0.03f), Metal);
+        if (style is null && fitted.Contains(Fitting.Grip)) Part(new(0, -0.12f, Guard.Z - 0.03f), new(0.028f, 0.085f, 0.03f), Metal);
         if (fitted.Contains(Fitting.Dot)) DotSight();
         if (fitted.Contains(Fitting.Scope)) Scope();
         _flash = new MeshInstance3D
@@ -117,6 +119,7 @@ public partial class GunModel : Node3D
     /// <summary>A small open window with a glowing dot on the sight line.</summary>
     void DotSight()
     {
+        if (Style.Now is { } style) { DressedDot(style); return; }
         Part(new(0, -0.028f, 0.0f), new(0.03f, 0.012f, 0.05f), Metal);
         Part(new(-0.019f, 0.0f, -0.01f), new(0.003f, 0.044f, 0.02f), Metal);
         Part(new(0.019f, 0.0f, -0.01f), new(0.003f, 0.044f, 0.02f), Metal);
@@ -132,12 +135,16 @@ public partial class GunModel : Node3D
     {
         AddChild(_tube);
         AddChild(_reticle);
-        Tube(0.075f, 0.03f, 0.025f, 0.023f);
-        Tube(0.0f, 0.12f, 0.0165f, 0.0165f, _tube);
-        Tube(-0.085f, 0.05f, 0.0165f, 0.025f, _tube);
-        Part(new(0, -0.028f, -0.03f), new(0.014f, 0.026f, 0.018f), Metal, 0, _tube);
-        Part(new(0, -0.028f, 0.035f), new(0.014f, 0.026f, 0.018f), Metal, 0, _tube);
-        Part(new(0.021f, 0, 0), new(0.012f, 0.014f, 0.014f), Metal, 0, _tube);
+        if (Style.Now is { } style) DressedScope(style);
+        else
+        {
+            Tube(0.075f, 0.03f, 0.025f, 0.023f);
+            Tube(0.0f, 0.12f, 0.0165f, 0.0165f, _tube);
+            Tube(-0.085f, 0.05f, 0.0165f, 0.025f, _tube);
+            Part(new(0, -0.028f, -0.03f), new(0.014f, 0.026f, 0.018f), Metal, 0, _tube);
+            Part(new(0, -0.028f, 0.035f), new(0.014f, 0.026f, 0.018f), Metal, 0, _tube);
+            Part(new(0.021f, 0, 0), new(0.012f, 0.014f, 0.014f), Metal, 0, _tube);
+        }
         var ink = new Color("0c0d0e");
         // Fine lines with a gap at the middle, and thick ones toward the edge.
         foreach (int side in new[] { -1, 1 })

@@ -101,11 +101,12 @@ public partial class Gallery(Main game) : Node
     async Task Moves(Camera3D eye, Node3D place, GunView gun, Kit kit, Rules rules, string shot)
     {
         if (OS.GetCmdlineUserArgs().Contains("--bare")) Bare(place); else game.ShowPlace(rules.Map);
-        gun.Visible = shot == "hands";
+        gun.Visible = shot is "hands" or "handling";
         var m = kit.Movement;
         const float dt = 1 / 30f;
         async Task Frame() => await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         await Frame();
+        if (shot == "handling") { await Handling(eye, place, gun, kit, Frame); return; }
         if (shot == "hands")
         {
             (eye.Position, eye.Fov) = (new(-3.4f, 1.6f, 12.5f), 74);
@@ -188,6 +189,53 @@ public partial class Gallery(Main game) : Node
                 figure.Show(pose, alive, kit, dt);
             }
             await Frame();
+        }
+    }
+
+    /// <summary>A player's own view through the real rules: drawing, aiming, firing, reloading, running, landing and switching. Film it at 60 frames a second, or at 30 with --half.</summary>
+    async Task Handling(Camera3D eye, Node3D place, GunView gun, Kit kit, Func<Task> frame)
+    {
+        const float dt = 1 / 60f;
+        bool bare = OS.GetCmdlineUserArgs().Contains("--bare"), half = OS.GetCmdlineUserArgs().Contains("--half");
+        int ticks = 0;
+        var world = BoxWorld.Flat();
+        (float Until, Command Does)[] acts =
+        [
+            (1.3f, new()), (1.9f, new() { Yaw = 0.35f }), (2.4f, new()), (3.3f, new() { Aim = true }), (3.85f, new() { Aim = true, Fire = true }), (4.5f, new() { Aim = true }), (5, new()), (5.45f, new() { Fire = true }), (5.9f, new()),
+            (6.5f, new() { Right = 1 }), (7.1f, new() { Right = -1 }), (7.5f, new()), (7.55f, new() { Reload = true }), (10.6f, new()), (12.5f, new() { Forward = 1, Sprint = true }), (12.55f, new() { Forward = 1, Sprint = true, Jump = true }), (13.9f, new() { Forward = 1, Sprint = true }),
+            (14.9f, new() { Aim = true }), (15.5f, new()), (18.6f, new() { Reload = true }), (19, new()), (20.6f, new() { Weapon = 2 }), (21.3f, new() { Weapon = 2, Aim = true }), (21.8f, new() { Weapon = 2, Aim = true, Fire = true }), (22.2f, new() { Weapon = 2 }), (24, new() { Weapon = 1 }),
+        ];
+        var (state, arms) = (PlayerState.Spawn(bare ? new(200, 0, 225) : new(-4.2f, 0, 17), kit.Movement), Arms.Fresh(kit));
+        arms.Primary.Away = 1;
+        gun.Settle(state);
+        var held = arms.Held;
+        var (kick, yaw, pitch, shots) = (Vector2.Zero, 0f, 0f, 0);
+        float from = float.Parse(OS.GetCmdlineUserArgs().SkipWhile(a => a != "--from").Skip(1).FirstOrDefault("0")), to = float.Parse(OS.GetCmdlineUserArgs().SkipWhile(a => a != "--to").Skip(1).FirstOrDefault("99"));
+        for (float t = 0; t < Mathf.Min(to, acts[^1].Until); t += dt)
+        {
+            var c = acts.First(a => t < a.Until).Does;
+            yaw = Mathf.Lerp(yaw, c.Yaw, 1 - Mathf.Exp(-dt * 9));
+            // The hand on the mouse pulls a climbing gun back down.
+            pitch = Mathf.Lerp(pitch, -0.02f, 1 - Mathf.Exp(-dt * 2));
+            var now = kick * (1 - Mathf.Exp(-dt * 35));
+            (kick, yaw, pitch) = (kick - now, yaw + now.X, pitch + now.Y);
+            (c.Yaw, c.Pitch) = (yaw, pitch);
+            if (t is > 15.4f and < 15.5f) arms.Primary.Rounds = 0;
+            // One press for each pistol round.
+            if (c.Weapon == 2 && c.Fire) c.Fire = shots++ % 12 < 6;
+            Movement.Step(ref state, c, kit.Movement, kit.CarriedKg, world, dt);
+            var result = Arms.Step(ref arms, c, state, kit, world, dt);
+            kick += new Vector2(result.ViewKick.X, result.ViewKick.Y);
+            var inHand = kit.Held(arms.Held);
+            if (arms.Held != held) { held = arms.Held; gun.Rebuild(inHand, new("85826a")); }
+            if (result.Fired) gun.Fired(inHand);
+            if (result.Fired && t >= from) Effects.Case(place, gun.Gun, Style.Now!, inHand.Weapon.Look.Shape == Shape.Pistol);
+            var at = Movement.Eye(state, kit.Movement, yaw).G();
+            (eye.Position, eye.Rotation) = (at, new(pitch, yaw, 0));
+            gun.Show(arms.InHand, state, inHand, new(yaw, pitch), dt);
+            eye.Basis *= Basis.FromEuler(gun.Nod);
+            eye.Fov = Mathf.RadToDeg(2 * Mathf.Atan(Mathf.Tan(Mathf.DegToRad(37)) / float.Lerp(1, inHand.Weapon.Zoom, arms.InHand.Aim))) * (1 + gun.Widen);
+            if (t >= from && (!half || ticks++ % 2 == 0)) await frame();
         }
     }
 
@@ -344,15 +392,16 @@ public partial class Gallery(Main game) : Node
     }
 
     /// <summary>The weapon and arms on screen, at moments worth checking.</summary>
-    async Task Hands(Camera3D eye, GunView gun, Kit kit, Rules rules, string folder)
+    async Task Hands(Camera3D eye, GunView gun, Kit kit, Rules rules, string folder, string only)
     {
         game.ShowPlace(rules.Map);
-        (eye.Position, eye.Fov) = (new(-2, 1.6f, 14), 74);
-        eye.LookAt(new(-2, 1.4f, 2));
+        (eye.Position, eye.Fov) = (new(-4.2f, 1.6f, 14), 74);
+        eye.LookAt(new(-4.2f, 1.4f, 2));
         var state = PlayerState.Spawn(default, kit.Movement);
         state.Grounded = true;
         async Task Take(string name, float aim = 0, float lowered = 0, float reload = 0, float away = 0, float blocked = 0, float pace = 0, float stride = 0, float fired = 0, bool empty = false, float lean = 0)
         {
+            if (!name.Contains(only)) return;
             var arms = Arms.Fresh(kit);
             var g = arms.Primary;
             (g.Aim, g.Lowered, g.Away, g.Blocked) = (aim, lowered, away, blocked);
@@ -371,6 +420,7 @@ public partial class Gallery(Main game) : Node
         await Take("00hip");
         await Take("01walk", pace: 2.5f, stride: 1.5f);
         await Take("02sprint", lowered: 1, pace: 5.6f, stride: 1.5f);
+        await Take("02sprintb", lowered: 1, pace: 5.6f, stride: 4.6f);
         await Take("03aim", aim: 1);
         await Take("04raising", aim: 0.5f);
         await Take("05fired", fired: 0.03f);
@@ -387,7 +437,8 @@ public partial class Gallery(Main game) : Node
         string Value(string key, string other) => Array.IndexOf(args, key) is >= 0 and var i ? args[i + 1] : other;
         string look = Style.Now?.Name ?? "now", folder = Value("--out", "/tmp"), only = Value("--only", "");
         var rules = Rules.Build(ConfigStore.Load(Main.ConfigFolder), "match.market");
-        var kit = rules.KitOrFirst("loadout.rifleman");
+        var kit = rules.KitOrFirst(Value("--kit", "loadout.rifleman"));
+        if (args.Contains("--sidearm")) kit = kit.Sidearm!;
         game.SetProcess(false);
         foreach (var child in game.GetChildren()) if (child is CanvasLayer layer) layer.Visible = false; else if (child is CanvasItem item) item.Visible = false;
         var place = new Node3D();
@@ -401,7 +452,7 @@ public partial class Gallery(Main game) : Node
         gun.Rebuild(kit, Figure.Cloth(1));
         if (args.Contains("--tour")) { await Tour(eye, place, kit, rules); return; }
         if (Array.IndexOf(args, "--moves") is >= 0 and var shot) { await Moves(eye, place, gun, kit, rules, args[shot + 1]); return; }
-        if (args.Contains("--hands")) { await Hands(eye, gun, kit, rules, folder); return; }
+        if (args.Contains("--hands")) { await Hands(eye, gun, kit, rules, folder, only); return; }
         foreach (var scene in Scenes)
         {
             if (only == "" && scene.Name is "crowd" or "walk" or "sprint" or "jog" or "strafe" or "sneak" or "turning" or "retreat" or "falling" or "fallen" or "reloading" or "prone") continue;

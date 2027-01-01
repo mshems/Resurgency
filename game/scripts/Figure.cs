@@ -90,6 +90,8 @@ public partial class Figure : Node3D
     public void Fired(Kit kit)
     {
         _kick.Push(new(0.06f, 0, kit.Weapon.Recoil.KickBackM * 1.6f));
+        // The shoulder takes the shot, and the body rocks with a burst.
+        _knock.Push(new Basis(Vector3.Up, _pose.Yaw) * new Vector3(GD.Randf() * 0.004f - 0.002f, 0.001f, 0.35f * kit.Weapon.Recoil.KickBackM));
         _bolt = 1;
         _flash = kit.Weapon.Loudness < 0.6f ? 0 : 0.04f;
     }

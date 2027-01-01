@@ -106,6 +106,7 @@ public sealed class Style
             Surface.Glow => new StandardMaterial3D { VertexColorUseAsAlbedo = true, AlbedoColor = Lamps ? new Color(1, 1, 1) * 3.2f : Colors.White, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded },
             Surface.Leaf => new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 0.75f, CullMode = BaseMaterial3D.CullModeEnum.Disabled, BacklightEnabled = true, Backlight = new("3a4a18") },
             Surface.Garment => Garment(),
+            Surface.Weapon => Weapon(),
             >= Surface.Face0 => new StandardMaterial3D { AlbedoTexture = Picture($"face{surface - Surface.Face0}"), VertexColorUseAsAlbedo = true, Roughness = 0.62f, MetallicSpecular = 0.35f },
             _ => Shaded(surface, moves, boned),
         };
@@ -115,6 +116,15 @@ public sealed class Style
     {
         var m = new ShaderMaterial { Shader = GD.Load<Shader>("res://look/garment.gdshader") };
         foreach (var (key, name) in new[] { ("folds", "folds"), ("weave_c", "cloth_c"), ("weave_n", "cloth_n"), ("blend", "blend") }) m.SetShaderParameter(key, Picture(name));
+        m.SetShaderParameter("dust", new Color(Hour.Dust));
+        return m;
+    }
+
+    ShaderMaterial Weapon()
+    {
+        var m = new ShaderMaterial { Shader = GD.Load<Shader>("res://look/weapon.gdshader") };
+        m.SetShaderParameter("blend", Picture("blend"));
+        m.SetShaderParameter("grain", Picture("metal_n"));
         m.SetShaderParameter("dust", new Color(Hour.Dust));
         return m;
     }
