@@ -385,6 +385,8 @@ public static class Hitbox
             // Moving with the weapon up, and backing away or sidestepping in a hurry, people sink onto bent knees and lean over them.
             float glide = MathF.Max(Smooth(p.Aim) * move, Smooth((_speed - 1.8f) / 1.5f) * Smooth((_going.Z + 0.75f) / 0.5f) * (1 - 0.8f * Smooth((_going.Z - 0.5f) / 0.4f))) * (1 - low) * (1 - bent) * up;
             high -= 0.03f * glide;
+            // At a run the knees never straighten: the whole body comes down a little, or the legs could not reach the ground ahead of it and behind it.
+            high -= (0.035f * Smooth((_speed - 2) / 2) + 0.035f * Smooth((_speed - 4.7f) / 1.1f)) * (1 - bent) * up;
             _braced = 0.12f * ready + 0.07f * glide;
             var push = Vector3.Transform(new Vector3(p.Steps.Push.X, 0, p.Steps.Push.Y), Quaternion.Conjugate(Facing)) * up * (1 - 0.6f * Smooth(p.Aim));
             // Nobody with a weapon up bends over it the way someone does who throws themselves into a run.
@@ -484,6 +486,18 @@ public static class Hitbox
             Vector3 Fit(Vector3 ankle) => ankle + Vector3.Dot(ankle, way) * (longer - way) * known;
             stand.Right = stand.Right with { Ankle = Fit(stand.Right.Ankle) };
             stand.Left = stand.Left with { Ankle = Fit(stand.Left.Ankle) };
+            // The view keeps the head, and so the hips, higher than recorded people carry theirs, or bends them further down. Feet come down nearer under the body for it instead of being thrown out ahead,
+            // and push off further behind.
+            var onward = going / speed;
+            float low = Smooth((m.StandHeight - p.Height) / (m.StandHeight - m.CrouchHeight)), back = (0.05f + 0.07f * low) * known * MathF.Max(0, -onward.Z), far = 0.3f + 0.1f * low;
+            Vector3 Under(Vector3 ankle)
+            {
+                float reach = Vector3.Dot(ankle, onward), to = reach - back;
+                if (to > far) to = float.Lerp(to, far + 0.12f * MathF.Tanh((to - far) / 0.12f), known);
+                return ankle + onward * (to - reach);
+            }
+            stand.Right = stand.Right with { Ankle = Under(stand.Right.Ankle) };
+            stand.Left = stand.Left with { Ankle = Under(stand.Left.Ankle) };
             return stand;
         }
 
@@ -526,6 +540,9 @@ public static class Hitbox
             var foot = under + leg.Ankle + Vector3.Transform(side > 0 ? p.Steps.Right : p.Steps.Left, Quaternion.Conjugate(Facing));
             foot.Y = 0.05f + MathF.Max(0, leg.Ankle.Y) + (side > 0 ? p.Steps.Right : p.Steps.Left).Y;
             var sole = Quaternion.Normalize(leg.Foot);
+            // A foot on its way is picked up properly, toe and all. On legs bent further than the recorded ones, it would scrape along.
+            float toe = leg.Ankle.Y + 0.05f + Vector3.Transform(new(0, -0.05f, -0.11f), sole).Y;
+            foot.Y += (0.015f + 0.03f * _bent) * Smooth((toe - 0.01f) / 0.05f) * MathF.Min(1, _speed);
             if (!p.Grounded && !p.Steps.Any) foot = new(0.1f * side, 0.2f + 0.08f * side, 0.1f * side);
             var knee = leg.Knee;
             if ((side > 0 ? p.Steps.RightTurn : p.Steps.LeftTurn) is not 0 and var turned) (sole, knee) = (Spin(turned) * sole, Vector3.Transform(knee, Spin(turned * 0.6f)));

@@ -338,6 +338,34 @@ public class BallisticsTests
         Assert.Equal(yaw > 0 ? [0, 1] : [1, 0], lifts);
     }
 
+    /// <summary>Legs are long enough for their steps: boots on the ground, as drawn, are not pulled along, and feet come down under a bent knee instead of far ahead.</summary>
+    [Theory, InlineData(1, 0, false, Stance.Stand), InlineData(1, 0, true, Stance.Stand), InlineData(-1, 0, false, Stance.Stand), InlineData(0, 1, false, Stance.Stand), InlineData(1, 0, false, Stance.Crouch)]
+    public void BootsStayWhereTheyComeDown(float forward, float right, bool sprint, Stance stance)
+    {
+        var m = Rifleman.Movement;
+        var boots = new Vector3[2];
+        bool[] was = [false, false];
+        int n = 0, slid = 0, stood = 0;
+        var ahead = new List<float>();
+        foreach (var p in Going(_ => new() { Forward = forward, Right = right, Sprint = sprint, Stance = stance }, 8))
+        {
+            var parts = Hitbox.Parts(p, m);
+            var way = Vector3.Normalize(p.Velocity with { Y = 0 } + new Vector3(0, 0, -1e-4f));
+            for (int i = 0; i < 2; i++)
+            {
+                var boot = parts[12 + 3 * i];
+                var ball = boot.Centre + Vector3.Transform(new(0, -0.045f, -0.065f), boot.Turn);
+                bool down = Hitbox.Foot(p, m, i == 0 ? 1 : -1).Down;
+                if (n > 180 && down && was[i]) { stood++; if (((ball - boots[i]) with { Y = 0 }).Length() * 60 > 0.3f) slid++; }
+                if (n > 180 && down && !was[i]) ahead.Add(Vector3.Dot(boot.Centre - parts[3].Centre, way));
+                (boots[i], was[i]) = (ball, down);
+            }
+            n++;
+        }
+        Assert.True(slid < stood * 0.12f, $"boots slide for {100 * slid / stood}% of the time they are down");
+        Assert.True(ahead.Average() < 0.45f, $"feet come down {ahead.Average():0.00} m ahead of the hips");
+    }
+
     /// <summary>In the air the legs follow a recorded jump, or hold a long stride at a run, and they are back in the stance soon after landing.</summary>
     [Theory, InlineData(0), InlineData(1)]
     public void JumpsFollowARecordingAndLand(float forward)
