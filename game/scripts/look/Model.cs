@@ -14,6 +14,18 @@ public sealed class Model
 
     public static Model Of(string name) => (_all ??= Read())[name];
 
+    /// <summary>
+    /// The body in the file has short legs under a long back: hip joints at 0.86 m of 1.75. A man's are a little over half way up.
+    /// This is how high a point of it is once the legs are as long as they should be and the back as short, with shoulders where they were.
+    /// </summary>
+    public static float Raised(float y)
+    {
+        ReadOnlySpan<(float From, float To)> marks = [(0, 0), (0.075f, 0.072f), (0.466f, 0.491f), (0.86f, 0.91f), (1.3f, 1.3f)];
+        for (int i = 1; i < marks.Length; i++)
+            if (y < marks[i].From) return Mathf.Lerp(marks[i - 1].To, marks[i].To, (y - marks[i - 1].From) / (marks[i].From - marks[i - 1].From));
+        return y;
+    }
+
     static Dictionary<string, Model> Read()
     {
         using var file = Godot.FileAccess.Open("res://look/people.bin", Godot.FileAccess.ModeFlags.Read);
@@ -25,6 +37,13 @@ public sealed class Model
             int points = data.ReadInt32(), corners = data.ReadInt32();
             var m = all[name] = new() { At = new Vector3[points], Out = new Vector3[points], Lay = new Vector2[points], Order = new int[corners] };
             for (int i = 0; i < points; i++) m.At[i] = new(data.ReadSingle(), data.ReadSingle(), data.ReadSingle());
+            // Arms hang beside the back and keep their length.
+            if (name is "clothes" or "boots")
+                for (int i = 0; i < points; i++)
+                {
+                    var p = m.At[i];
+                    m.At[i] = p with { Y = Mathf.Lerp(Raised(p.Y), p.Y, p.Y > 0.86f ? Mathf.SmoothStep(0.2f, 0.26f, Mathf.Abs(p.X)) : 0) };
+                }
             for (int i = 0; i < points; i++) m.Out[i] = new Vector3(data.ReadSByte(), data.ReadSByte(), data.ReadSByte()).Normalized();
             for (int i = 0; i < points; i++) m.Lay[i] = new Vector2(data.ReadUInt16(), data.ReadUInt16()) / 65535;
             m.Bones = data.ReadBytes(points * 4);

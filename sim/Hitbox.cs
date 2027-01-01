@@ -82,12 +82,13 @@ public static class Limb
 /// </summary>
 public static class Hitbox
 {
-    const float LegBone = 0.394f, ArmBone = 0.28f, Forearm = 0.215f, Back = 0.595f, NeckDown = 0.3325f, HeadDown = 0.1225f;
+    // A grown man of 1.75 m: hip joints a little over half way up, thigh and shin each near a quarter of his height.
+    const float LegBone = 0.419f, ArmBone = 0.28f, Forearm = 0.215f, Back = 0.5175f, NeckDown = 0.3325f, HeadDown = 0.1225f;
 
     // Half sizes of what does not bend.
     static readonly (Zone Zone, Vector3 Half)[] Trunk =
     [
-        (Zone.Head, new(0.09f, 0.109375f, 0.105f)), (Zone.Chest, new(0.19f, 0.18375f, 0.12f)), (Zone.Stomach, new(0.17f, 0.14875f, 0.11f)), (Zone.Pelvis, new(0.165f, 0.063f, 0.105f)),
+        (Zone.Head, new(0.09f, 0.109375f, 0.105f)), (Zone.Chest, new(0.19f, 0.18375f, 0.12f)), (Zone.Stomach, new(0.17f, 0.115f, 0.11f)), (Zone.Pelvis, new(0.165f, 0.063f, 0.105f)),
     ];
 
     /// <summary>Always in the same order: head, chest, stomach, pelvis, then arms (shoulder, upper, lower) and legs (thigh, shin, boot), right side first.</summary>
@@ -102,7 +103,7 @@ public static class Hitbox
             {
                 Zone.Head => (body.Head, body.Gaze),
                 Zone.Chest => (body.Neck - body.Spine * 0.105f, body.Chest),
-                Zone.Stomach => (body.Neck - body.Spine * 0.4375f, Quaternion.Slerp(body.Chest, body.Pelvis, 0.5f)),
+                Zone.Stomach => (body.Neck - body.Spine * 0.4f, Quaternion.Slerp(body.Chest, body.Pelvis, 0.5f)),
                 _ => (body.Hip - Vector3.Transform(new(0, 0.0525f, 0), body.Pelvis), body.Pelvis),
             };
             parts[n++] = body.Place(zone, at, half, turn);

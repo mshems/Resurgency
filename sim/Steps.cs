@@ -73,16 +73,18 @@ public struct Steps
         // Yaw is told from the view, which turns too.
         mixed.Yaw = from.Yaw + MathF.IEEERemainder(to.Yaw - from.Yaw, MathF.Tau) * t;
         // The same moment is a little earlier, and one that was not there before is only starting.
-        (float Frame, float Share) Was(float frame)
+        // Moments only ever move down a place as the one under them fades out: what is third now was third, and never first, even if it is the same stride come round again.
+        (float Frame, float Share) Was(float frame, int place)
         {
-            foreach (var (f, share) in (ReadOnlySpan<(float, float)>)[(from.Third, from.ThirdShare), (from.Second, from.SecondShare), (from.First, 1)])
+            ReadOnlySpan<(float, float)> were = [(from.Third, from.ThirdShare), (from.Second, from.SecondShare), (from.First, 1)];
+            foreach (var (f, share) in were[..(4 - place)])
                 if (f > 0 && Moves.Between(f, frame) is >= -0.01f and < 8) return (f, share);
             return (0, 0);
         }
-        float Between(float frame) => Was(frame).Frame is > 0 and var was ? Moves.On(was, Moves.Between(was, frame)!.Value * t) : frame;
-        mixed.First = Between(to.First);
-        if (to.Second > 0) (mixed.Second, mixed.SecondShare) = (Between(to.Second), float.Lerp(Was(to.Second).Share, to.SecondShare, t));
-        if (to.Third > 0) (mixed.Third, mixed.ThirdShare) = (Between(to.Third), float.Lerp(Was(to.Third).Share, to.ThirdShare, t));
+        float Between(float frame, int place) => Was(frame, place).Frame is > 0 and var was ? Moves.On(was, Moves.Between(was, frame)!.Value * t) : frame;
+        mixed.First = Between(to.First, 1);
+        if (to.Second > 0) (mixed.Second, mixed.SecondShare) = (Between(to.Second, 2), float.Lerp(Was(to.Second, 2).Share, to.SecondShare, t));
+        if (to.Third > 0) (mixed.Third, mixed.ThirdShare) = (Between(to.Third, 3), float.Lerp(Was(to.Third, 3).Share, to.ThirdShare, t));
         return mixed;
     }
 }

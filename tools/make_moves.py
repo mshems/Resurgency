@@ -9,7 +9,7 @@ import json, struct, sys
 import h5py
 import numpy as np
 
-HIP = 0.7725        # Hip to ankle, in the game.
+HIP = 0.822        # Hip to ankle, in the game.
 RATE = 100 / 3      # Frames a second.
 
 # Which recordings, by person: walks, jogs, runs, starts, stops, turns, backward and sideways steps.
