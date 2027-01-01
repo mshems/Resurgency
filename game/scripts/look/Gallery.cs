@@ -252,6 +252,7 @@ public partial class Gallery(Main game) : Node
             (6.5f, new() { Right = 1 }), (7.1f, new() { Right = -1 }), (7.5f, new()), (7.55f, new() { Reload = true }), (10.6f, new()), (12.5f, new() { Forward = 1, Sprint = true }), (12.55f, new() { Forward = 1, Sprint = true, Jump = true }), (13.9f, new() { Forward = 1, Sprint = true }),
             (14.9f, new() { Aim = true }), (15.5f, new()), (18.6f, new() { Reload = true }), (19, new()), (20.6f, new() { Weapon = 2 }), (21.3f, new() { Weapon = 2, Aim = true }), (21.8f, new() { Weapon = 2, Aim = true, Fire = true }), (22.2f, new() { Weapon = 2 }), (24, new() { Weapon = 1 }),
             (25, new()), (26, new() { Grenade = 1 }), (27.3f, new()), (28.2f, new() { Grenade = 2, Aim = true }), (29.4f, new()),
+            (30, new()), (31.4f, new() { Stance = Stance.Prone }), (33.6f, new() { Stance = Stance.Prone, Forward = 1 }), (34.6f, new() { Stance = Stance.Prone, Aim = true }), (36, new()), (36.05f, new() { Reload = true }), (36.1f + kit.Weapon.ReloadTimeS, new()),
         ];
         var (state, arms) = (PlayerState.Spawn(bare ? new(200, 0, 225) : new(-4.2f, 0, 17), kit.Movement), Arms.Fresh(kit));
         arms.Primary.Away = 1;
