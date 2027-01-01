@@ -472,6 +472,9 @@ public static class Hitbox
             var by = Spin(steps.Yaw);
             stand = stand.Turned(by);
             float speed = going.Length(), theirs = stand.Going.Length(), known = Smooth((MathF.Min(speed, theirs) - 0.25f) / 0.6f) * (1 - steps.Leaping);
+            // To lift one foot, people first get their weight over the other.
+            float lifted = Math.Clamp((steps.Right.Y - steps.Left.Y) / 0.06f, -1, 1);
+            if (lifted != 0) stand.Hips += ((lifted > 0 ? stand.Left : stand.Right).Ankle with { Y = -0.1f }) * (0.14f * MathF.Abs(lifted));
             if (!steps.Any || known <= 0) return stand;
             var way = Vector3.Transform(new(stand.Going.X / theirs, 0, -stand.Going.Y / theirs), by);
             // Steps recorded going one way are not bent round into steps the other way: until the legs have caught up with a change of mind, they go as they were.
@@ -525,6 +528,7 @@ public static class Hitbox
             var sole = Quaternion.Normalize(leg.Foot);
             if (!p.Grounded && !p.Steps.Any) foot = new(0.1f * side, 0.2f + 0.08f * side, 0.1f * side);
             var knee = leg.Knee;
+            if ((side > 0 ? p.Steps.RightTurn : p.Steps.LeftTurn) is not 0 and var turned) (sole, knee) = (Spin(turned) * sole, Vector3.Transform(knee, Spin(turned * 0.6f)));
             if (Over > 0)
             {
                 foot = Vector3.Lerp(foot, OverWall(side), Over);

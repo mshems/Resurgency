@@ -373,6 +373,8 @@ public partial class Gallery(Main game) : Node
         {
             "follow" => [(0.8f, new()), (2.6f, new() { Forward = 1, Aim = true }), (4.6f, new() { Forward = 1 }), (5.5f, new()), (7.2f, new() { Forward = 1, Sprint = true }), (8.4f, new() { Aim = true }), (10, new() { Forward = -1, Aim = true }), (11, new())],
             "followprofile" => [(0.8f, new()), (3.4f, new() { Forward = 1, Aim = true }), (6, new() { Forward = 1 }), (7, new()), (9, new() { Forward = 1, Sprint = true }), (11, new() { Forward = -1 }), (12, new())],
+            "followspot" => [(0.8f, new() { Aim = true }), (2.4f, new() { Aim = true, Yaw = 1.57f }), (4, new() { Aim = true }), (5.6f, new() { Yaw = -1.57f }), (6.4f, new() { Aim = true, Stance = Stance.Crouch, Yaw = -1.57f }), (8, new() { Aim = true, Stance = Stance.Crouch }), (9.6f, new() { Aim = true, Stance = Stance.Crouch, Yaw = 1.57f })],
+            "followstarts" => [(0.6f, new()), (1.6f, new() { Forward = 1 }), (2.6f, new()), (3.6f, new() { Forward = 1, Aim = true }), (4.6f, new() { Aim = true }), (5.8f, new() { Forward = 1, Sprint = true }), (6.8f, new()), (7.6f, new() { Right = 1, Aim = true }), (8.4f, new() { Right = -1, Aim = true }), (9.2f, new() { Aim = true })],
             "followidle" => [(9, new()), (12, new() { Aim = true })],
             "followstairs" => [(0.6f, new()), (5.2f, new() { Forward = 1 }), (6, new())],
             "followvault" => [(0.6f, new()), (5.4f, new() { Forward = 1 }), (6.2f, new())],

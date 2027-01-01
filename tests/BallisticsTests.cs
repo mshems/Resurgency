@@ -315,6 +315,29 @@ public class BallisticsTests
         Assert.True(turned.Steps.Right.Length() < 0.1f && turned.Steps.Left.Length() < 0.1f, "feet end up under the body");
     }
 
+    /// <summary>Turning a quarter round on the spot takes one step of each foot, the outside one first, and a sole on the ground does not swivel.</summary>
+    [Theory, InlineData(1.57f, Stance.Stand), InlineData(-1.57f, Stance.Stand), InlineData(1.57f, Stance.Crouch), InlineData(-1.57f, Stance.Crouch)]
+    public void AQuarterTurnIsTwoSteps(float yaw, Stance stance)
+    {
+        var lifts = new List<int>();
+        bool[] up = [false, false];
+        float[] faced = [0, 0];
+        int n = 0;
+        foreach (var p in Going(t => new() { Stance = stance, Yaw = t < 2 ? 0 : yaw * MathF.Min(1, (t - 2) * 2) }, 5))
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                bool lifted = (i == 0 ? p.Steps.Right : p.Steps.Left).Y > 0.002f;
+                float faces = p.Yaw + p.Steps.Yaw + (i == 0 ? p.Steps.RightTurn : p.Steps.LeftTurn);
+                if (n > 120 && lifted && !up[i]) lifts.Add(i);
+                if (n > 120 && !lifted && !up[i]) Assert.True(MathF.Abs(MathF.IEEERemainder(faces - faced[i], MathF.Tau)) < 0.03f, $"foot {i} swivels at step {n}");
+                (up[i], faced[i]) = (lifted, faces);
+            }
+            n++;
+        }
+        Assert.Equal(yaw > 0 ? [0, 1] : [1, 0], lifts);
+    }
+
     /// <summary>In the air the legs follow a recorded jump, or hold a long stride at a run, and they are back in the stance soon after landing.</summary>
     [Theory, InlineData(0), InlineData(1)]
     public void JumpsFollowARecordingAndLand(float forward)

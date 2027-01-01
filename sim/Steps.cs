@@ -12,6 +12,8 @@ public struct Steps
     public float Yaw;
     /// <summary>How far each foot is moved from where the recording has it, in the world, to stay where it was put down.</summary>
     public Vector3 Right, Left;
+    /// <summary>How far each foot is turned from how the recording has it: one on the ground does not swivel with the hips.</summary>
+    public float RightTurn, LeftTurn;
     /// <summary>How far the body leans into gathering speed, braking and turning: east and south, in radians.</summary>
     public Vector2 Push;
 
@@ -69,7 +71,7 @@ public struct Steps
     {
         Steps from = a.Steps, to = b.Steps;
         if (!from.Any || !to.Any) return t < 0.5f ? from : to;
-        var mixed = to with { Right = Vector3.Lerp(from.Right, to.Right, t), Left = Vector3.Lerp(from.Left, to.Left, t), Push = Vector2.Lerp(from.Push, to.Push, t) };
+        var mixed = to with { Right = Vector3.Lerp(from.Right, to.Right, t), Left = Vector3.Lerp(from.Left, to.Left, t), Push = Vector2.Lerp(from.Push, to.Push, t), RightTurn = float.Lerp(from.RightTurn, to.RightTurn, t), LeftTurn = float.Lerp(from.LeftTurn, to.LeftTurn, t) };
         // Yaw is told from the view, which turns too.
         mixed.Yaw = from.Yaw + MathF.IEEERemainder(to.Yaw - from.Yaw, MathF.Tau) * t;
         // The same moment is a little earlier, and one that was not there before is only starting.
@@ -99,6 +101,8 @@ public sealed class Walker
     const float Fade = 0.26f, Look = 0.1f;
     /// <summary>Standing, the hips let the chest turn this far before the feet follow.</summary>
     const float Twist = 0.85f;
+    /// <summary>To the left it is less, since the hips already stand turned the other way.</summary>
+    const float TwistLeft = 0.55f;
     /// <summary>A rifle is held with the right foot back.</summary>
     const float Bladed = -0.7f;
 
@@ -109,6 +113,8 @@ public sealed class Walker
     {
         public Vector3 Put, Off;
         public bool Held;
+        public float Faces, Turn;     // where the hips faced when it was put down, and how far it is turned from them now
+        public float Aims;            // where the hips will face when it comes down, in a step
         public float Step;            // 1 to 0 while it is set right with the body standing still
     }
 
@@ -117,6 +123,8 @@ public sealed class Walker
     float _hips, _cycle, _look, _quiet, _spin, _stuck, _air;
     Moves.Take? _jump;
     bool _turning, _started;
+    float _rest;                      // how far the hips still have to go in a turn on the spot
+    int _lead;                        // which foot goes first in one
     Vector3 _was, _went;
     Vector2 _push;
 
@@ -157,13 +165,13 @@ public sealed class Walker
 
         Write(ref p);
         _quiet = moving || _turning || bent is > 0.02f and < 0.98f ? 0 : _quiet + dt;
-        Plant(ref _right, p, m, 1, speed, _left.Step > 0, dt);
-        Plant(ref _left, p, m, -1, speed, _right.Step > 0, dt);
-        (p.Steps.Right, p.Steps.Left) = (_right.Off, _left.Off);
+        Plant(ref _right, p, m, 1, speed, _left, dt);
+        Plant(ref _left, p, m, -1, speed, _right, dt);
+        p.Steps = Now;
     }
 
     /// <summary>What the pose was last given.</summary>
-    public Steps Now => _steps with { Right = _right.Off, Left = _left.Off };
+    public Steps Now => _steps with { Right = _right.Off, Left = _left.Off, RightTurn = _right.Turn, LeftTurn = _left.Turn };
 
     internal Steps Steady(ref Pose p)
     {
@@ -194,7 +202,7 @@ public sealed class Walker
     {
         _steps.Push = _push;
         _steps.Yaw = MathF.IEEERemainder(_hips - p.Yaw, MathF.Tau);
-        p.Steps = _steps with { Right = _right.Off, Left = _left.Off };
+        p.Steps = Now;
         p.Stride = _cycle;
     }
 
@@ -210,17 +218,18 @@ public sealed class Walker
         }
         else
         {
-            if (MathF.Abs(off) > Twist) _turning = true;
+            if (off is > TwistLeft or < -Twist && !_turning) (_turning, _lead) = (true, off > 0 ? 1 : -1);
             if (MathF.Abs(off) < 0.06f) _turning = false;
             target = _turning ? aim + Bladed : _hips;
         }
         // A spring without swing: quick when moving, at the pace of a few steps when turning on the spot.
-        float k = moving ? 11 : 7, x = MathF.IEEERemainder(_hips - target, MathF.Tau), decay = MathF.Exp(-k * dt), j = _spin + k * x;
+        float k = moving ? 11 : 5.5f, x = MathF.IEEERemainder(_hips - target, MathF.Tau), decay = MathF.Exp(-k * dt), j = _spin + k * x;
         _hips = target + (x + j * dt) * decay;
         _spin = (_spin - j * k * dt) * decay;
         // Nobody's back twists further than this.
         float most = 1.35f, twist = MathF.IEEERemainder(_hips - aim, MathF.Tau);
         if (MathF.Abs(twist) > most) _hips = aim + MathF.Sign(twist) * most;
+        _rest = _turning ? MathF.IEEERemainder(target - _hips, MathF.Tau) : 0;
     }
 
     // How far the hips of somebody with a rifle up are turned from where they look, in degrees to the left, for each of eight ways to go: ahead, then round by the left.
@@ -336,29 +345,35 @@ public sealed class Walker
     }
 
     /// <summary>A foot that comes down stays there until the recording lifts it.</summary>
-    void Plant(ref Foot foot, in Pose p, MovementStats m, int side, float speed, bool otherSteps, float dt)
+    void Plant(ref Foot foot, in Pose p, MovementStats m, int side, float speed, in Foot other, float dt)
     {
-        if (!p.Grounded || p.Height < m.CrouchHeight - 0.02f) { foot = foot with { Held = false, Step = 0, Off = foot.Off * MathF.Exp(-12 * dt) }; return; }
+        if (!p.Grounded || p.Height < m.CrouchHeight - 0.02f) { foot = foot with { Held = false, Step = 0, Off = foot.Off * MathF.Exp(-12 * dt), Turn = foot.Turn * MathF.Exp(-12 * dt) }; return; }
         var (ball, down) = Hitbox.Foot(p, m, side);
         var bare = ball - foot.Off;
         if (speed < 0.15f && !_turning) down = true;
         if (foot.Step > 0)
         {
-            // Setting a foot right: up, over and down.
-            foot.Step = MathF.Max(0, foot.Step - dt / 0.34f);
-            float t = 1 - foot.Step, over = t * t * (3 - 2 * t);
-            foot.Off = (foot.Put * (1 - over)) with { Y = 0.05f * MathF.Sin(t * MathF.PI) };
-            if (foot.Step <= 0) foot.Off = default;
+            // Setting a foot right: up, round the body and down where the stance will want it once the hips are there too.
+            foot.Step = MathF.Max(0, foot.Step - dt / (_turning ? 0.36f : 0.29f));
+            float t = 1 - foot.Step, over = t * t * (3 - 2 * t), from = MathF.IEEERemainder(foot.Faces - _hips, MathF.Tau);
+            // A turn that starts half way through a step bends it, without a jump.
+            foot.Aims += MathF.IEEERemainder(_hips + _rest - foot.Aims, MathF.Tau) * (1 - MathF.Exp(-(14 + 30 * t) * dt));
+            foot.Turn = from + (MathF.IEEERemainder(foot.Aims - _hips, MathF.Tau) - from) * over;
+            var stands = p.Position;
+            Vector3 Round(float by) => stands + Vector3.Transform(bare - stands, Quaternion.CreateFromAxisAngle(Vector3.UnitY, by));
+            foot.Off = (Round(foot.Turn) - bare + (foot.Put - Round(from)) * (1 - over)) with { Y = (0.045f + 0.03f * MathF.Min(1, MathF.Abs(_rest - from))) * MathF.Sin(t * MathF.PI) };
             foot.Held = false;
+            if (foot.Step <= 0) (foot.Held, foot.Put, foot.Faces) = (true, (bare + foot.Off) with { Y = 0 }, _hips + foot.Turn);
             return;
         }
         if (!down)
         {
             foot.Held = false;
             foot.Off *= MathF.Exp(-9 * dt);
+            foot.Turn *= MathF.Exp(-12 * dt);
             return;
         }
-        if (!foot.Held) (foot.Held, foot.Put) = (true, ball with { Y = 0 });
+        if (!foot.Held) (foot.Held, foot.Put, foot.Faces) = (true, ball with { Y = 0 }, _hips + foot.Turn);
         // Going down on a knee and getting up, feet slip to where they will be.
         if (speed < 0.3f && p.Height < m.StandHeight - 0.02f && p.Height > m.CrouchHeight + 0.01f) foot.Put = Vector3.Lerp(foot.Put, bare with { Y = 0 }, 1 - MathF.Exp(-13 * dt));
         var off = (foot.Put - bare) with { Y = 0 };
@@ -371,7 +386,15 @@ public sealed class Walker
             foot.Put = (bare + off) with { Y = 0 };
         }
         foot.Off = off;
+        // An ankle and a hip together give this much, and then the sole slips round.
+        float least = MathF.IEEERemainder(foot.Faces - _hips, MathF.Tau), give = float.Lerp(1.5f, 0.45f, Math.Clamp((speed - 0.3f) / 1.5f, 0, 1));
+        foot.Turn = Math.Clamp(least, -give, give);
+        if (foot.Turn != least) foot.Faces = _hips + foot.Turn;
         // Turning round on the spot is done in steps, one foot and then the other, rather than by twisting the legs until the turn is over.
-        if ((_quiet > 0.1f && off.Length() > 0.07f || _turning && speed < 0.3f && off.Length() > 0.17f) && !otherSteps) (foot.Step, foot.Put) = (1, off);
+        // The foot on the outside goes first, as people do, and the other once it is down.
+        bool Behind(in Foot f) => MathF.Abs(MathF.IEEERemainder(f.Faces - _hips - _rest, MathF.Tau)) > 0.35f;
+        bool turns = _turning && speed < 0.3f && Behind(foot) && (side == _lead || !Behind(other));
+        // Pulling up, the feet come straight into the stance; small things are set right once all is quiet.
+        if ((turns || _quiet > (off.Length() > 0.15f ? 0 : 0.1f) && (off.Length() > (p.Height < Between(m) ? 0.15f : 0.1f) || MathF.Abs(foot.Turn) > 0.12f)) && other.Step <= 0) (foot.Step, foot.Aims) = (1, _hips + _rest);
     }
 }
