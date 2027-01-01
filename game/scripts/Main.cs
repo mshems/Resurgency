@@ -686,6 +686,7 @@ public partial class Main : Node3D
         var ready = _arms.Ready > 0 ? _kit.Grenades[_arms.Ready - 1] : null;
         if (ready is not null && _inHand is null) _sounds.Play("pin");
         _inHand = ready;
+        if (ready is not null) _gunView.Toss = c.Aim;
         if (result.Thrown > 0)
         {
             var (id, stats) = _kit.Grenades[result.Thrown - 1];
@@ -920,6 +921,7 @@ public partial class Main : Node3D
         _gunView.Visible = alive;
         shown.Stride = _before.Stride + Mathf.AngleDifference(_before.Stride, _player.Stride) * t;
         _gunView.Holding = _inHand?.Stats;
+        _gunView.Throw = _arms.Throw;
         _gunView.Show(Gun, shown, Kit, new(_yaw, _pitch), dt);
         if (alive)
         {
