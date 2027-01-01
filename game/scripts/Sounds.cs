@@ -79,7 +79,7 @@ public partial class Sounds : Node
             {
                 var path = $"res://sounds/{name}_{i}{Path.GetExtension(file)}";
                 if (!ResourceLoader.Exists(path)) break;
-                all.Add(GD.Load<AudioStream>(path));
+                if (GD.Load<AudioStream>(path) is { } stream) all.Add(stream);
             }
             if (all.Count > 0) _files[name] = [.. all];
         }
@@ -147,6 +147,9 @@ public partial class Sounds : Node
         AudioServer.SetBusVolumeDb(0, _mix.MasterDb + Hearing.Db(_volume * _volume));
         AudioServer.SetBusMute(0, _volume <= 0.001f);
     }
+
+    /// <summary>Sounds in the mix that have no file, as when new ones came in and Godot has not imported them yet. own_step only sets a level.</summary>
+    public IEnumerable<string> Silent => _mix.Sounds.Keys.Where(name => name != "own_step" && !_files.ContainsKey(name));
 
     /// <summary>For comparing: recordings or not, whatever the config says.</summary>
     public bool? Recorded { get; set; }

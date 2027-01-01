@@ -166,6 +166,8 @@ public partial class SoundTour(Main game, bool check) : Node
     {
         var aim = new Command { Aim = true };
         Sounds.Heard.Clear();
+        var silent = string.Join(", ", Sounds.Silent);
+        Note(silent == "", silent == "" ? "every sound has a file" : $"no file for {silent}. Run: godot --headless --path game --import");
 
         // Your own weapons.
         await Loadout("rifleman");
@@ -299,17 +301,25 @@ public partial class SoundTour(Main game, bool check) : Node
         await Do(0.1f, new() { Forward = 1, Jump = true });
         await Do(1.3f, default);
         await Expect("going over a wall", "palm", "gear", "step_concrete");
-        _other.Keys = new() { Forward = 1 };
-        await Do(0.7f, default);
-        _other.Keys.Jump = true;
-        await Do(0.1f, default);
-        _other.Keys = default;
-        await Do(1.3f, default);
+        // News of the other player arrives in real time, so a check that runs fast may miss a short move. It goes again then, each time from the other side.
+        bool Heard(params string[] names) => names.All(Sounds.Heard.ContainsKey);
+        for (int n = 0; n == 0 || check && n < 20 && !Heard("palm", "gear", "step_concrete"); n++)
+        {
+            _other.Keys = new() { Forward = 1, Yaw = n % 2 == 0 ? 0 : Mathf.Pi };
+            await Do(0.7f, default);
+            _other.Keys.Jump = true;
+            await Do(0.1f, default);
+            _other.Keys = default;
+            await Do(1.3f, default);
+        }
         await Expect("someone going over a wall", "palm", "gear", "step_concrete");
-        _other.Keys.Jump = true;
-        await Do(0.1f, default);
-        _other.Keys = default;
-        await Do(1.2f, default);
+        for (int n = 0; n == 0 || check && n < 20 && !Heard("step_concrete", "gear"); n++)
+        {
+            _other.Keys.Jump = true;
+            await Do(0.1f, default);
+            _other.Keys = default;
+            await Do(1.2f, default);
+        }
         await Expect("someone landing from a jump", "step_concrete", "gear");
 
         // What rounds hit.
