@@ -115,12 +115,18 @@ def clip(name):
     return np.concatenate(keep + [np.zeros((frames, 4)), np.ones((frames, 2))], 1)
 
 
-def stride(name, quicker=1.0, shorter=1.35):
+def stride(name, quicker=1.0, shorter=1.35, dwell=0.0, flatter=1.0, under=None):
     """A looping clip of going ahead on the spot, as one whole stride with how fast the ground passes under it. Played slower by "quicker", which sim/Steps.cs makes up for."""
     clip_ = next(a for a in doc["animations"] if a["name"] == name)
     long = max(doc["accessors"][s["input"]]["max"][0] for s in clip_["samplers"])
     frames = int(round(long * RATE * quicker))
-    rest, pose = play("A_TPose", np.zeros(1)), play(name, np.arange(frames) / frames)
+    # The library runs in bounds, a foot barely touching down before it is off again. Time is taken from the flight and given to the footfall.
+    at = np.arange(frames) / frames
+    if dwell:
+        first = []
+        stride(name, quicker, shorter, 0, 1, first)
+        at = (at + dwell * np.sin(4 * np.pi * (at - first[0] + 0.25)) / (4 * np.pi)) % 1
+    rest, pose = play("A_TPose", np.zeros(1)), play(name, at)
     hip = (rest("thigh.R")[0] + rest("thigh.L")[0])[0] / 2
     scale = HIP / (hip[1] - rest("foot.R")[0][0, 1])
     middle = (pose("thigh.R")[0] + pose("thigh.L")[0]) / 2
@@ -143,12 +149,17 @@ def stride(name, quicker=1.0, shorter=1.35):
     speed = float(np.mean(pace))
     # Half way through a stride, the right foot is on the ground passing under the body.
     right = keep[4][:, 2]
+    under_ = under
     under = [i for i in range(frames) if down[0][i] and right[i - 1] < 0 <= right[i]]
+    if under_ is not None: under_.append(under[0] / frames); return None
     phase = (0.5 + (np.arange(frames) - under[0]) / frames) % 1
     print(f"{name}: {frames} frames, {speed:.2f} m/s on the spot, right foot down {down[0].mean():.2f}, left {down[1].mean():.2f}, under the body at {under}, hips {hips[:, 1].min():.2f} to {hips[:, 1].max():.2f}, leaning {np.degrees(np.arctan2(-keep[1][:, 2], keep[1][:, 1])).mean():.0f} degrees")
     # The recorded people are slower than the game's, and sim/Steps.cs asks for less than it wants. This clip goes as fast as the game does.
     # Steps are made longer again for how much faster the body goes than the clip says, so they are kept that much shorter here: feet then pass under the body as fast as the ground does.
     for foot in (keep[4], keep[7]): foot[:, 2] /= shorter
+    # It also leaps: hips rising and falling a hand's breadth and heels thrown up behind. Someone running under a rifle and a pack stays nearer the ground.
+    keep[0][:, 1] = keep[0][:, 1].max() + (keep[0][:, 1] - keep[0][:, 1].max()) * flatter
+    for foot in (keep[4], keep[7]): foot[:, 1] *= 0.5 + 0.5 * flatter
     return np.concatenate(keep + [np.zeros((frames, 1)), np.full((frames, 1), speed / shorter), np.zeros((frames, 1)), phase[:, None], np.stack(down, 1).astype(float)], 1)
 
 
@@ -410,7 +421,7 @@ def timed(d, lands):
 
 
 # The library jog bounds along at two long steps a second. Someone running at the game's pace takes nearer three shorter ones: the clip is played quicker and its steps kept shorter to match.
-tall_loops.append(timed(stride("Jog_Fwd_Loop", 0.83, 1.85), 0.825))
+tall_loops.append(timed(stride("Jog_Fwd_Loop", 0.76, 1.57, 0.25, 0.25), 0.825))
 # Nobody was recorded backing away in a hurry either. A jog run backwards is close to it: short quick steps onto the toes, with the body more upright.
 back = stride("Jog_Fwd_Loop", 0.75)[::-1].copy()
 back[:, 3:6] = unit(back[:, 3:6] * [1, 1, 0.3])
@@ -420,7 +431,7 @@ back[:, 1] += 0.06
 back[:, 35] *= -0.5
 back[:, 37] = (1 - back[:, 37]) % 1
 tall_loops.append(timed(back, 0.69))
-tall_loops.append(timed(stride("Sprint_Loop", 0.95, 1.67), 0.825))
+tall_loops.append(timed(stride("Sprint_Loop", 0.95, 1.67, 0, 0.5), 0.825))
 print(len(tall_loops), "loops standing and", len(low_loops), "bent low")
 
 for t, d in zip(takes, data[2:]):

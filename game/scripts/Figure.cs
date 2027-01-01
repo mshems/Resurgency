@@ -18,7 +18,8 @@ public partial class Figure : Node3D
     readonly Label3D? _name;
     Spring _kick = new(30, 0.7f), _knock = new(15, 0.5f), _hurt = new(9, 0.6f);
     Vector3 _went, _gain;
-    float _slowing, _sink, _stood, _climb;
+    float _slowing, _sink, _stood, _climb, _calm = 9, _ease = 1;
+    Vector3 _packAt, _packGoing, _hang;
     MeshInstance3D? _grenade;
     int _holds;
     Pose _pose;
@@ -92,6 +93,7 @@ public partial class Figure : Node3D
         });
         // The muzzle is thrown off with the body.
         _kick.Push(new(-0.12f, 0, 0.015f));
+        _calm = Mathf.Min(_calm, 0.6f);
     }
 
     /// <summary>Where the feet were last seen.</summary>
@@ -103,6 +105,7 @@ public partial class Figure : Node3D
     public void Fired(Kit kit)
     {
         _kick.Push(new(0.06f, 0, kit.Weapon.Recoil.KickBackM * 1.6f));
+        _calm = 0;
         // The shoulder takes the shot, and the body rocks with a burst.
         _knock.Push(new Basis(Vector3.Up, _pose.Yaw) * new Vector3(GD.Randf() * 0.004f - 0.002f, 0.001f, 0.35f * kit.Weapon.Recoil.KickBackM));
         _bolt = 1;
@@ -116,7 +119,7 @@ public partial class Figure : Node3D
         var last = _pose.Stride;
         if (alive)
         {
-            (_pose, _dead, _breath) = (pose with { Breath = _breath, Give = Thrown(pose, dt) }, 0, _breath + dt * 1.6f);
+            (_pose, _dead, _breath) = (pose with { Breath = _breath, Ease = Eased(pose, dt), Give = Thrown(pose, dt) }, 0, _breath + dt * 1.6f);
             _body?.QueueFree();
             _body = null;
         }
@@ -139,6 +142,7 @@ public partial class Figure : Node3D
             for (int i = 0; i < fallen.Length; i++)
             {
                 if (_bones is not null) _bones.SetBonePose(i, fallen[i] with { Origin = fallen[i].Origin - _bones.Position });
+                if (_bones is not null && i == 1) _bones.SetBonePose(People.Pack, fallen[i] with { Origin = fallen[i].Origin - _bones.Position });
                 else { _parts[i].Transform = fallen[i]; if (_vests[i] is { } vest) vest.Transform = i == 0 ? fallen[i].TranslatedLocal(new(0, 0.036f, 0.012f)) : fallen[i]; }
             }
             // Hands go limp with the forearms.
@@ -157,7 +161,12 @@ public partial class Figure : Node3D
             // Heights squash a little when crouching.
             var squash = new Vector3(1, parts[i].Half.Y * 2 / _tall[i], 1);
             var place = new Transform3D(new Basis(Turn(parts[i].Turn)).ScaledLocal(squash), parts[i].Centre.G());
-            if (_bones is not null) { _bones.SetBonePose(i, place with { Origin = place.Origin - _bones.Position }); continue; }
+            if (_bones is not null)
+            {
+                _bones.SetBonePose(i, place with { Origin = place.Origin - _bones.Position });
+                if (i == 1) _bones.SetBonePose(People.Pack, Hung(place, dt) with { Origin = place.Origin - _bones.Position + _hang });
+                continue;
+            }
             _parts[i].Transform = place;
             if (_vests[i] is { } vest) vest.Transform = parts[i].Zone == Zone.Head ? place.TranslatedLocal(new(0, 0.036f, 0.012f)) : place;
         }
@@ -185,6 +194,32 @@ public partial class Figure : Node3D
 
         bool walking = alive && _pose.Grounded && new Vector2(_pose.Velocity.X, _pose.Velocity.Z).Length() > 0.5f;
         return walking && Steps.Landed(last, _pose);
+    }
+
+    /// <summary>How far the weapon has come down to rest: up at once to shoot or when hurt, and down again after a couple of quiet seconds.</summary>
+    float Eased(in Pose pose, float dt)
+    {
+        if (pose.Aim > 0.05f || pose.Reload > 0 || pose.Throw > 0) _calm = Mathf.Min(_calm, 0.9f);
+        _calm += dt;
+        _ease = Mathf.MoveToward(_ease, _calm > 1.6f ? 1 : 0, dt * (_calm > 1.6f ? 1.8f : 9));
+        return _ease;
+    }
+
+    /// <summary>A pack is a weight on straps: it lags behind the back that carries it, bounces once when a foot comes down, and settles.</summary>
+    Transform3D Hung(Transform3D chest, float dt)
+    {
+        if (dt <= 0 || _packAt.DistanceSquaredTo(chest.Origin) > 1) (_packAt, _packGoing) = (chest.Origin, Vector3.Zero);
+        for (float left = Mathf.Min(dt, 0.1f); left > 0; left -= 0.008f)
+        {
+            float t = Mathf.Min(left, 0.008f);
+            _packGoing += ((chest.Origin - _packAt) * 21 * 21 - _packGoing * 2 * 0.4f * 21) * t;
+            _packAt += _packGoing * t;
+        }
+        var lag = (_packAt - chest.Origin).LimitLength(0.05f);
+        _packAt = chest.Origin + lag;
+        _hang = new Vector3(lag.X * 0.5f, lag.Y, lag.Z * 0.5f);
+        var local = chest.Basis.Inverse() * lag;
+        return new(chest.Basis * new Basis(Vector3.Right, local.Y * -2.2f) * new Basis(Vector3.Forward, local.X * 2.2f), chest.Origin);
     }
 
     /// <summary>How far the chest is thrown by being hit, and by setting off and stopping: people lean into both.</summary>
