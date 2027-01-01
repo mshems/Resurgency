@@ -444,6 +444,41 @@ public class BallisticsTests
         }
     }
 
+    /// <summary>Walking crouched, the trailing knee passes over the ground, not along it.</summary>
+    [Theory, InlineData(1f, 0f), InlineData(-1f, 0f), InlineData(0f, 1f), InlineData(0f, -1f)]
+    public void KneesStayClearOfTheGroundWalkingCrouched(float forward, float right)
+    {
+        var m = Rifleman.Movement;
+        float lowest = Going(_ => new() { Forward = forward, Right = right, Stance = Stance.Crouch }, 4).Skip(120).Min(p =>
+        {
+            var parts = Hitbox.Parts(p, m);
+            return new[] { 10, 13 }.Min(thigh => (parts[thigh].Centre - Vector3.Transform(new(0, parts[thigh].Half.Y - 0.02f, 0), parts[thigh].Turn)).Y - p.Position.Y);
+        });
+        Assert.InRange(lowest, 0.11f, 0.3f);
+    }
+
+    public static TheoryData<Command, Command> Changes => new()
+    {
+        { new() { Forward = 1 }, new() { Forward = -1 } }, { new() { Right = -1 }, new() { Right = 1 } }, { new() { Right = -1, Aim = true }, new() { Right = 1, Aim = true } },
+        { new() { Forward = 1, Sprint = true }, new() { Stance = Stance.Crouch } }, { new() { Forward = 1, Sprint = true }, new() }, { new() { Forward = 1 }, new() }, { new(), new() { Weapon = 2 } },
+    };
+
+    /// <summary>However suddenly somebody changes their mind, no foot, knee or hand is somewhere else from one frame to the next. Starting and stopping here is harder than real legs could, but they still have to get there.</summary>
+    [Theory, MemberData(nameof(Changes))]
+    public void NothingJumpsWhenTheMovementChanges(Command first, Command then)
+    {
+        var m = Rifleman.Movement;
+        for (int phase = 0; phase < 6; phase++)
+        {
+            float at = 2 + phase * 0.1f;
+            var did = Going(t => t < at ? first : then, 4).Select(p => Hitbox.Parts(p, m).Select(part => part.Centre - p.Position).ToArray()).ToArray();
+            for (int i = (int)(at * 60); i < did.Length; i++)
+                for (int part = 0; part < did[i].Length; part++)
+                    // What it did beyond carrying on as it was going.
+                    Assert.InRange((did[i][part] - 2 * did[i - 1][part] + did[i - 2][part]).Length(), 0, 0.15f);
+        }
+    }
+
     /// <summary>A hit shoves the hips along with the chest and folds the body forward, while the feet stay where they stand.</summary>
     [Fact]
     public void AHitFoldsTheBodyOverItsFeet()
@@ -476,6 +511,16 @@ public class BallisticsTests
         var top = aloft.MaxBy(p => p.Position.Y);
         Assert.True(Up(top, 1) > 0.1f && Up(top, -1) > 0.1f, $"feet up {Up(top, 1):0.00} and {Up(top, -1):0.00} m");
         Assert.True(MathF.Min(Up(aloft[^1], 1), Up(aloft[^1], -1)) < 0.1f, $"landing with feet {Up(aloft[^1], 1):0.00} and {Up(aloft[^1], -1):0.00} m up");
+    }
+
+    /// <summary>A packet that is too big is not sent at all, and everybody freezes.</summary>
+    [Fact]
+    public void AFullPacketOfPeopleFitsTheLine()
+    {
+        var w = new LiteNetLib.Utils.NetDataWriter();
+        Resurgency.Net.Protocol.Put(w, new Pose { Height = 1.75f, Vault = 0.5f });
+        // The kind of message and how many people; then who, which life and when.
+        Assert.InRange(2 + Resurgency.Net.GameServer.PosesTogether * (6 + w.Length), 0, 1000);
     }
 
     /// <summary>What another screen makes of two updates is what the person did in between, so shots at legs land.</summary>

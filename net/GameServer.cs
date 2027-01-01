@@ -492,10 +492,13 @@ public sealed partial class GameServer : IDisposable
         _out.Put(p.Id); _out.Put(p.Life); _out.Put(p.Loadout); _out.Put(p.Health); _out.Put(at);
     }
 
+    /// <summary>How many people go in one packet: as many as fit in what a line surely carries whole, all of them on top of a wall, where a pose takes the most.</summary>
+    public const int PosesTogether = 13;
+
     void SendPoses()
     {
         var fresh = _players.Values.Where(p => p.Alive && p.PoseFresh).ToList();
-        foreach (var group in fresh.Chunk(16))
+        foreach (var group in fresh.Chunk(PosesTogether))
         {
             Begin(ToClient.Poses);
             _out.Put((byte)group.Length);
