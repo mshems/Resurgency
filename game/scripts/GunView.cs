@@ -327,6 +327,8 @@ public partial class GunView : Node3D
             moved += new Vector3(Mathf.Sin(_time * 2.1f) * 0.003f, -0.007f + Mathf.Sin(_time * 3.3f + 1) * 0.0025f, 0) * alone;
             turned += new Vector3(-0.045f + Mathf.Sin(_time * 2.6f) * 0.012f, Mathf.Sin(_time * 1.9f + 2) * 0.014f, Mathf.Sin(_time * 1.6f + 1) * 0.022f) * alone;
         }
+        // Close enough to the face to see the magazine go in.
+        if (!small && !_model.Belted && reload > 0) moved += new Vector3(-0.012f, -0.012f, 0.085f) * Mathf.Clamp(-moved.Z / 0.08f, 0, 1);
         PlayReload(reload, g.Rounds);
         if (reload > 0 && _small && PistolReload is { } clip)
         {

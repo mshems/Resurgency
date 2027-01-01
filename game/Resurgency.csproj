@@ -9,5 +9,6 @@
   <ItemGroup>
     <ProjectReference Include="../sim/Resurgency.Sim.csproj" />
     <ProjectReference Include="../net/Resurgency.Net.csproj" />
+    <EmbeddedResource Include="falls.bin" LogicalName="falls.bin" />
   </ItemGroup>
 </Project>
