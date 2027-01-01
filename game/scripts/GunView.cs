@@ -53,8 +53,22 @@ public partial class GunView : Node3D
     GrenadeStats? _held;
     MeshInstance3D? _grenade;
     float _free, _wound, _crawl, _elbow, _pinch, _spread, _vault, _over, _gait;
-    Vector3 _neck, _neckRest, _chest, _chestRest;
-    bool _rightDown, _leftDown;
+    float _catch;
+    Vector3 _neckRest, _chest, _chestRest;
+    // How the recorded neck and chest swing: with the sine and cosine of a pair of steps, and of each step.
+    readonly Vector3[] _necks = new Vector3[4], _chests = new Vector3[4];
+
+    /// <summary>Slow enough that a skip in the recording changes the swing over several steps.</summary>
+    static void Learn(Vector3[] swings, Vector3 now, float stride, float dt)
+    {
+        float by = 1 - Mathf.Exp(-dt * 2.5f);
+        for (int k = 0; k < 4; k++) swings[k] = swings[k].Lerp(now * (2 * (k % 2 == 0 ? Mathf.Sin(stride * (k / 2 + 1)) : Mathf.Cos(stride * (k / 2 + 1)))), by);
+    }
+
+    /// <summary>Held within a limit without ever running into it.</summary>
+    static Vector3 Soft(Vector3 v, float limit) => v * (limit / (limit + v.Length()));
+
+    static Vector3 Played(Vector3[] swings, float stride) => swings[0] * Mathf.Sin(stride) + swings[1] * Mathf.Cos(stride) + swings[2] * Mathf.Sin(stride * 2) + swings[3] * Mathf.Cos(stride * 2);
 
     /// <summary>The body's own steps, from recordings of real people: the view takes its footfalls, the head's rise and sway and the turn of the chest from them.</summary>
     public Steps Body;
@@ -177,7 +191,9 @@ public partial class GunView : Node3D
         (_climb.At, _climb.Going, _lag.At, _lag.Going, _went) = (default, default, default, default, default);
         (_height, _reload, _grounded, _fall, _step, _away) = (p.Height, 0, true, 0, p.Stride, 0);
         (_jolt.At, _jolt.Going, _head.At, _head.Going, _swung.At, _swung.Going) = (default, default, default, default, default, default);
-        (_neck, _neckRest, _chest, _chestRest) = (default, default, default, default);
+        (_neckRest, _chest, _chestRest, _catch, _gait) = (default, default, default, 0, p.Stride);
+        Array.Clear(_necks);
+        Array.Clear(_chests);
         (_tilt, _punch, _blur, _going) = (0, 0, 0, 0);
         // The weapon comes up into view.
         _weight.At = new(0, -0.12f, 0);
@@ -234,8 +250,15 @@ public partial class GunView : Node3D
         // Every step lands in the hands, and a little in the head.
         bool real = Body.Any && p.Grounded && p.Vault <= 0 && p.Height > (m.CrouchHeight + m.ProneHeight) / 2;
         var stand = real ? Body.Stand : default;
-        bool footfall = real ? stand.RightDown > 0.5f && !_rightDown || stand.LeftDown > 0.5f && !_leftDown : Figure.StepBetween(_step, p.Stride);
-        (_rightDown, _leftDown) = (stand.RightDown > 0.5f, stand.LeftDown > 0.5f);
+        // The weapon keeps its own steady count of steps and is only eased toward the feet: the recordings skip from one moment to another that
+        // fits better, which legs can blend over but a view would show as a jerk.
+        float ahead = Mathf.Wrap(p.Stride - _step, -Mathf.Pi, Mathf.Pi), behind = real ? Mathf.Wrap((stand.Phase - 0.25f) * Mathf.Tau + 0.175f - _gait, -Mathf.Pi, Mathf.Pi) : 0;
+        // Nearly opposite, either way round is as good, so it keeps the one it has.
+        if (Mathf.Abs(behind) > 2.6f && behind * _catch < 0) behind = -behind;
+        _catch = Mathf.Lerp(_catch, Mathf.Clamp(behind * 3, -1.5f, 1.5f) * Mathf.Min(1, _going * 1.5f), 1 - Mathf.Exp(-dt * 6));
+        float before = _gait;
+        _gait += ahead + _catch * dt;
+        bool footfall = Figure.StepBetween(before, _gait);
         if (p.Grounded && p.Speed > 0.8f && footfall)
         {
             _weight.Push(new Vector3(0, -0.0022f, 0.0008f) * Mathf.Min(p.Speed, 6) * heavy);
@@ -260,25 +283,24 @@ public partial class GunView : Node3D
         float aim = Ease(g.Aim), loose = 1 - aim * 0.92f, half = Mathf.Sin(aim * Mathf.Pi);
         // The walk: down on each step, across once per pair. Running swings the whole weapon in a lying eight, turning a moment behind the move.
         _going = Mathf.Lerp(_going, p.Grounded ? Mathf.Min(1.3f, p.Speed / m.RunSpeed) : 0, 1 - Mathf.Exp(-dt * 10));
-        // With a recorded body, every swing of the weapon keeps time with its feet, and the head rides where the recorded head did.
-        float stride = p.Stride;
-        var (neck, chest) = (_neckRest, _chestRest);
+        // The head rides the way the recorded one does. What repeats with every pair of steps is picked out of it, twice and once a pair, and played back
+        // on the weapon's own count, so it is as smooth as the count is.
+        float stride = _gait;
         if (real)
         {
-            _gait += Mathf.Wrap((stand.Phase - 0.25f) * Mathf.Tau + 0.175f - _gait, -Mathf.Pi, Mathf.Pi) * (1 - Mathf.Exp(-dt * 18));
-            stride = _gait;
             var hips = new Basis(Vector3.Up, Body.Yaw);
-            neck = hips * (new Vector3(stand.Hips.X, stand.Hips.Y, stand.Hips.Z) + new Vector3(stand.Spine.X, stand.Spine.Y, stand.Spine.Z) * 0.52f);
-            chest = (hips * new Basis(new Quaternion(stand.Chest.X, stand.Chest.Y, stand.Chest.Z, stand.Chest.W).Normalized())).GetEuler();
+            var neck = hips * (new Vector3(stand.Hips.X, stand.Hips.Y, stand.Hips.Z) + new Vector3(stand.Spine.X, stand.Spine.Y, stand.Spine.Z) * 0.52f);
+            var chest = (hips * new Basis(new Quaternion(stand.Chest.X, stand.Chest.Y, stand.Chest.Z, stand.Chest.W).Normalized())).GetEuler();
+            if (_neckRest == default) (_neckRest, _chestRest) = (neck, chest);
+            _neckRest = _neckRest.Lerp(neck, 1 - Mathf.Exp(-dt * 2));
+            _chestRest = _chestRest.Lerp(chest, 1 - Mathf.Exp(-dt * 2));
+            Learn(_necks, neck - _neckRest, stride, dt);
+            Learn(_chests, chest - _chestRest, stride, dt);
         }
-        else _gait = p.Stride;
-        if (_neckRest == default) (_neckRest, _chestRest) = (neck, chest);
-        // Only what changes within a step or two is kept: how the body stands on the whole is already where the eye is.
-        _neckRest = _neckRest.Lerp(neck, 1 - Mathf.Exp(-dt * 1.6f));
-        _chestRest = _chestRest.Lerp(chest, 1 - Mathf.Exp(-dt * 1.6f));
-        _neck = _neck.Lerp((neck - _neckRest).LimitLength(0.08f), 1 - Mathf.Exp(-dt * 22));
-        _chest = _chest.Lerp((chest - _chestRest).LimitLength(0.25f), 1 - Mathf.Exp(-dt * 22));
-        Head = _neck * (0.6f * Sway * (1 - 0.7f * Ease(g.Aim)));
+        else { Learn(_necks, default, stride, dt); Learn(_chests, default, stride, dt); }
+        float walking = Mathf.Min(1, _going * 2);
+        _chest = Soft(Played(_chests, stride), 0.2f) * walking;
+        Head = Head.Lerp(Soft(Played(_necks, stride), 0.05f) * new Vector3(1, 1, 0.5f) * (0.75f * walking * Sway * (1 - 0.7f * Ease(g.Aim))), 1 - Mathf.Exp(-dt * 20));
         float pace = _going, beat = Mathf.Sin(stride), late = Mathf.Sin(stride - 0.6f), fall = Mathf.Cos(stride * 2), fallLate = Mathf.Cos(stride * 2 - 0.9f);
         var bob = new Vector3(beat * (0.011f + 0.022f * low), -(fall * 0.5f + 0.5f) * (0.011f + 0.02f * low), late * late * 0.014f * low) * pace * loose;
         // Never still: slow breaths with smaller drifts on top that do not line up.
