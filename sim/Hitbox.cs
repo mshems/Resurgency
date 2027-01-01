@@ -335,7 +335,7 @@ public static class Hitbox
             _stand = Moved(p, m, Vector3.Transform(p.Velocity with { Y = 0 }, Quaternion.Conjugate(Facing)));
 
             // A clip leans for swinging arms; hands on a weapon hold the chest steadier and more upright.
-            float low = Smooth(p.Lowered), run = Smooth((_speed - 2.2f) / 2) * (1 - Smooth(p.Aim)), steady = 0.5f + 0.15f * low + 0.35f * run;
+            float low = Smooth(p.Lowered), run = Smooth((_speed - 2.2f) / 2) * (1 - Smooth(p.Aim)) * Smooth((-_going.Z - 0.5f) / 0.4f), steady = 0.5f + 0.15f * low + 0.35f * run;
             float blade = p.Sidearm ? -0.08f : -(0.3f + 0.14f * Smooth(p.Aim) - 0.2f * low);
             // A throw winds the chest up to the right, then brings it round and over.
             float wound = Smooth((p.Throw * 2 - 0.4f) / 0.55f), thrown = Smooth((p.Throw * 2 - 1) / 0.45f), done = Smooth((p.Throw * 2 - 1.6f) / 0.4f);
@@ -344,7 +344,7 @@ public static class Hitbox
             // Ready to fight, people settle a little lower and lean into the weapon. Sprinting they do not.
             float ready = (0.35f + 0.65f * Smooth(p.Aim)) * (1 - low) * (1 - bent) * up, high = p.Height - 0.038f * ready;
             _braced = 0.15f * ready;
-            float ahead = _braced + float.Lerp(MathF.Atan2(-spine.Z, spine.Y) * (0.92f - 0.45f * Smooth(p.Aim)) + 0.1f * Smooth(p.Aim), float.Lerp(0.5f, 0.62f + 0.25f * MathF.Atan2(-spine.Z, spine.Y), move), bent) + (-0.1f * wound + 0.32f * thrown) * (1 - done), over = spine.X * 0.7f;
+            float ahead = _braced + float.Lerp(MathF.Atan2(-spine.Z, spine.Y) * (0.92f - 0.45f * Smooth(p.Aim)) + 0.1f * Smooth(p.Aim), float.Lerp(0.5f, 0.98f + 0.2f * MathF.Atan2(-spine.Z, spine.Y), move), bent) + (-0.1f * wound + 0.32f * thrown) * (1 - done), over = 0.16f * MathF.Tanh(spine.X * 0.7f / 0.16f);
             // Leaning round a corner slides the head and chest sideways, matching the camera.
             float lean = p.Lean * m.LeanOffsetM * (1 - Tip), roll = MathF.Atan2(lean * 0.65f, Back);
             // The head follows how the hips rise, sink and sway, so far as the view from it allows.
@@ -356,7 +356,9 @@ public static class Hitbox
             var chest = Vector3.Transform(-Vector3.UnitZ, _stand.Chest);
             float hips = MathF.IEEERemainder(p.Steps.Yaw, MathF.Tau), swing = MathF.Atan2(-chest.X, -chest.Z), dip = Vector3.Transform(Vector3.UnitX, _stand.Chest).Y;
             (Turned, Dipped) = (swing * up, dip * up);
-            var upright = Spin(blade * up + (swing * steady + hips * 0.3f + MathF.Sin(p.Breath * 0.37f + 1) * 0.02f * _still) * up + crawl * 0.2f) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, dip * steady * up);
+            // A neck only turns so far: the chest stays within reach of where the head looks, except to throw.
+            float reach = 0.62f + 0.6f * Smooth(p.Throw * 6) * (1 - done), turned = blade * up + (swing * steady + hips * 0.3f + MathF.Sin(p.Breath * 0.37f + 1) * 0.02f * _still) * up + crawl * 0.2f;
+            var upright = Spin(reach * MathF.Tanh(turned / reach)) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.22f * MathF.Tanh(dip * steady * up / 0.22f));
             var tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -roll - over) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -float.Lerp(ahead, 77 * MathF.PI / 180, Smooth(Tip)));
             Chest = tilt * upright;
             Spine = Vector3.Transform(Vector3.UnitY, tilt);

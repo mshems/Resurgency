@@ -26,6 +26,9 @@ TAKES = {
 AT = dict(root=0, thigh_l=1, shin_l=2, foot_l=3, toes_l=4, thigh_r=6, shin_r=7, foot_r=8, toes_r=9, thorax=12, neck=13)
 
 
+def unit(v): return v / np.linalg.norm(v, axis=-1, keepdims=True)
+
+
 # ---- Quaternius's clips ----
 
 raw = open(sys.argv[2], "rb").read()
@@ -112,9 +115,45 @@ def clip(name):
     return np.concatenate(keep + [np.zeros((frames, 4)), np.ones((frames, 2))], 1)
 
 
+def stride(name, quicker=1.0):
+    """A looping clip of going ahead on the spot, as one whole stride with how fast the ground passes under it. Played slower by "quicker", which sim/Steps.cs makes up for."""
+    clip_ = next(a for a in doc["animations"] if a["name"] == name)
+    long = max(doc["accessors"][s["input"]]["max"][0] for s in clip_["samplers"])
+    frames = int(round(long * RATE * quicker))
+    rest, pose = play("A_TPose", np.zeros(1)), play(name, np.arange(frames) / frames)
+    hip = (rest("thigh.R")[0] + rest("thigh.L")[0])[0] / 2
+    scale = HIP / (hip[1] - rest("foot.R")[0][0, 1])
+    middle = (pose("thigh.R")[0] + pose("thigh.L")[0]) / 2
+    root = middle.mean(0) * [1, 0, 1]
+    turned = lambda bone: quaternion(pose(bone)[1] @ rest(bone)[1].transpose(0, 2, 1))
+    hips = (middle - root) * scale
+    hips[:, 1] -= hip[1] * scale
+    keep = [hips, unit(pose("neck")[0] - middle), turned("spine.003"), turned("hips")]
+    down, pace = [], []
+    for side in "RL":
+        ankle, toe = pose(f"foot.{side}")[0], pose(f"toe.{side}")[0]
+        foot = (ankle - root) * scale
+        foot[:, 1] = np.maximum(0, (ankle[:, 1] - rest(f"foot.{side}")[0][0, 1]) * scale)
+        keep += [foot, unit(pose(f"shin.{side}")[0] - (pose(f"thigh.{side}")[0] + ankle) / 2), turned(f"foot.{side}")]
+        low = (toe[:, 1] - toe[:, 1].min()) * scale
+        back = (np.roll(foot[:, 2], -1) - np.roll(foot[:, 2], 1)) * RATE / quicker / 2
+        on = (low < 0.035) & (back > 0.3 * back.max())
+        down.append(on)
+        pace.append(np.median(back[on]))
+    speed = float(np.mean(pace))
+    # Half way through a stride, the right foot is on the ground passing under the body.
+    right = keep[4][:, 2]
+    under = [i for i in range(frames) if down[0][i] and right[i - 1] < 0 <= right[i]]
+    phase = (0.5 + (np.arange(frames) - under[0]) / frames) % 1
+    print(f"{name}: {frames} frames, {speed:.2f} m/s on the spot, right foot down {down[0].mean():.2f}, left {down[1].mean():.2f}, under the body at {under}, hips {hips[:, 1].min():.2f} to {hips[:, 1].max():.2f}, leaning {np.degrees(np.arctan2(-keep[1][:, 2], keep[1][:, 1])).mean():.0f} degrees")
+    # The recorded people are slower than the game's, and sim/Steps.cs asks for less than it wants. This clip goes as fast as the game does.
+    return np.concatenate(keep + [np.zeros((frames, 1)), np.full((frames, 1), speed / 1.35), np.zeros((frames, 1)), phase[:, None], np.stack(down, 1).astype(float)], 1)
+
+
 # ---- Recordings ----
 
-def unit(v): return v / np.linalg.norm(v, axis=-1, keepdims=True)
+
+
 
 
 def kneel(d):
@@ -257,7 +296,7 @@ data = data[:2] + [leap(t, d) if t.who.endswith("jump") else d for t, d in zip(t
 # ---- Steady going, as loops ----
 
 # What people in the game keep doing for seconds on end: which way (to the right, ahead) and how fast, as Walker asks for it, and whether bent low.
-GAITS = [((0, v), False) for v in (0.9, 1.3, 1.7, 2.1, 2.6, 3.1, 3.5, 4.7)] + [((0, -v), False) for v in (0.9, 1.3, 1.9, 2.5)]
+GAITS = [((0, v), False) for v in (0.9, 1.3, 1.7, 2.6, 3.1, 3.5)] + [((0, -v), False) for v in (0.9, 1.3, 1.9, 2.5)]
 GAITS += [((v * np.sin(a), v * np.cos(a)), False) for v in (1.3, 1.8, 2.5, 3.1) for a in (0.35, 0.7, np.pi - 0.7, np.pi - 0.35)] + [((v, 0), False) for v in (0.8, 1.4)]
 GAITS += [((0, v), True) for v in (0.9, 1.5)] + [((0, -v), True) for v in (0.8, 1.2)] + [((1.5 * np.sin(a), 1.5 * np.cos(a)), True) for a in (0.5, np.pi - 0.5)] + [((0.9, 0), True)]
 FLIP = np.ones(40)
@@ -301,7 +340,10 @@ def loop(want, low):
                     # A stride is a whole round of the phase.
                     steps = np.unwrap(e[:, 37], period=1)
                     round_ = (steps[i + n] - steps[i] - (0.5 if half else 1)) ** 2
-                    cost = gap + (12 if want[1] > 4 else 3) * off / (0.3 + want @ want * 0.15) + 0.3 * turning + 0.6 * vary[:, [34, 35]].sum(1) + 40 * round_
+                    # Walking, one foot or the other is always down. A stretch where neither is marked is a recording the feet could not be read from.
+                    up = np.cumsum(np.r_[0, (e[:, 38] + e[:, 39] < 0.5)])
+                    air = (up[i + n] - up[i]) / n
+                    cost = (3 * air if want @ want < 2.4 ** 2 else 0) + gap + (12 if want[1] > 4 else 3) * off / (0.3 + want @ want * 0.15) + 0.3 * turning + 0.6 * vary[:, [34, 35]].sum(1) + 40 * round_
                     k = cost.argmin()
                     if cost[k] < best[0]: best = (cost[k], t.name, flip, half, i[k], n, gap[k], mean[k, 34:36])
     cost, name, flip, half, i, n, gap, going = best
@@ -311,13 +353,15 @@ def loop(want, low):
     part = e[i:i + n].copy()
     gap_ = e[i] - other[i + n]
     gap_[37:] = 0
+    # Heights of feet are left as recorded, so a foot on the ground stays on it.
+    gap_[[15, 25]] = 0
     part += gap_ * (np.arange(n)[:, None] / n - 0.5)
     whole = np.concatenate([part, mirrored(part)]) if half else part
     for a, b in ((3, 6), (6, 10), (10, 14), (17, 20), (20, 24), (27, 30), (30, 34)): whole[:, a:b] = unit(whole[:, a:b])
     whole[:, 36] = 0
     # Steady means steady.
     whole[:, 34:36] = whole[:, 34:36].mean(0)
-    print(f"{'low ' if low else ''}{want.round(1)} from {name}{' mirrored' if flip else ''} at {i}, {len(whole)} frames going {whole[0, 34:36].round(2)}, cost {cost:.2f}, gap {gap:.2f}")
+    print(f"{'low ' if low else ''}{want.round(1)} from {name}{' mirrored' if flip else ''} at {i}, {len(whole)} frames going {whole[0, 34:36].round(2)}, cost {cost:.2f}, gap {gap:.2f}, in the air {np.mean(whole[:, 38] + whole[:, 39] < 0.5):.2f}")
     return whole, (name, i, n), cost
 
 
@@ -325,9 +369,11 @@ tall_loops, low_loops, seen = [], [], set()
 for want, low in GAITS:
     d, where, cost = loop(want, low)
     # Nobody was recorded going like that. Walker makes do with the nearest.
-    if where in seen or cost > 1.5 and want[1] < 4: continue
+    if where in seen or cost > 1.5: continue
     seen.add(where)
     (low_loops if low else tall_loops).append(d)
+# Nobody in the recordings sprints. This one is drawn by hand, at the pace the game sprints at.
+tall_loops.append(stride("Sprint_Loop", 1.18))
 print(len(tall_loops), "loops standing and", len(low_loops), "bent low")
 
 for t, d in zip(takes, data[2:]):
