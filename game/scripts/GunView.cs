@@ -346,7 +346,7 @@ public partial class GunView : Node3D
             + new Vector3(-0.012f * Mathf.Abs(Mathf.Cos(p.Stride)), 0.012f * Mathf.Sin(p.Stride), -0.03f * Mathf.Sin(p.Stride)) * _crawl
             + (Toss ? new Vector3(-0.012f, -0.008f, -0.006f) : new Vector3(0.02f, -0.03f, -0.022f)) * _wound
             // Going over a wall, the head drops toward the planted hand and leans onto it.
-            + new Vector3(0, 0.06f * _chest.Y, 0.14f * _chest.Z) * loose
+            + new Vector3(0, 0.06f * _chest.Y, 0.09f * _chest.Z) * loose
             + new Vector3(-0.34f * During(p.Vault, 0, 0.18f, 0.42f, 0.8f), 0.04f * _over, 0.07f * _over);
         Nod = nod * Sway;
         // Free aim and sway turn the whole gun around the eye, which is where rounds are aimed from.

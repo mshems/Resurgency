@@ -111,11 +111,11 @@ public static class Moves
         for (int i = 0; i < Frames.Length; i++) Round[i] = TakeOf[i] % count < loops;
         // The other foot is half a stride on, but a jump is a jump.
         for (int i = half; i < Frames.Length; i++) if (!IsJumpTake(TakeOf[i], count, low, jumps)) Frames[i].Phase = (Frames[i].Phase + 0.5f) % 1;
-        // Nobody stands ready left-handed.
+        // Nobody stands ready left-handed, or carries a rifle that way: the loops were all recorded with one, and are not used in a mirror.
         int lows = 2 + tallLoops;
-        Tall = [Ready, .. Takes[2..lows], .. Takes[loops..(count - low - jumps)], .. Takes[(count + 2)..(count + lows)], .. Takes[(count + loops)..^(low + jumps)]];
+        Tall = [Ready, .. Takes[2..lows], .. Takes[loops..(count - low - jumps)], .. Takes[(count + loops)..^(low + jumps)]];
         Jumps = [.. Takes[(count - low - jumps)..(count - low)], .. Takes[^(low + jumps)..^low]];
-        Low = [Kneel, .. Takes[lows..loops], .. Takes[(count + lows)..(count + loops)], .. Takes[(count - low)..count], .. Takes[^low..]];
+        Low = [Kneel, .. Takes[lows..loops], .. Takes[(count - low)..count], .. Takes[^low..]];
 
         Known = new float[Frames.Length * Traits];
         for (int i = 0; i < Frames.Length; i++) Describe(i, Known.AsSpan(i * Traits, Traits));

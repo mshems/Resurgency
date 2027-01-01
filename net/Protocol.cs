@@ -8,7 +8,7 @@ namespace Resurgency.Net;
 /// <summary>Shared message layout. Raise Version whenever it changes, so mismatched copies are told to update.</summary>
 public static class Protocol
 {
-    public const int Version = 33;
+    public const int Version = 34;
     /// <summary>Ids from here on belong to bots.</summary>
     public const byte FirstBot = 100;
     public const string Magic = "RSG";
