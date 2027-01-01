@@ -375,6 +375,8 @@ for want, low in GAITS:
     if where in seen or cost > 1.5: continue
     seen.add(where)
     (low_loops if low else tall_loops).append(d)
+    # Going left is going right in a mirror.
+    if abs(want[0]) > 0.01: (low_loops if low else tall_loops).append(mirrored(d.copy()))
 # The recorded people jog slowly and never sprint, and sped up they look it. These two are drawn by hand at the paces the game runs and sprints at.
 tall_loops.append(stride("Jog_Fwd_Loop", 1.15))
 tall_loops.append(stride("Sprint_Loop", 1.18))

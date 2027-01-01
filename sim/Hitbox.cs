@@ -357,7 +357,10 @@ public static class Hitbox
             float glide = MathF.Max(Smooth(p.Aim) * move, Smooth((_speed - 1.8f) / 1.5f) * Smooth((_going.Z + 0.75f) / 0.5f)) * (1 - low) * (1 - bent) * up;
             high -= 0.05f * glide;
             _braced = 0.15f * ready + 0.13f * glide;
-            float ahead = _braced + float.Lerp(MathF.Atan2(-spine.Z, spine.Y) * (0.92f - 0.45f * Smooth(p.Aim)) + 0.1f * Smooth(p.Aim), float.Lerp(0.5f, 0.98f + 0.2f * MathF.Atan2(-spine.Z, spine.Y), move), bent) + (-0.1f * wound + 0.32f * thrown) * (1 - done), over = 0.16f * MathF.Tanh(spine.X * 0.7f / 0.16f);
+            var push = Vector3.Transform(new Vector3(p.Steps.Push.X, 0, p.Steps.Push.Y), Quaternion.Conjugate(Facing)) * up * (1 - 0.6f * Smooth(p.Aim));
+            // Nobody with a weapon up bends over it the way someone does who throws themselves into a run.
+            float most = float.Lerp(0.55f, 0.2f, Smooth(p.Aim)), bow = most * MathF.Tanh(MathF.Atan2(-spine.Z, spine.Y) / most) * (0.35f + 0.65f * move);
+            float ahead = _braced - push.Z + float.Lerp(bow * (0.92f - 0.45f * Smooth(p.Aim)) + 0.1f * Smooth(p.Aim), float.Lerp(0.5f, 0.98f + 0.2f * bow, move), bent) + (-0.1f * wound + 0.32f * thrown) * (1 - done), over = 0.16f * MathF.Tanh(spine.X * 0.7f / 0.16f) * (0.35f + 0.65f * move) + push.X;
             // Leaning round a corner slides the head and chest sideways, matching the camera.
             float lean = p.Lean * m.LeanOffsetM * (1 - Tip), roll = MathF.Atan2(lean * 0.65f, Back);
             // The head follows how the hips rise, sink and sway, so far as the view from it allows.
@@ -413,6 +416,9 @@ public static class Hitbox
             float speed = going.Length(), theirs = stand.Going.Length(), known = Smooth((MathF.Min(speed, theirs) - 0.25f) / 0.6f) * (1 - steps.Leaping);
             if (!steps.Any || known <= 0) return stand;
             var way = Vector3.Transform(new(stand.Going.X / theirs, 0, -stand.Going.Y / theirs), by);
+            // Steps recorded going one way are not bent round into steps the other way: until the legs have caught up with a change of mind, they go as they were.
+            known *= Smooth((Vector3.Dot(going, way) / speed - 0.1f) / 0.6f);
+            if (known <= 0) return stand;
             var longer = going / speed * Math.Clamp(speed / (theirs * Steps.Quicker(speed, theirs)), 0.4f, 1.8f);
             Vector3 Fit(Vector3 ankle) => ankle + Vector3.Dot(ankle, way) * (longer - way) * known;
             stand.Right = stand.Right with { Ankle = Fit(stand.Right.Ankle) };

@@ -12,6 +12,8 @@ public struct Steps
     public float Yaw;
     /// <summary>How far each foot is moved from where the recording has it, in the world, to stay where it was put down.</summary>
     public Vector3 Right, Left;
+    /// <summary>How far the body leans into gathering speed, braking and turning: east and south, in radians.</summary>
+    public Vector2 Push;
 
     public readonly bool Any => First > 0;
 
@@ -66,7 +68,7 @@ public struct Steps
     {
         Steps from = a.Steps, to = b.Steps;
         if (!from.Any || !to.Any) return t < 0.5f ? from : to;
-        var mixed = to with { Right = Vector3.Lerp(from.Right, to.Right, t), Left = Vector3.Lerp(from.Left, to.Left, t) };
+        var mixed = to with { Right = Vector3.Lerp(from.Right, to.Right, t), Left = Vector3.Lerp(from.Left, to.Left, t), Push = Vector2.Lerp(from.Push, to.Push, t) };
         // Yaw is told from the view, which turns too.
         mixed.Yaw = from.Yaw + MathF.IEEERemainder(to.Yaw - from.Yaw, MathF.Tau) * t;
         // The same moment is a little earlier, and one that was not there before is only starting.
@@ -112,7 +114,8 @@ public sealed class Walker
     float _hips, _cycle, _look, _quiet, _spin, _stuck, _air;
     Moves.Take? _jump;
     bool _turning, _started;
-    Vector3 _was;
+    Vector3 _was, _went;
+    Vector2 _push;
 
     /// <param name="wanted">The velocity asked for, which the body is on its way to.</param>
     public void Step(ref Pose p, Vector3 wanted, MovementStats m, float dt)
@@ -123,9 +126,11 @@ public sealed class Walker
         {
             (_steps, _right, _left, _started) = (new() { First = (p.Height < Between(m) ? Moves.Kneel : Moves.Ready).From + 0.001f }, default, default, true);
             (_hips, _cycle, _look, _spin, _turning, _air, _jump) = (p.Yaw + Bladed, p.Stride, 0, 0, false, 0, null);
+            (_went, _push) = (going, default);
         }
         _was = p.Position;
         if (dt <= 0) { Write(ref p); return; }
+        Lean(going, p.Grounded, dt);
 
         // Walking into a wall gets nobody anywhere, and looks like it.
         _stuck = speed < wanted.Length() * 0.3f ? _stuck + dt : 0;
@@ -169,8 +174,21 @@ public sealed class Walker
         return _steps;
     }
 
+    /// <summary>A body leans the way its speed changes: forward to get going, back to stop, into a turn.</summary>
+    void Lean(Vector3 going, bool grounded, float dt)
+    {
+        var gain = grounded ? (going - _went) / dt : default;
+        _went = going;
+        // The game's people stop and start harder than anyone could; they lean as far as someone would who meant it.
+        const float most = 0.17f, each = 0.02f;
+        var lean = new Vector2(gain.X, gain.Z) * each;
+        if (lean.Length() is > 0.001f and var much) lean *= most * MathF.Tanh(much / most) / much;
+        _push += (lean - _push) * (1 - MathF.Exp(-dt / 0.13f));
+    }
+
     void Write(ref Pose p)
     {
+        _steps.Push = _push;
         _steps.Yaw = MathF.IEEERemainder(_hips - p.Yaw, MathF.Tau);
         p.Steps = _steps with { Right = _right.Off, Left = _left.Off };
         p.Stride = _cycle;
