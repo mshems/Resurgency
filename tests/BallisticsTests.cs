@@ -402,6 +402,21 @@ public class BallisticsTests
         foreach (int thigh in new[] { 10, 13 }) Assert.InRange(Between(Along(thigh), Along(thigh + 1)), 0, 35);
     }
 
+    /// <summary>Recorded soldiers keep their hips over their feet and their backs nearly straight. The view holds the head in place, so a back that leans shows as hips stuck out behind.</summary>
+    [Theory, InlineData(0f, 0f, 0.09f), InlineData(0f, 1f, 0.06f), InlineData(-1f, 0f, 0.06f), InlineData(1f, 0f, 0.03f)]
+    public void HipsStayOverTheFeetWithTheWeaponUp(float forward, float right, float most)
+    {
+        var m = Rifleman.Movement;
+        Pose[] did = [.. Going(_ => new() { Forward = forward, Right = right, Aim = true }, 5)];
+        float behind = did[120..].Average(p =>
+        {
+            var parts = Hitbox.Parts(p, m);
+            Vector3 End(int part, int way) => parts[part].Centre + Vector3.Transform(new(0, way * (parts[part].Half.Y - 0.02f), 0), parts[part].Turn);
+            return ((End(10, 1) + End(13, 1)) / 2 - (End(11, -1) + End(14, -1)) / 2).Z;
+        });
+        Assert.InRange(behind, -0.1f, most);
+    }
+
     /// <summary>A hit shoves the hips along with the chest and folds the body forward, while the feet stay where they stand.</summary>
     [Fact]
     public void AHitFoldsTheBodyOverItsFeet()
@@ -411,9 +426,9 @@ public class BallisticsTests
         var hurt = calm with { Give = new(0, -0.1f, 0.15f) };
         var (was, now) = (Hitbox.Parts(calm, m), Hitbox.Parts(hurt, m));
         foreach (int boot in new[] { 12, 15 }) Assert.InRange(Vector3.Distance(was[boot].Centre, now[boot].Centre), 0, 0.01f);
-        Assert.InRange(now[3].Centre.Z - was[3].Centre.Z, 0.08f, 0.2f);
-        // Shot from the front, the hips go back further than the head does.
-        Assert.True(now[3].Centre.Z - was[3].Centre.Z > now[0].Centre.Z - was[0].Centre.Z);
+        Assert.InRange(now[3].Centre.Z - was[3].Centre.Z, 0.05f, 0.15f);
+        // Shot from the front, the hips go along with the head: nobody bends over backward.
+        Assert.InRange((now[0].Centre.Z - was[0].Centre.Z) - (now[3].Centre.Z - was[3].Centre.Z), -0.04f, 0.03f);
         Assert.True(now[0].Centre.Y < was[0].Centre.Y - 0.05f);
     }
 
