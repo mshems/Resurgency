@@ -285,10 +285,11 @@ public sealed class Walker
     {
         float now = _steps.Third > 0 ? _steps.Third : _steps.Second > 0 ? _steps.Second : _steps.First;
         var take = Moves.Of((int)now);
-        if (!moving && !_turning && take == (low ? Moves.Kneel : Moves.Ready)) return;
+        // Turning on the spot, people keep their stance and step their feet round under it: no recording of a turn ends with the feet where a stance wants them.
+        if (!moving && take == (low ? Moves.Kneel : Moves.Ready)) return;
 
         // The game's people stop dead, in less than a step. No recording of someone slowing down over three fits that: they go straight to their stance, and bring their feet up after.
-        if (!moving && !_turning && (going.Length() < 0.3f || Moves.Frames[(int)now].Going.Length() < 0.7f))
+        if (!moving && (going.Length() < 0.3f || Moves.Frames[(int)now].Going.Length() < 0.7f))
         {
             // Come to a stop, people settle into their stance, once their knees have taken a landing.
             if (Moves.IsJump((int)now) && Moves.Frames[(int)now].Phase < 1.7f && Moves.After(now, 0.05f) is not null) return;
