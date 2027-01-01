@@ -268,7 +268,8 @@ public partial class Figure : Node3D
         if (_grenade is null) return;
         _grenade.Visible = shown;
         var turn = new Basis(Turn(arm.Turn));
-        _grenade.Transform = new(turn, arm.Centre.G() + turn * new Vector3(0, -arm.Half.Y - 0.06f, 0));
+        // In the palm, with the fingers round it.
+        _grenade.Transform = new(turn, Hitbox.Hands(_pose, kit.Movement).Right.Palm.G() + turn * new Vector3(0, -0.035f, 0));
     }
 
     /// <summary>True when the walk cycle passed a point where a foot lands.</summary>
