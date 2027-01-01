@@ -311,7 +311,7 @@ public class BallisticsTests
         Vector3[] feet = [.. Going(t => new() { Yaw = t < 1 ? 0 : 0.35f }, 3).Select(p => Hitbox.Foot(p, m, 1).Ball)];
         Assert.True(feet.Max(f => Vector3.Distance(f, feet[0])) < 0.02f);
         var turned = Going(t => new() { Yaw = t < 1 ? 0 : 2 }, 5).Last();
-        Assert.InRange(turned.Steps.Yaw, -0.5f, 0.1f);
+        Assert.InRange(turned.Steps.Yaw, -0.9f, -0.5f);
         Assert.True(turned.Steps.Right.Length() < 0.1f && turned.Steps.Left.Length() < 0.1f, "feet end up under the body");
     }
 

@@ -1,10 +1,10 @@
 """Turns recordings of real people walking, running, stopping, turning and stepping aside into sim/moves.bin.
-Usage: python tools/make_moves.py cmu_2020_dfe3e9e0.h5 AnimationLibrary_Godot_Standard.glb sim/moves.bin
+Usage: python tools/make_moves.py cmu_2020_dfe3e9e0.h5 sim/moves.bin FOLDER_OF_JSON
 
 The recordings are from the Carnegie Mellon motion capture database, mocap.cs.cmu.edu, as fitted to one skeleton by DeepMind's dm_control:
-https://storage.googleapis.com/dm_control/cmu_2020_dfe3e9e0.h5. Standing ready and kneeling are clips from Quaternius's
-Universal Animation Library (public domain), in the "Standard" download at https://opengameart.org/content/universal-animation-library.
-Needs numpy and h5py. Arms are left out, since they hold weapons; sim/Moves.cs and sim/Hitbox.cs read the result and do the rest."""
+https://storage.googleapis.com/dm_control/cmu_2020_dfe3e9e0.h5.
+The folder holds Mixamo's Rifle 8-Way Locomotion Pack, downloaded as .fbx and read by tools/read_fbx.gd: every steady walk, run, sprint
+and crouch, and standing and kneeling, with a rifle in the hands. Needs numpy and h5py. Arms are left out, since they hold weapons; sim/Moves.cs and sim/Hitbox.cs read the result and do the rest."""
 import json, struct, sys
 import h5py
 import numpy as np
@@ -29,62 +29,11 @@ AT = dict(root=0, thigh_l=1, shin_l=2, foot_l=3, toes_l=4, thigh_r=6, shin_r=7, 
 def unit(v): return v / np.linalg.norm(v, axis=-1, keepdims=True)
 
 
-# ---- Quaternius's clips ----
-
-raw = open(sys.argv[2], "rb").read()
-size = struct.unpack("<I", raw[12:16])[0]
-doc, body = json.loads(raw[20:20 + size]), raw[28 + size:]
-nodes = doc["nodes"]
-above = {c: i for i, n in enumerate(nodes) for c in n.get("children", [])}
-named = {n.get("name", ""): i for i, n in enumerate(nodes)}
-
-
-def numbers(i):
-    a = doc["accessors"][i]
-    v = doc["bufferViews"][a["bufferView"]]
-    assert a["componentType"] == 5126
-    wide = {"SCALAR": 1, "VEC3": 3, "VEC4": 4}[a["type"]]
-    return np.frombuffer(body, "<f4", a["count"] * wide, v.get("byteOffset", 0) + a.get("byteOffset", 0)).reshape(-1, wide).astype(float)
-
-
 def turn(q):
     x, y, z, w = np.moveaxis(q, -1, 0)
     return np.stack([np.stack([1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], -1),
                      np.stack([2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], -1),
                      np.stack([2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)], -1)], -2)
-
-
-# The library faces +Z; the game faces -Z.
-ABOUT = np.diag([-1.0, 1, -1])
-
-
-def play(name, at):
-    """Where every bone is, at these shares of the clip."""
-    clip = next(a for a in doc["animations"] if a["name"] == name)
-    long = max(doc["accessors"][s["input"]]["max"][0] for s in clip["samplers"])
-    local = [[np.tile(np.array(n.get(k, d), float), (len(at), 1)) for k, d in (("translation", [0, 0, 0]), ("rotation", [0, 0, 0, 1]))] for n in nodes]
-    for c in clip["channels"]:
-        kind = {"translation": 0, "rotation": 1}.get(c["target"]["path"])
-        if kind is None: continue
-        s = clip["samplers"][c["sampler"]]
-        when, what = numbers(s["input"])[:, 0], numbers(s["output"]).copy()
-        if kind == 1:
-            for i in range(1, len(what)):
-                if what[i] @ what[i - 1] < 0: what[i] *= -1
-        now = np.stack([np.interp(at % 1 * long, when, what[:, k]) for k in range(what.shape[1])], -1)
-        local[c["target"]["node"]][kind] = now / np.linalg.norm(now, axis=-1, keepdims=True) if kind else now
-    done = {}
-
-    def world(i):
-        if i not in done:
-            p, r = local[i][0], turn(local[i][1])
-            if i in above:
-                pp, pr = world(above[i])
-                p, r = pp + np.einsum("fij,fj->fi", pr, p), pr @ r
-            done[i] = p, r
-        return done[i]
-
-    return lambda bone: (world(named["DEF-" + bone])[0] @ ABOUT.T, ABOUT @ world(named["DEF-" + bone])[1] @ ABOUT.T)
 
 
 def quaternion(m):
@@ -98,88 +47,10 @@ def quaternion(m):
     return np.array(out)
 
 
-def clip(name):
-    """Somebody standing or kneeling, as a loop."""
-    frames = 32
-    rest, pose = play("A_TPose", np.zeros(1)), play(name, np.arange(frames) / frames)
-    hip = (rest("thigh.R")[0] + rest("thigh.L")[0])[0] / 2
-    scale = HIP / (hip[1] - rest("foot.R")[0][0, 1])
-    middle = (pose("thigh.R")[0] + pose("thigh.L")[0]) / 2
-    turned = lambda bone: quaternion(pose(bone)[1] @ rest(bone)[1].transpose(0, 2, 1))
-    keep = [np.stack([middle[:, 0], middle[:, 1] - hip[1], np.zeros(frames)], -1) * scale, unit(pose("neck")[0] - middle), turned("spine.003"), turned("hips")]
-    for side in "RL":
-        ankle = pose(f"foot.{side}")[0]
-        foot = (ankle - middle) * scale
-        foot[:, 1] = (ankle[:, 1] - rest(f"foot.{side}")[0][0, 1]) * scale
-        keep += [foot, unit(pose(f"shin.{side}")[0] - (pose(f"thigh.{side}")[0] + ankle) / 2 + [0, 0, -0.04]), turned(f"foot.{side}")]
-    return np.concatenate(keep + [np.zeros((frames, 4)), np.ones((frames, 2))], 1)
-
-
-def stride(name, quicker=1.0, shorter=1.35, dwell=0.0, flatter=1.0, under=None):
-    """A looping clip of going ahead on the spot, as one whole stride with how fast the ground passes under it. Played slower by "quicker", which sim/Steps.cs makes up for."""
-    clip_ = next(a for a in doc["animations"] if a["name"] == name)
-    long = max(doc["accessors"][s["input"]]["max"][0] for s in clip_["samplers"])
-    frames = int(round(long * RATE * quicker))
-    # The library runs in bounds, a foot barely touching down before it is off again. Time is taken from the flight and given to the footfall.
-    at = np.arange(frames) / frames
-    if dwell:
-        first = []
-        stride(name, quicker, shorter, 0, 1, first)
-        at = (at + dwell * np.sin(4 * np.pi * (at - first[0] + 0.25)) / (4 * np.pi)) % 1
-    rest, pose = play("A_TPose", np.zeros(1)), play(name, at)
-    hip = (rest("thigh.R")[0] + rest("thigh.L")[0])[0] / 2
-    scale = HIP / (hip[1] - rest("foot.R")[0][0, 1])
-    middle = (pose("thigh.R")[0] + pose("thigh.L")[0]) / 2
-    root = middle.mean(0) * [1, 0, 1]
-    turned = lambda bone: quaternion(pose(bone)[1] @ rest(bone)[1].transpose(0, 2, 1))
-    hips = (middle - root) * scale
-    hips[:, 1] -= hip[1] * scale
-    keep = [hips, unit(pose("neck")[0] - middle), turned("spine.003"), turned("hips")]
-    down, pace = [], []
-    for side in "RL":
-        ankle, toe = pose(f"foot.{side}")[0], pose(f"toe.{side}")[0]
-        foot = (ankle - root) * scale
-        foot[:, 1] = np.maximum(0, (ankle[:, 1] - rest(f"foot.{side}")[0][0, 1]) * scale)
-        keep += [foot, unit(pose(f"shin.{side}")[0] - (pose(f"thigh.{side}")[0] + ankle) / 2 + [0, 0, -0.04]), turned(f"foot.{side}")]
-        low = (toe[:, 1] - toe[:, 1].min()) * scale
-        back = (np.roll(foot[:, 2], -1) - np.roll(foot[:, 2], 1)) * RATE / 2
-        on = (low < 0.035) & (back > 0.3 * back.max())
-        down.append(on)
-        pace.append(np.median(back[on]))
-    speed = float(np.mean(pace))
-    # Half way through a stride, the right foot is on the ground passing under the body.
-    right = keep[4][:, 2]
-    under_ = under
-    under = [i for i in range(frames) if down[0][i] and right[i - 1] < 0 <= right[i]]
-    if under_ is not None: under_.append(under[0] / frames); return None
-    phase = (0.5 + (np.arange(frames) - under[0]) / frames) % 1
-    print(f"{name}: {frames} frames, {speed:.2f} m/s on the spot, right foot down {down[0].mean():.2f}, left {down[1].mean():.2f}, under the body at {under}, hips {hips[:, 1].min():.2f} to {hips[:, 1].max():.2f}, leaning {np.degrees(np.arctan2(-keep[1][:, 2], keep[1][:, 1])).mean():.0f} degrees")
-    # The recorded people are slower than the game's, and sim/Steps.cs asks for less than it wants. This clip goes as fast as the game does.
-    # Steps are made longer again for how much faster the body goes than the clip says, so they are kept that much shorter here: feet then pass under the body as fast as the ground does.
-    for foot in (keep[4], keep[7]): foot[:, 2] /= shorter
-    # It also leaps: hips rising and falling a hand's breadth and heels thrown up behind. Someone running under a rifle and a pack stays nearer the ground.
-    keep[0][:, 1] = keep[0][:, 1].max() + (keep[0][:, 1] - keep[0][:, 1].max()) * flatter
-    for foot in (keep[4], keep[7]): foot[:, 1] *= 0.5 + 0.5 * flatter
-    return np.concatenate(keep + [np.zeros((frames, 1)), np.full((frames, 1), speed / shorter), np.zeros((frames, 1)), phase[:, None], np.stack(down, 1).astype(float)], 1)
-
-
 # ---- Recordings ----
 
 
 
-
-
-def kneel(d):
-    """Sitting on the heel, the way people kneel to shoot: right knee and toes on the ground, left foot flat ahead. The clip only gives the small movements."""
-    small = (d - d.mean(0)) * 0.6
-    q = lambda x, y, z: quaternion((about_up(np.array([y])) @ np.array([[1, 0, 0], [0, np.cos(x), -np.sin(x)], [0, np.sin(x), np.cos(x)]]) @ np.array([[np.cos(z), -np.sin(z), 0], [np.sin(z), np.cos(z), 0], [0, 0, 1]])))[0]
-    at = d.mean(0)
-    at[:3] = 0, -0.45, 0
-    at[10:14] = q(-0.12, 0, -0.05)
-    at[14:24] = np.r_[0.13, 0.085, 0.24, unit(np.array([0.42, -0.55, -0.8])), q(-1.15, -0.1, 0)]
-    at[24:34] = np.r_[-0.13, 0, -0.31, unit(np.array([-0.2, 0.9, -0.4])), q(0, 0.12, 0)]
-    small[:, 14:] = 0
-    return small + at
 
 
 def smooth(x, s):
@@ -293,7 +164,7 @@ def leap(t, d):
     return d[first:last]
 
 
-data = [clip("Pistol_Idle_Loop"), kneel(clip("Crouch_Idle_Loop"))] + [describe(t, people[t.who], lean) for t in takes]
+data = [None, None] + [describe(t, people[t.who], lean) for t in takes]
 # Everyone stands straight, with feet under the hips, when they stand still.
 for who in TAKES:
     theirs = [d for t, d in zip(takes, data[2:]) if t.who == who]
@@ -309,9 +180,6 @@ data = data[:2] + [leap(t, d) if t.who.endswith("jump") else d for t, d in zip(t
 # ---- Steady going, as loops ----
 
 # What people in the game keep doing for seconds on end: which way (to the right, ahead) and how fast, as Walker asks for it, and whether bent low.
-GAITS = [((0, v), False) for v in (0.9, 1.3, 1.7, 2.6)] + [((0, -v), False) for v in (0.9, 1.3, 1.9)]
-GAITS += [((v * np.sin(a), v * np.cos(a)), False) for v in (1.3, 1.8) for a in (0.35, 0.7, np.pi - 0.7, np.pi - 0.35)] + [((v, 0), False) for v in (0.8, 1.4)]
-GAITS += [((0, v), True) for v in (0.9, 1.5)] + [((0, -v), True) for v in (0.8, 1.2)] + [((1.5 * np.sin(a), 1.5 * np.cos(a)), True) for a in (0.5, np.pi - 0.5)] + [((0.9, 0), True)]
 FLIP = np.ones(40)
 FLIP[[0, 3, 7, 8, 11, 12, 34, 36]] = -1
 
@@ -325,121 +193,109 @@ def mirrored(d):
     return d
 
 
-COUNTS = np.r_[np.full(3, 2), np.full(3, 1.5), np.full(4, 1), np.full(4, 1), np.full(3, 3), np.full(3, 0.3), np.full(4, 0.6), np.full(3, 3), np.full(3, 0.3), np.full(4, 0.6), np.zeros(6)]
+# ---- Going with a rifle in the hands ----
+
+def rifle(name, fast=0, calmer=1.0):
+    """One stride of somebody who carries a rifle, as a loop that suits the game going this fast, or of them standing still. Seen from the hips, which such people keep turned aside from where they go."""
+    d = json.load(open(f"{sys.argv[3]}/{name}.json"))
+    bone = {n.split("_", 1)[1]: i for i, n in enumerate(d["bones"])}
+    f, still = np.array(d["frames"]).reshape(len(d["frames"]), -1, 7), np.array(d["rest"])
+    count = len(f) - 1
+    p, r, rest = f[:count, :, :3], turn(f[:count, :, 3:]), turn(still[:, 3:])
+    bend = lambda a, b: np.linalg.norm(still[bone[a], :3] - still[bone[b], :3])
+    scale = HIP / (bend("RightUpLeg", "RightLeg") + bend("RightLeg", "RightFoot"))
+    travel = (f[-1, bone["Hips"], :3] - f[0, bone["Hips"], :3]) * [1, 0, 1]
+    pace = np.linalg.norm(travel) / d["length"] * scale
+    down = []
+    for side in ("Right", "Left"):
+        ball = p[:, bone[side + "ToeBase"]]
+        high = ball[:, 1] - ball[:, 1].min()
+        ahead = np.roll(ball, -1, 0) - np.roll(ball, 1, 0)
+        ahead[[0, -1]] += travel
+        on = (np.linalg.norm(ahead, axis=1) * 15 * scale < 0.45 * pace) & (high * scale < 0.07)
+        # Each foot comes down once a stride, whatever a rolling heel makes of it.
+        for gap in range(1, 5):
+            for i in range(count):
+                if on[i - 1] and not on[i] and on[(i + gap) % count]: on[[(i + k) % count for k in range(gap)]] = True
+        down.append(on)
+    # On the spot, as the camera beside them would see it, and turned to face the way the hips do.
+    p = p - (np.arange(count) / count)[:, None, None] * travel
+    across = unit(((p[:, bone["LeftUpLeg"]] - p[:, bone["RightUpLeg"]]) * [1, 0, 1]).mean(0))
+    hips = np.arctan2(-across[2], across[0])
+    own = np.diag([-1.0, 1, -1]) @ about_up(-hips)
+    p = (p @ own.T) * scale
+    way = unit(own @ travel) if fast else np.array([0, 0, -1.0])
+    # How quickly the game takes these steps. Going slower than the recording, steps get both slower and shorter.
+    asks = fast / (1.1 + 0.25 * min(1, fast / 6))
+    quick = np.clip((fast / asks) ** 0.2, 0.85, 1.3) if fast else 1
+    beat = 2 / d["length"] * (np.sqrt(fast / pace) * calmer if fast else 1)
+    frames = int(round(2 * RATE * quick / beat)) if fast else int(round(RATE * d["length"]))
+    def again(x):
+        """The same loop in another number of frames, through a smooth curve."""
+        shape, x = x.shape[1:], np.fft.rfft(x.reshape(count, -1), axis=0)
+        k, t = np.arange(len(x)), np.arange(frames)[:, None] / frames
+        weight = np.where((k == 0) | (2 * k == count), 1, 2) / count
+        return (np.exp(2j * np.pi * t * k) @ (x * weight[:, None])).real.reshape(frames, *shape)
+    at = lambda b: again(p[:, bone[b]])
+    def turned(b):
+        m = own @ r[:, bone[b]] @ rest[bone[b]].T @ np.diag([-1.0, 1, -1])
+        u, _, v = np.linalg.svd(again(m))
+        return u @ v
+    hip = (at("RightUpLeg") + at("LeftUpLeg")) / 2
+    root = hip.mean(0) * [1, 0, 1]
+    floor = min(p[:, bone[s + "Foot"], 1].min() for s in ("Right", "Left"))
+    chest = turned("Spine2")
+    # Which way the shoulders are turned on the whole is up to how the weapon is held; only their swing is kept.
+    face = np.arctan2(*(-(chest @ [0, 0, -1.0]).mean(0)[[0, 2]]))
+    middle = hip - root
+    middle[:, 1] = hip[:, 1] - floor - HIP
+    keep = [middle, unit(at("Neck") - hip), quaternion(about_up(-face) @ chest), quaternion(turned("Hips"))]
+    feet = []
+    for side in ("Right", "Left"):
+        ankle = at(side + "Foot")
+        foot = ankle - root
+        foot[:, 1] = np.maximum(0, ankle[:, 1] - floor)
+        sole = turned(side + "Foot")
+        knee = unit(at(side + "Leg") - (at(side + "UpLeg") + ankle) / 2 - 0.03 * sole[:, :, 2])
+        feet.append(foot @ way)
+        # As far along the way as the ground goes by in this many frames, before the game stretches it again.
+        if fast: foot += np.outer(feet[-1], way) * (asks * frames / RATE / (pace * d["length"]) - 1)
+        keep += [foot, knee, quaternion(sole)]
+    if not fast:
+        # Standing, the eyes are where the game's camera is.
+        if "crouching" not in name: middle[:, 1] -= middle[:, 1].mean() + 0.01
+        print(f"{name}: {frames} frames standing; hips turned {np.degrees(hips):.0f}, {middle[:, 1].mean():.2f} from straight; feet {keep[4].mean(0).round(2)} {keep[7].mean(0).round(2)}")
+        return np.concatenate(keep + [np.zeros((frames, 4)), np.ones((frames, 2))], 1)
+    going = np.broadcast_to([way[0] * asks, -way[2] * asks, 0], (frames, 3))
+    # A foot comes down when sim/Steps.cs says so, and the other half a stride later.
+    lands = []
+    for side, on in enumerate(down):
+        starts = [i for i in range(count) if on[i] and not on[i - 1]]
+        lands.append((starts[0] / count - 0.5 * side) if starts else None)
+    a, b = (lands + [None])[:2]
+    lands_at, t = 0.25 - 0.075 * way[2] * min(1, fast / 4), np.arange(frames) / frames
+    # Recorded steps are not quite even. The count goes a little faster through the short one, so that both feet land on it.
+    late = ((b - a + 0.5) % 1 - 0.5 if a is not None and b is not None else 0)
+    first, other = b if a is None else a, 0.5 + late
+    since = (t - first) % 1
+    phase = (lands_at + np.where(since < other, since / other * 0.5, 0.5 + (since - other) / (1 - other) * 0.5)) % 1
+    on = np.stack([again(x[:, None].astype(float))[:, 0] > 0.5 for x in down], 1).astype(float)
+    print(f"{name}: {frames} frames for {fast:.1f} m/s, recorded at {pace:.2f}; {2 * RATE * quick / frames:.2f} steps a second; hips turned {np.degrees(hips):.0f}, shoulders {np.degrees(face):.0f} from them; feet down {on.mean(0).round(2)}; hips {middle[:, 1].min():.2f} to {middle[:, 1].max():.2f}; ankles up to {max(k[:, 1].max() for k in (keep[4], keep[7])):.2f}")
+    return np.concatenate(keep + [going, phase[:, None], on], 1)
 
 
-def loop(want, low):
-    """One whole stride that ends as it began. Straight ahead or back, the second step is the first one mirrored, so even a short recording holds enough."""
-    want = np.array(want)
-    best = (9e9,)
-    for t, d in zip(takes, data[2:]):
-        if t.who.endswith("jump") or t.who.endswith("low") != low: continue
-        for flip in (False, True):
-            e = mirrored(d) if flip else d
-            speed = np.gradient(e, axis=0)
-            # How hard the feet are thrown about: an even stride is a calm one.
-            jolt = np.cumsum(np.r_[0, np.linalg.norm(np.gradient(speed[:, [14, 15, 16, 24, 25, 26]], axis=0), axis=1)])
-            for half in ((True,) if want[0] == 0 else (False,)):
-                other, span = (mirrored(e), range(8, 24)) if half else (e, range(16, 46))
-                fast = np.gradient(other, axis=0)
-                for n in span:
-                    if len(e) < n + 3: continue
-                    i = np.arange(1, len(e) - n - 1)
-                    gap = (((other[i + n] - e[i]) * COUNTS) ** 2).sum(1) + 9 * (((fast[i + n] - speed[i]) * COUNTS) ** 2).sum(1)
-                    total = np.cumsum(np.vstack([np.zeros(40), e]), 0)
-                    square = np.cumsum(np.vstack([np.zeros(40), e ** 2]), 0)
-                    mean = (total[i + n] - total[i]) / n
-                    vary = ((square[i + n] - square[i]) / n - mean ** 2).clip(0)
-                    off = ((mean[:, [34, 35]] - want) ** 2).sum(1)
-                    turning = mean[:, 36] ** 2
-                    # A stride is a whole round of the phase.
-                    steps = np.unwrap(e[:, 37], period=1)
-                    round_ = (steps[i + n] - steps[i] - (0.5 if half else 1)) ** 2
-                    # Walking, one foot or the other is always down. A stretch where neither is marked is a recording the feet could not be read from.
-                    up = np.cumsum(np.r_[0, (e[:, 38] + e[:, 39] < 0.5)])
-                    air = (up[i + n] - up[i]) / n
-                    rough = (jolt[i + n] - jolt[i]) / n * RATE / (0.6 + np.hypot(*want))
-                    cost = 1.2 * rough + (3 * air if want @ want < 2.4 ** 2 else 0) + gap + (12 if want[1] > 4 else 3) * off / (0.3 + want @ want * 0.15) + 0.3 * turning + 0.6 * vary[:, [34, 35]].sum(1) + 40 * round_
-                    k = cost.argmin()
-                    if cost[k] < best[0]: best = (cost[k], t.name, flip, half, i[k], n, gap[k], mean[k, 34:36], rough[k])
-    cost, name, flip, half, i, n, gap, going, _ = best
-    d = data[2:][[t.name for t in takes].index(name)]
-    e = mirrored(d) if flip else d
-    other = mirrored(e) if half else e
-    part = e[i:i + n].copy()
-    gap_ = e[i] - other[i + n]
-    gap_[37:] = 0
-    # Heights of feet are left as recorded, so a foot on the ground stays on it.
-    gap_[[15, 25]] = 0
-    part += gap_ * (np.arange(n)[:, None] / n - 0.5)
-    whole = np.concatenate([part, mirrored(part)]) if half else part
-    for a, b in ((3, 6), (6, 10), (10, 14), (17, 20), (20, 24), (27, 30), (30, 34)): whole[:, a:b] = unit(whole[:, a:b])
-    whole[:, 36] = 0
-    # Steady means steady.
-    whole[:, 34:36] = whole[:, 34:36].mean(0)
-    print(f"{'low ' if low else ''}{want.round(1)} from {name}{' mirrored' if flip else ''} at {i}, {len(whole)} frames going {whole[0, 34:36].round(2)}, cost {cost:.2f}, gap {gap:.2f}, rough {best[-1]:.2f}, in the air {np.mean(whole[:, 38] + whole[:, 39] < 0.5):.2f}")
-    return whole, (name, i, n), cost
-
-
-def slower(d, least):
-    """Some were recorded scurrying: three and more small steps a second. The same stride taken slower and longer, as someone in no panic takes it, covering the same ground."""
-    k = min(1.5, least / len(d))
-    if k <= 1.02: return d
-    n = int(round(len(d) * k))
-    at = np.arange(n) * len(d) / n
-    a, b, t = at.astype(int), (at.astype(int) + 1) % len(d), (at % 1)[:, None]
-    out = d[a] * (1 - t) + d[b] * t
-    # What turns is kept whole, what counts up is not averaged across its wrap, and a foot is down or not.
-    for i, j in ((3, 6), (6, 10), (10, 14), (17, 20), (20, 24), (27, 30), (30, 34)):
-        flip = np.sign((d[a, i:j] * d[b, i:j]).sum(1, keepdims=True)) if j - i == 4 else 1
-        out[:, i:j] = unit(d[a, i:j] * (1 - t) + d[b, i:j] * flip * t)
-    out[:, 37] = (d[a, 37] + ((d[b, 37] - d[a, 37] + 0.5) % 1 - 0.5) * t[:, 0]) % 1
-    out[:, 38:40] = d[np.round(at).astype(int) % len(d), 38:40]
-    out[:, [14, 16, 24, 26]] *= len(out) / len(d)
-    print(f"  taken slower: {len(d)} to {len(out)} frames")
-    return out
-
-
-tall_loops, low_loops, seen = [], [], set()
-for want, low in GAITS:
-    d, where, cost = loop(want, low)
-    # Nobody was recorded going like that. Walker makes do with the nearest.
-    if where in seen or cost > 1.5: continue
-    seen.add(where)
-    # Sidesteps are quick by nature, and were recorded at a fair pace.
-    if abs(want[0]) < 0.5: d = slower(d, 28)
-    (low_loops if low else tall_loops).append(d)
-    # Going left is going right in a mirror.
-    if abs(want[0]) > 0.01: (low_loops if low else tall_loops).append(mirrored(d.copy()))
-# The recorded people jog slowly and never sprint, and sped up they look it. These two are drawn by hand at the paces the game runs and sprints at.
-def timed(d, lands):
-    """The stride counted so that the right foot comes down where sim/Steps.cs listens for it."""
-    on = d[:, 38] > 0.5
-    first = next(i for i in range(len(d)) if on[i] and not on[i - 1])
-    d[:, 37] = (lands + (np.arange(len(d)) - first) / len(d)) % 1
-    return d
-
-
-# The library jog bounds along at two long steps a second. Someone running at the game's pace takes nearer three shorter ones: the clip is played quicker and its steps kept shorter to match.
-tall_loops.append(timed(stride("Jog_Fwd_Loop", 0.76, 1.57, 0.25, 0.25), 0.825))
-# Nobody was recorded backing away in a hurry either. A jog run backwards is close to it: short quick steps onto the toes, with the body more upright.
-back = stride("Jog_Fwd_Loop", 0.75)[::-1].copy()
-back[:, 3:6] = unit(back[:, 3:6] * [1, 1, 0.3])
-back[:, [16, 26]] *= 0.5
-back[:, [15, 25]] *= 0.7
-back[:, 1] += 0.06
-back[:, 35] *= -0.5
-back[:, 37] = (1 - back[:, 37]) % 1
-tall_loops.append(timed(back, 0.69))
-tall_loops.append(timed(stride("Sprint_Loop", 0.95, 1.67, 0, 0.5), 0.825))
+WAYS = [("forward", 1), ("forward left", 0.95), ("forward right", 0.95), ("left", 0.9), ("right", 0.9), ("backward", 0.75), ("backward left", 0.82), ("backward right", 0.82)]
+tall_loops = [rifle(f"{gait} {way}", speed * share, calmer=calmer) for gait, speed, calmer in (("walk", 2.0, 1), ("run", 4.2, 0.85)) for way, share in WAYS]
+tall_loops += [rifle(f"sprint {way}", 6.0 * share, calmer=0.9) for way, share in WAYS[:3]]
+low_loops = [rifle(f"walk crouching {way}", 1.8 * share, calmer=1.15) for way, share in WAYS]
 print(len(tall_loops), "loops standing and", len(low_loops), "bent low")
 
 for t, d in zip(takes, data[2:]):
     s = np.hypot(d[:, 34], d[:, 35])
     print(f"{t.name} {len(d):4} frames  {s.min():.1f}-{s.max():.1f} m/s  hips {d[:, 1].min():.2f} to {d[:, 1].max():.2f}  feet down {d[:, 38].mean():.2f} {d[:, 39].mean():.2f}")
-data = data[:2] + tall_loops + low_loops + data[2:]
+data = [rifle("idle"), rifle("idle crouching")] + tall_loops + low_loops + data[2:]
 frames = np.concatenate(data)
 assert np.abs(frames).max() < 8 and np.isfinite(frames).all()
-with open(sys.argv[3], "wb") as out:
+with open(sys.argv[2], "wb") as out:
     out.write(struct.pack("<iiiiii", len(data), *(sum(t.who.endswith(k) for t in takes) for k in ("low", "jump")), len(tall_loops), len(low_loops), frames.shape[1]) + np.array([len(d) for d in data], "<i4").tobytes() + np.round(frames * 4000).astype("<i2").tobytes())
 print(len(frames), "frames of", frames.shape[1], "numbers")

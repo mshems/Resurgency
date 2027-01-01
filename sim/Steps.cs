@@ -96,11 +96,11 @@ public struct Steps
 /// </summary>
 public sealed class Walker
 {
-    const float Fade = 0.22f, Look = 0.1f;
+    const float Fade = 0.26f, Look = 0.1f;
     /// <summary>Standing, the hips let the chest turn this far before the feet follow.</summary>
     const float Twist = 0.85f;
     /// <summary>A rifle is held with the right foot back.</summary>
-    const float Bladed = -0.3f;
+    const float Bladed = -0.7f;
 
     /// <summary>The height where standing becomes crouching.</summary>
     static float Between(MovementStats m) => (m.StandHeight + m.CrouchHeight) / 2;
@@ -169,7 +169,7 @@ public sealed class Walker
     {
         var going = p.Velocity with { Y = 0 };
         bool moving = going.Length() > 0.35f;
-        _hips = p.Yaw + (moving ? Bladed * 0.3f + Toward(p.Yaw, going) : Bladed);
+        _hips = p.Yaw + (moving ? Toward(p, going) : Bladed);
         var (s, c) = MathF.SinCos(_hips);
         var way = new Vector2(going.X * c - going.Z * s, -going.X * s - going.Z * c);
         _steps.First = Moves.Steady(way / 1.2f, p.Stride / MathF.Tau, p.Height < 1.45f) + 0.001f;
@@ -205,7 +205,8 @@ public sealed class Walker
         if (moving)
         {
             _turning = false;
-            target = aim + Bladed * 0.3f + Toward(aim, wanted.LengthSquared() > 0.1f ? wanted : going);
+            // Nobody goes over a wall sideways on.
+            target = p.Vault > 0 ? aim : aim + Toward(p, wanted.LengthSquared() > 0.1f ? wanted : going);
         }
         else
         {
@@ -222,14 +223,23 @@ public sealed class Walker
         if (MathF.Abs(twist) > most) _hips = aim + MathF.Sign(twist) * most;
     }
 
-    float Toward(float aim, Vector3 way)
+    // How far the hips of somebody with a rifle up are turned from where they look, in degrees to the left, for each of eight ways to go: ahead, then round by the left.
+    // As recorded: tools/make_moves.py prints them.
+    static readonly float[]
+        Walking = [-40, 6, -52, -57, -38, 5, -52, -42], Running = [-37, 11, -59, -55, -25, 21, -67, -45],
+        Sprinting = [-4, 28, -59, -55, -25, 21, -67, -35], Crouching = [-27, 2, -75, -55, -29, 3, -74, -41];
+    int _eighth;
+
+    /// <summary>Where the hips face from the aim to go this way.</summary>
+    float Toward(in Pose p, Vector3 way)
     {
-        float speed = way.Length(), angle = MathF.IEEERemainder(MathF.Atan2(-way.X, -way.Z) - aim, MathF.Tau);
-        float share = float.Lerp(0.3f, 0.72f, Math.Clamp((speed - 1.1f) / 1.4f, 0, 1));
-        // Going back, the hips face away from the way. In between, whichever they are nearer to already.
-        bool back = MathF.Abs(angle) > (MathF.Abs(MathF.IEEERemainder(_hips - aim, MathF.Tau) - angle * share) < 0.7f ? 1.95f : 1.7f);
-        if (back) angle -= MathF.Sign(angle) * MathF.PI;
-        return angle * share;
+        float speed = way.Length(), eighths = MathF.IEEERemainder(MathF.Atan2(-way.X, -way.Z) - p.Yaw, MathF.Tau) / (MathF.PI / 4);
+        // The one they are in already holds on a little past its edge.
+        if (MathF.Abs(MathF.IEEERemainder(eighths - _eighth, 8)) > 0.62f) _eighth = ((int)MathF.Round(eighths) + 8) % 8;
+        float run = Math.Clamp((speed - 2.3f) / 0.8f, 0, 1), sprint = Math.Clamp((speed - 4.8f) / 0.7f, 0, 1);
+        float turned = p.Height < 1.45f ? Crouching[_eighth] : float.Lerp(float.Lerp(Walking[_eighth], Running[_eighth], run), Sprinting[_eighth], sprint);
+        // In between two of them, the whole body turns by the difference.
+        return turned * MathF.PI / 180 + MathF.IEEERemainder(eighths - _eighth, 8) * MathF.PI / 4;
     }
 
     /// <summary>Time passes in every recording that still shows.</summary>
