@@ -170,8 +170,7 @@ public partial class Figure : Node3D
         _gun.Magazine.Visible = _pose.Reload is < 0.2f or > 0.56f;
 
         bool walking = alive && _pose.Grounded && new Vector2(_pose.Velocity.X, _pose.Velocity.Z).Length() > 0.5f;
-        // Seen from outside, a foot lands a quarter of a cycle after it passes under the body.
-        return walking && StepBetween(last + Mathf.Pi / 2, _pose.Stride + Mathf.Pi / 2);
+        return walking && Steps.Landed(last, _pose);
     }
 
     /// <summary>How far the chest is thrown by being hit, and by setting off and stopping: people lean into both.</summary>

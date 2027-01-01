@@ -82,12 +82,14 @@ public static class Moves
     /// <summary>Jumps. Their phase is the share of the flight that has passed: below 0 before it and above 1 after.</summary>
     static readonly Take[] Jumps;
     static readonly int[] TakeOf;
+    /// <summary>For each frame, whether its take starts over when it ends.</summary>
+    static readonly bool[] Round;
     static readonly float[] Known, Scale;
 
     static Moves()
     {
         using var file = new BinaryReader(typeof(Moves).Assembly.GetManifestResourceStream("moves.bin")!);
-        int count = file.ReadInt32(), low = file.ReadInt32(), jumps = file.ReadInt32(), wide = file.ReadInt32();
+        int count = file.ReadInt32(), low = file.ReadInt32(), jumps = file.ReadInt32(), tallLoops = file.ReadInt32(), lowLoops = file.ReadInt32(), wide = file.ReadInt32();
         var lengths = new int[count];
         for (int i = 0; i < count; i++) lengths[i] = file.ReadInt32();
         int half = lengths.Sum();
@@ -104,12 +106,16 @@ public static class Moves
             Array.Fill(TakeOf, i, at, Takes[i].Count);
         }
         (Ready, Kneel) = (Takes[0], Takes[1]);
+        int loops = 2 + tallLoops + lowLoops;
+        Round = new bool[Frames.Length];
+        for (int i = 0; i < Frames.Length; i++) Round[i] = TakeOf[i] % count < loops;
         // The other foot is half a stride on, but a jump is a jump.
         for (int i = half; i < Frames.Length; i++) if (!IsJumpTake(TakeOf[i], count, low, jumps)) Frames[i].Phase = (Frames[i].Phase + 0.5f) % 1;
         // Nobody stands ready left-handed.
-        Tall = [Ready, .. Takes[2..(count - low - jumps)], .. Takes[(count + 2)..^(low + jumps)]];
+        int lows = 2 + tallLoops;
+        Tall = [Ready, .. Takes[2..lows], .. Takes[loops..(count - low - jumps)], .. Takes[(count + 2)..(count + lows)], .. Takes[(count + loops)..^(low + jumps)]];
         Jumps = [.. Takes[(count - low - jumps)..(count - low)], .. Takes[^(low + jumps)..^low]];
-        Low = [Kneel, .. Takes[(count - low)..count], .. Takes[^low..]];
+        Low = [Kneel, .. Takes[lows..loops], .. Takes[(count + lows)..(count + loops)], .. Takes[(count - low)..count], .. Takes[^low..]];
 
         Known = new float[Frames.Length * Traits];
         for (int i = 0; i < Frames.Length; i++) Describe(i, Known.AsSpan(i * Traits, Traits));
@@ -158,7 +164,10 @@ public static class Moves
         return best;
     }
 
-    static bool Loops(in Take take) => take.From <= Kneel.From;
+    static bool Loops(in Take take) => Round[take.From];
+
+    /// <summary>Whether this frame is part of somebody going on and on the same way.</summary>
+    public static bool IsSteady(int frame) => Round[frame] && frame >= Kneel.End;
 
     /// <summary>The body part way between two frames.</summary>
     public static Stand At(float frame)
@@ -167,6 +176,21 @@ public static class Moves
         var take = Of(i);
         int next = i + 1 < take.End ? i + 1 : Loops(take) ? take.From : i;
         return Stand.Mix(Frames[i], Frames[next], frame - i);
+    }
+
+    /// <summary>How many frames one moment is after another in the same take, past its end if it starts over, or null when they are in different ones.</summary>
+    public static float? Between(float from, float to)
+    {
+        var take = Of((int)from);
+        if (take != Of((int)to)) return null;
+        return Loops(take) && to < from - take.Count / 2 ? to - from + take.Count : to - from;
+    }
+
+    /// <summary>The moment some frames on in the same take.</summary>
+    public static float On(float frame, float by)
+    {
+        var take = Of((int)frame);
+        return frame + by < take.End || !Loops(take) ? frame + by : frame + by - take.Count;
     }
 
     /// <summary>The frame some seconds on, or null when the recording has ended.</summary>
@@ -200,9 +224,11 @@ public static class Moves
     static void Describe(int i, Span<float> to)
     {
         var take = Of(i);
-        int before = Math.Max(take.From, i - 1), after = Math.Min(take.End - 1, i + 1);
+        bool loops = Loops(take);
+        int At(int frame) => loops ? take.From + (frame - take.From + take.Count * 9) % take.Count : Math.Clamp(frame, take.From, take.End - 1);
+        int before = At(i - 1), after = At(i + 1);
         ref var now = ref Frames[i];
-        var speed = Rate / MathF.Max(1, after - before);
+        var speed = Rate / (loops ? 2 : MathF.Max(1, after - before));
         now.Right.Ankle.CopyTo(to);
         now.Left.Ankle.CopyTo(to[3..]);
         ((Frames[after].Right.Ankle - Frames[before].Right.Ankle) * speed).CopyTo(to[6..]);
@@ -210,12 +236,12 @@ public static class Moves
         (to[12], to[13], to[14]) = (now.Going.X, now.Going.Y, now.Turning);
         Ahead(to, t =>
         {
-            var then = Frames[Math.Min(take.End - 1, i + (int)(t * Rate))];
+            var then = Frames[At(i + (int)(t * Rate))];
             return (then.Going, then.Turning);
         });
         // Someone braking leans back with their feet ahead, which looks wrong on someone running on.
-        int early = Math.Max(take.From, i - 3), late = Math.Min(take.End - 1, i + 3);
-        ((Frames[late].Going - Frames[early].Going) * (Rate / MathF.Max(1, late - early))).CopyTo(to[24..]);
+        int early = At(i - 3), late = At(i + 3);
+        ((Frames[late].Going - Frames[early].Going) * (Rate / (loops ? 6 : MathF.Max(1, late - early)))).CopyTo(to[24..]);
         (to[26], to[27], to[28]) = (now.Spine.X, now.Spine.Z, now.Hips.Y);
     }
 
@@ -239,8 +265,9 @@ public static class Moves
     /// <param name="feet">The frame that shows how the feet are now, so that they carry on from there.</param>
     /// <param name="wanted">Traits from 12 to 25: how the body goes and will go, and how fast that changes.</param>
     /// <param name="low">Whether to look among crouched people.</param>
+    /// <param name="steady">0 to 1: how much it counts against a recording that it will end. Someone who keeps going the same way needs one that does not.</param>
     /// <returns>The best frame, how far off it is, and how far off carrying on from <paramref name="feet"/> would be.</returns>
-    public static (int Frame, float Off, float Stay) Find(int feet, ReadOnlySpan<float> wanted, bool low)
+    public static (int Frame, float Off, float Stay) Find(int feet, ReadOnlySpan<float> wanted, bool low, float steady = 0)
     {
         Span<float> q = stackalloc float[Traits];
         for (int k = 0; k < Traits; k++) q[k] = k is < 12 or >= 26 ? Known[feet * Traits + k] : wanted[k] * Scale[k];
@@ -263,12 +290,13 @@ public static class Moves
             // The end of a recording leads nowhere.
             int end = Loops(take) ? take.End : take.End - 9;
             // Every other frame is near enough.
+            float ends = Loops(take) ? 0 : 6 * steady;
             for (int i = take.From; i < end; i += 2)
             {
-                var off = Off(i, want, least);
+                var off = ends + Off(i, want, least - ends);
                 if (off < least) (best, least) = (i, off);
             }
         }
-        return (best, least, Off(feet, want, float.PositiveInfinity));
+        return (best, least, Off(feet, want, float.PositiveInfinity) + (Round[feet] ? 0 : 6 * steady));
     }
 }

@@ -295,7 +295,11 @@ public partial class GunModel
             Position = new(0, 0.002f, -0.016f), Mesh = new BoxMesh { Size = new(0.0365f, 0.039f, 0.0006f) }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             MaterialOverride = new StandardMaterial3D { AlbedoColor = new(0.35f, 0.55f, 0.62f, 0.07f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, Roughness = 0.05f, MetallicSpecular = 0.5f },
         });
-        Glow(new(0, 0, -0.0155f), new(0.0013f, 0.0013f, 0.0003f), new("ff3b2f"));
+        AddChild(new MeshInstance3D
+        {
+            Position = new(0, 0.002f, -0.0155f), Mesh = new QuadMesh { Size = new(0.0365f, 0.039f), CenterOffset = new(0, 0, 0) }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            MaterialOverride = new ShaderMaterial { Shader = GD.Load<Shader>("res://look/dot.gdshader") },
+        });
     }
 
     void DressedScope(Style style)
@@ -322,6 +326,65 @@ public partial class GunModel
             s.Rod(Surface.Glass, new(0, 0, -0.1132f), new(0, 0, -0.1125f), 0.0228f, new("2c3a52"), 32);
         });
         // The eyepiece, which stays when looking through.
-        Tube(0.075f, 0.03f, 0.025f, 0.023f);
+        Fit(this, "eyepiece", style, s =>
+        {
+            s.Tube(G, [new(0, 0, 0.06f), new(0, 0, 0.064f), new(0, 0, Eyepiece - 0.004f), new(0, 0, Eyepiece)], [0.0235f, 0.0262f, 0.0272f, 0.0262f], DarkSteel, 40, false, 1, 0, false);
+            for (int i = 0; i < 24; i++) { float a = i * Mathf.Tau / 24; s.Box(G, new(Mathf.Cos(a) * 0.0268f, Mathf.Sin(a) * 0.0268f, 0.075f), new(0.0016f, 0.003f, 0.013f), Rubber, 0.0006f, 0, false, 0, new Basis(Vector3.Back, a)); }
+            Ring(s, new(0, 0, Eyepiece - 0.001f), LensRadius, 0.0038f, 0.006f, Rubber, 40);
+        });
+        _view = new ShaderMaterial { Shader = GD.Load<Shader>("res://look/scope.gdshader"), RenderPriority = 100 };
+        _view.SetShaderParameter("radius", LensRadius);
+        _reticle.AddChild(new MeshInstance3D { Position = new(0, 0, Eyepiece), Mesh = new QuadMesh { Size = new(1.6f, 1.6f) }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, MaterialOverride = _view, CustomAabb = new(Vector3.One * -3, Vector3.One * 6) });
+    }
+
+    /// <summary>Where a scope ends toward the eye, and how wide its glass is.</summary>
+    public const float Eyepiece = 0.09f;
+    const float LensRadius = 0.0225f;
+    static readonly Dictionary<Shader, Shader> SeenThrough = [];
+    ShaderMaterial? _view;
+    readonly List<ShaderMaterial> _cut = [];
+
+    /// <summary>For the weapon in the player's own hands: what is between a scope's glass and the target is left out while looking through it, the weapon and the arms alike.</summary>
+    public void SeeThrough(IEnumerable<Node3D> arms)
+    {
+        if (_view is null) return;
+        var done = new Dictionary<ShaderMaterial, ShaderMaterial>();
+        foreach (var node in arms.Append(this).SelectMany(n => n.FindChildren("*", nameof(MeshInstance3D), true, false)).Cast<MeshInstance3D>())
+            for (int i = 0; i < node.Mesh.GetSurfaceCount(); i++)
+            {
+                if (node.MaterialOverride is not null || node.Mesh.SurfaceGetMaterial(i) is not ShaderMaterial plain) continue;
+                if (!done.TryGetValue(plain, out var cut))
+                {
+                    done[plain] = cut = (ShaderMaterial)plain.Duplicate();
+                    if (!SeenThrough.TryGetValue(plain.Shader, out var shader)) SeenThrough[plain.Shader] = shader = new Shader { Code = plain.Shader.Code.Replace("void fragment() {", """
+                        uniform vec3 lens_at;
+                        uniform vec3 lens_way;
+                        uniform float lens_wide = 0.0;
+                        void fragment() {
+                            if (lens_wide > 0.0) {
+                                vec3 ray = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz - CAMERA_POSITION_WORLD;
+                                float share = dot(lens_at - CAMERA_POSITION_WORLD, lens_way) / dot(ray, lens_way);
+                                if (share > 0.0 && share < 1.0 && length(CAMERA_POSITION_WORLD + ray * share - lens_at) < lens_wide) discard;
+                            }
+                        """) };
+                    cut.Shader = shader;
+                    _cut.Add(cut);
+                }
+                node.SetSurfaceOverrideMaterial(i, cut);
+            }
+    }
+
+    /// <summary>How settled the eye is behind the glass, and how far a shot has thrown it off, in lens widths.</summary>
+    public void Look(float aim, Vector2 slip)
+    {
+        _view?.SetShaderParameter("aim", aim);
+        _view?.SetShaderParameter("slip", slip);
+        foreach (var cut in _cut)
+        {
+            cut.SetShaderParameter("lens_wide", _reticle.Visible ? LensRadius : 0);
+            if (!_reticle.Visible) continue;
+            cut.SetShaderParameter("lens_at", GlobalTransform * new Vector3(0, 0, Eyepiece));
+            cut.SetShaderParameter("lens_way", -GlobalBasis.Z);
+        }
     }
 }

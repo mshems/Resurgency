@@ -117,6 +117,19 @@ def clip(name):
 def unit(v): return v / np.linalg.norm(v, axis=-1, keepdims=True)
 
 
+def kneel(d):
+    """Sitting on the heel, the way people kneel to shoot: right knee and toes on the ground, left foot flat ahead. The clip only gives the small movements."""
+    small = (d - d.mean(0)) * 0.6
+    q = lambda x, y, z: quaternion((about_up(np.array([y])) @ np.array([[1, 0, 0], [0, np.cos(x), -np.sin(x)], [0, np.sin(x), np.cos(x)]]) @ np.array([[np.cos(z), -np.sin(z), 0], [np.sin(z), np.cos(z), 0], [0, 0, 1]])))[0]
+    at = d.mean(0)
+    at[:3] = 0, -0.45, 0
+    at[10:14] = q(-0.12, 0, -0.05)
+    at[14:24] = np.r_[0.13, 0.085, 0.24, unit(np.array([0.42, -0.55, -0.8])), q(-1.15, -0.1, 0)]
+    at[24:34] = np.r_[-0.13, 0, -0.31, unit(np.array([-0.2, 0.9, -0.4])), q(0, 0.12, 0)]
+    small[:, 14:] = 0
+    return small + at
+
+
 def smooth(x, s):
     """A running average, carried straight on at both ends so that walking on is not mistaken for stopping."""
     r = int(s * 4) + 1
@@ -218,9 +231,9 @@ def leap(t, d):
     k = max(range(len(starts)), key=lambda k: toes[starts[k]:ends[k]].max())
     a, b = starts[k], ends[k]
     lift = np.zeros(len(d)); lift[a:b] = np.maximum(0, d[a:b, 1])
-    lift = np.minimum(lift, np.minimum(d[:, 12], d[:, 22]) + 0.02).clip(0)
-    for c in (1, 12, 22): d[:, c] -= lift
-    d[:, [12, 22]] = d[:, [12, 22]].clip(0)
+    lift = np.minimum(lift, np.minimum(d[:, 15], d[:, 25]) + 0.02).clip(0)
+    for c in (1, 15, 25): d[:, c] -= lift
+    d[:, [15, 25]] = d[:, [15, 25]].clip(0)
     d[:, 37] = (np.arange(len(d)) - a) / (b - a)
     d[a:b, 38:40] = 0
     first, last = max(0, a - 2), min(len(d), b + 26)
@@ -228,7 +241,7 @@ def leap(t, d):
     return d[first:last]
 
 
-data = [clip("Pistol_Idle_Loop"), clip("Crouch_Idle_Loop")] + [describe(t, people[t.who], lean) for t in takes]
+data = [clip("Pistol_Idle_Loop"), kneel(clip("Crouch_Idle_Loop"))] + [describe(t, people[t.who], lean) for t in takes]
 # Everyone stands straight, with feet under the hips, when they stand still.
 for who in TAKES:
     theirs = [d for t, d in zip(takes, data[2:]) if t.who == who]
@@ -239,12 +252,90 @@ for who in TAKES:
         d[:, 1] += np.clip(-0.008 - low, 0, 0.03)
         d[:, [16, 26]] -= behind - 0.02
 data = data[:2] + [leap(t, d) if t.who.endswith("jump") else d for t, d in zip(takes, data[2:])]
+
+
+# ---- Steady going, as loops ----
+
+# What people in the game keep doing for seconds on end: which way (to the right, ahead) and how fast, as Walker asks for it, and whether bent low.
+GAITS = [((0, v), False) for v in (0.9, 1.3, 1.7, 2.1, 2.6, 3.1, 3.5, 4.7)] + [((0, -v), False) for v in (0.9, 1.3, 1.9, 2.5)]
+GAITS += [((v * np.sin(a), v * np.cos(a)), False) for v in (1.3, 1.8, 2.5, 3.1) for a in (0.35, 0.7, np.pi - 0.7, np.pi - 0.35)] + [((v, 0), False) for v in (0.8, 1.4)]
+GAITS += [((0, v), True) for v in (0.9, 1.5)] + [((0, -v), True) for v in (0.8, 1.2)] + [((1.5 * np.sin(a), 1.5 * np.cos(a)), True) for a in (0.5, np.pi - 0.5)] + [((0.9, 0), True)]
+FLIP = np.ones(40)
+FLIP[[0, 3, 7, 8, 11, 12, 34, 36]] = -1
+
+
+def mirrored(d):
+    d = d * FLIP
+    legs = d[:, 14:34] * np.tile([-1, 1, 1, -1, 1, 1, 1, -1, -1, 1], 2)
+    d[:, 14:34] = np.roll(legs, 10, 1)
+    d[:, [38, 39]] = d[:, [39, 38]]
+    d[:, 37] = (d[:, 37] + 0.5) % 1
+    return d
+
+
+COUNTS = np.r_[np.full(3, 2), np.full(3, 1.5), np.full(4, 1), np.full(4, 1), np.full(3, 3), np.full(3, 0.3), np.full(4, 0.6), np.full(3, 3), np.full(3, 0.3), np.full(4, 0.6), np.zeros(6)]
+
+
+def loop(want, low):
+    """One whole stride that ends as it began. Straight ahead or back, the second step is the first one mirrored, so even a short recording holds enough."""
+    want = np.array(want)
+    best = (9e9,)
+    for t, d in zip(takes, data[2:]):
+        if t.who.endswith("jump") or t.who.endswith("low") != low: continue
+        for flip in (False, True):
+            e = mirrored(d) if flip else d
+            speed = np.gradient(e, axis=0)
+            for half in ((True,) if want[0] == 0 else (False,)):
+                other, span = (mirrored(e), range(8, 24)) if half else (e, range(16, 46))
+                fast = np.gradient(other, axis=0)
+                for n in span:
+                    if len(e) < n + 3: continue
+                    i = np.arange(1, len(e) - n - 1)
+                    gap = (((other[i + n] - e[i]) * COUNTS) ** 2).sum(1) + 9 * (((fast[i + n] - speed[i]) * COUNTS) ** 2).sum(1)
+                    total = np.cumsum(np.vstack([np.zeros(40), e]), 0)
+                    square = np.cumsum(np.vstack([np.zeros(40), e ** 2]), 0)
+                    mean = (total[i + n] - total[i]) / n
+                    vary = ((square[i + n] - square[i]) / n - mean ** 2).clip(0)
+                    off = ((mean[:, [34, 35]] - want) ** 2).sum(1)
+                    turning = mean[:, 36] ** 2
+                    # A stride is a whole round of the phase.
+                    steps = np.unwrap(e[:, 37], period=1)
+                    round_ = (steps[i + n] - steps[i] - (0.5 if half else 1)) ** 2
+                    cost = gap + (12 if want[1] > 4 else 3) * off / (0.3 + want @ want * 0.15) + 0.3 * turning + 0.6 * vary[:, [34, 35]].sum(1) + 40 * round_
+                    k = cost.argmin()
+                    if cost[k] < best[0]: best = (cost[k], t.name, flip, half, i[k], n, gap[k], mean[k, 34:36])
+    cost, name, flip, half, i, n, gap, going = best
+    d = data[2:][[t.name for t in takes].index(name)]
+    e = mirrored(d) if flip else d
+    other = mirrored(e) if half else e
+    part = e[i:i + n].copy()
+    gap_ = e[i] - other[i + n]
+    gap_[37:] = 0
+    part += gap_ * (np.arange(n)[:, None] / n - 0.5)
+    whole = np.concatenate([part, mirrored(part)]) if half else part
+    for a, b in ((3, 6), (6, 10), (10, 14), (17, 20), (20, 24), (27, 30), (30, 34)): whole[:, a:b] = unit(whole[:, a:b])
+    whole[:, 36] = 0
+    # Steady means steady.
+    whole[:, 34:36] = whole[:, 34:36].mean(0)
+    print(f"{'low ' if low else ''}{want.round(1)} from {name}{' mirrored' if flip else ''} at {i}, {len(whole)} frames going {whole[0, 34:36].round(2)}, cost {cost:.2f}, gap {gap:.2f}")
+    return whole, (name, i, n), cost
+
+
+tall_loops, low_loops, seen = [], [], set()
+for want, low in GAITS:
+    d, where, cost = loop(want, low)
+    # Nobody was recorded going like that. Walker makes do with the nearest.
+    if where in seen or cost > 1.5 and want[1] < 4: continue
+    seen.add(where)
+    (low_loops if low else tall_loops).append(d)
+print(len(tall_loops), "loops standing and", len(low_loops), "bent low")
+
 for t, d in zip(takes, data[2:]):
     s = np.hypot(d[:, 34], d[:, 35])
     print(f"{t.name} {len(d):4} frames  {s.min():.1f}-{s.max():.1f} m/s  hips {d[:, 1].min():.2f} to {d[:, 1].max():.2f}  feet down {d[:, 38].mean():.2f} {d[:, 39].mean():.2f}")
+data = data[:2] + tall_loops + low_loops + data[2:]
 frames = np.concatenate(data)
 assert np.abs(frames).max() < 8 and np.isfinite(frames).all()
 with open(sys.argv[3], "wb") as out:
-    out.write(struct.pack("<iiii", len(data), *(sum(t.who.endswith(k) for t in takes) for k in ("low", "jump")), frames.shape[1]) + np.array([len(d) for d in data], "<i4").tobytes() + np.round(frames * 4000).astype("<i2").tobytes())
+    out.write(struct.pack("<iiiiii", len(data), *(sum(t.who.endswith(k) for t in takes) for k in ("low", "jump")), len(tall_loops), len(low_loops), frames.shape[1]) + np.array([len(d) for d in data], "<i4").tobytes() + np.round(frames * 4000).astype("<i2").tobytes())
 print(len(frames), "frames of", frames.shape[1], "numbers")
-np.savez("/tmp/w/bake.npz", **{f"{i:03d}": d for i, d in enumerate(data)})

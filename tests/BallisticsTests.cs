@@ -267,6 +267,42 @@ public class BallisticsTests
         Assert.True(steps >= 8 && gone > 2 && slid < 0.12f * gone, $"slid {slid:0.00} m of {gone:0.00} in {steps} steps");
     }
 
+    /// <summary>Everyone else's footsteps are heard once for each foot that comes down, when it does.</summary>
+    [Theory]
+    [InlineData(1, 0, false, false)]
+    [InlineData(1, 0, true, false)]
+    [InlineData(-1, 0, false, false)]
+    [InlineData(0, 1, false, false)]
+    [InlineData(0, -1, false, false)]
+    [InlineData(1, 0, false, true)]
+    [InlineData(-1, 0, false, true)]
+    [InlineData(0, 1, false, true)]
+    public void StepsAreHeardWhenFeetLand(float forward, float right, bool sprint, bool crouched)
+    {
+        var m = Rifleman.Movement;
+        const float dt = 1 / 60f;
+        List<float> heard = [], landed = [];
+        bool[] was = [true, true];
+        float before = 0, turned = 0, t = 0;
+        foreach (var pose in Going(_ => new() { Forward = forward, Right = right, Sprint = sprint, Stance = crouched ? Stance.Crouch : Stance.Stand }, 8))
+        {
+            t += dt;
+            bool settled = t > 2;
+            if (settled) turned += MathF.IEEERemainder(pose.Stride - before, MathF.Tau);
+            if (settled && Steps.Landed(before, pose)) heard.Add(t);
+            before = pose.Stride;
+            for (int i = 0; i < 2; i++)
+            {
+                bool down = Hitbox.Foot(pose, m, i == 0 ? 1 : -1).Down;
+                if (settled && down && !was[i]) landed.Add(t);
+                was[i] = down;
+            }
+        }
+        Assert.InRange(heard.Count, turned / MathF.PI - 1.1f, turned / MathF.PI + 1.1f);
+        float late = landed.Average(l => heard.Min(h => MathF.Abs(h - l)));
+        Assert.True(landed.Count > 10 && late < 0.07f, $"{late * 1000:0} ms off on average, {heard.Count} heard, {landed.Count} landed");
+    }
+
     /// <summary>Standing still, the feet stay where they are while someone looks round a little, and follow when they turn away.</summary>
     [Fact]
     public void FeetStayUntilTheBodyTurnsAway()
@@ -279,7 +315,7 @@ public class BallisticsTests
         Assert.True(turned.Steps.Right.Length() < 0.1f && turned.Steps.Left.Length() < 0.1f, "feet end up under the body");
     }
 
-    /// <summary>In the air the legs follow a recorded jump, and they are back in the stance soon after landing.</summary>
+    /// <summary>In the air the legs follow a recorded jump, or hold a long stride at a run, and they are back in the stance soon after landing.</summary>
     [Theory, InlineData(0), InlineData(1)]
     public void JumpsFollowARecordingAndLand(float forward)
     {
@@ -287,7 +323,8 @@ public class BallisticsTests
         Pose[] did = [.. Going(t => new() { Forward = t < 2 ? forward : 0, Jump = t is > 1 and < 1.1f }, 4)];
         var aloft = did.Where(p => !p.Grounded).ToArray();
         Assert.True(aloft.Length > 20);
-        Assert.All(aloft[15..], p => Assert.True(p.Steps.Leaping > 0.9f));
+        if (forward == 0) Assert.All(aloft[15..], p => Assert.True(p.Steps.Leaping > 0.9f));
+        else Assert.All(aloft[15..], p => Assert.InRange(MathF.Abs(Hitbox.Foot(p, m, 1).Ball.Z - Hitbox.Foot(p, m, -1).Ball.Z), 0.5f, 1.4f));
         Assert.All(did, p => Assert.All(Hitbox.Parts(p, m), part => Assert.True(part.Centre.Y > p.Position.Y)));
         Assert.Equal(0, did[^1].Steps.Leaping);
     }
