@@ -270,6 +270,8 @@ public partial class GunView : Node3D
         var gained = (going - _went).LimitLength(2);
         _went = going;
         _weight.Going -= new Vector3(gained.X * 0.05f, Mathf.Abs(gained.Z) * 0.03f, gained.Z * 0.04f) * heavy;
+        // The muzzle is the far end of it: it lifts as the body sets off, and nods as it stops.
+        _twist.Going += new Vector3(-gained.Z * 1.1f, gained.X * 0.5f, gained.X * 0.9f) * heavy * (1 - g.Aim);
         // Every step lands in the hands, and a little in the head.
         bool real = Body.Any && p.Grounded && p.Vault <= 0 && p.Height > (m.CrouchHeight + m.ProneHeight) / 2;
         var stand = real ? Body.Stand : default;
@@ -330,6 +332,10 @@ public partial class GunView : Node3D
         Head = Head.Lerp(Soft(Played(_necks, stride), 0.05f) * new Vector3(1, 1, 0.5f) * (0.75f * walking * Sway * (1 - 0.7f * Ease(g.Aim))), 1 - Mathf.Exp(-dt * 20));
         float pace = _going, beat = Mathf.Sin(stride), late = Mathf.Sin(stride - 0.6f), fall = Mathf.Cos(stride * 2), fallLate = Mathf.Cos(stride * 2 - 0.9f);
         var bob = new Vector3(beat * (0.011f + 0.022f * low), -(fall * 0.5f + 0.5f) * (0.011f + 0.02f * low), late * late * 0.014f * low) * pace * loose;
+        // Walking, the weight of it goes from hand to hand: it swings and rolls across with each pair of steps, a moment behind them, and its muzzle dips as each foot lands.
+        float walk = Mathf.Min(1, pace * 1.3f) * (1 - low) * loose, land = Mathf.Pow(0.5f + 0.5f * Mathf.Cos(stride * 2 - 0.5f), 1.8f);
+        bob += new Vector3(Mathf.Sin(stride - 0.45f) * 0.007f, 0.003f - land * 0.0095f, late * late * 0.007f) * walk;
+        var carried = new Vector3(0.007f - land * 0.024f, Mathf.Sin(stride - 0.8f) * 0.022f, Mathf.Sin(stride - 1) * 0.034f) * walk;
         // Never still: slow breaths with smaller drifts on top that do not line up.
         var breath = new Vector3(Mathf.Sin(_time * 0.9f) * 0.0012f + Mathf.Sin(_time * 0.37f + 1) * 0.001f, Mathf.Sin(_time * 1.7f) * 0.0022f + Mathf.Sin(_time * 0.53f) * 0.0008f, 0) * loose;
         // Sprinting, the arms pump: the weapon swings across the body with each pair of steps, out and back as it goes, and drops hard on every footfall.
@@ -341,7 +347,7 @@ public partial class GunView : Node3D
         _crawl = Mathf.Lerp(_crawl, p.Grounded ? prone * Mathf.Clamp(p.Speed / Mathf.Max(0.1f, m.ProneSpeed), 0, 1) : 0, 1 - Mathf.Exp(-dt * 8));
         float reach = Mathf.Sin(p.Stride), plant = Mathf.Abs(Mathf.Cos(p.Stride)), crawl = _crawl * (1 - aim * 0.75f);
         bob += new Vector3(reach * 0.034f, -plant * 0.02f - 0.012f, plant * 0.02f) * crawl + new Vector3(-0.006f, -0.014f, 0.012f) * prone * loose;
-        var drag = new Vector3(-0.05f * plant, 0.09f * reach, 0.2f * reach) * crawl + new Vector3(0, 0, -0.07f) * prone * loose + pump;
+        var drag = new Vector3(-0.05f * plant, 0.09f * reach, 0.2f * reach) * crawl + new Vector3(0, 0, -0.07f) * prone * loose + pump + carried;
         // Going down, the elbows come in and the gun tips over and hangs back; getting up, the legs push and the muzzle drops behind. Crouched, it stays tucked in.
         // In a lean the head goes first and the gun rolls over after it, never quite as far.
         float fold = Mathf.Abs(_sink), crouched = Mathf.Clamp((m.StandHeight - p.Height) / Mathf.Max(0.01f, m.StandHeight - m.CrouchHeight), 0, 1) * (1 - prone) * (1 - low), trailing = p.Lean - _leaned;
