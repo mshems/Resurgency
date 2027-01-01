@@ -138,7 +138,8 @@ public class SkirmishTests
         Assert.Equal(1, a.Me.Kills);
 
         b.ChangeSide();
-        s.Until(() => b.Me.Team == 1 && b.Me.Alive && a.Players.Values.Count(p => p.Team == 2) == 6 && a.Players.Values.Count(p => p.Team == 1) == 6);
+        // Ben hears of it first. Until Ana does too, her old list also shows six on each side.
+        s.Until(() => b.Me.Team == 1 && b.Me.Alive && a.Players[b.Me.Id].Team == 1 && a.Players.Values.Count(p => p.Team == 2) == 6 && a.Players.Values.Count(p => p.Team == 1) == 6);
         Assert.Equal(6, a.Players.Values.Count(p => p.Team == 2 && p.IsBot));
         // Now they are friends.
         var health = b.Me.Health;

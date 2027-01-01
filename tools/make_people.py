@@ -240,16 +240,50 @@ hand = W[:, [i for i, b in enumerate(BONES) if any(k in b for k in ("wrist", "me
 mats = pose(body)
 cloth, cloth_w, cloth_tri, cloth_uv, hidden = wear("outfit_male_casualsuit03", body)
 cloth_p = bend(cloth, cloth_w, mats)
-# The shirt tail is tucked in, because a belt and pouches go over it.
 is_shirt = np.zeros(len(cloth), bool)
 for q in shirt(cloth_tri, cloth_uv): is_shirt[np.unique(q[..., 0])] = True
-low = np.clip((1.08 - cloth_p[:, 1]) / 0.2, 0, 1) * is_shirt * (np.abs(cloth_p[:, 0]) < 0.24)
-cloth_p[:, 0] *= 1 - 0.2 * low; cloth_p[:, 2] *= 1 - 0.28 * low
-cloth_p[:, 1] += low ** 2 * 0.05
 # A leaner waist than the body model's, since armor and pouches add their own bulk.
 slim = np.clip((cloth_p[:, 1] - 0.8) / 0.15, 0, 1) * np.clip((1.36 - cloth_p[:, 1]) / 0.16, 0, 1) * (np.abs(cloth_p[:, 0]) < 0.24) * (1 - cloth_w @ TO_GAME[:, [4, 5, 6, 7, 8, 9]].sum(1))
 cloth_p[:, 0] *= 1 - 0.09 * slim; cloth_p[:, 2] *= 1 - 0.16 * slim
-keep("clothes", cloth_p, cloth_w, cloth_tri, cloth_uv * [1, -1] + [0, 1])
+
+# Where jacket meets trousers they have to move as one, or every turn of the hips opens a slit between them.
+# Heights here are of the body in the game, which has longer legs: see Raised in game/scripts/look/Model.cs.
+HEM, WAIST, BEND = 0.895, 1.035, 1.17
+high = np.interp(cloth_p[:, 1], [0, 0.075, 0.466, 0.86, 1.3, 2], [0, 0.072, 0.491, 0.91, 1.3, 2])
+lowered = lambda y: np.interp(y, [0, 0.072, 0.491, 0.91, 1.3, 2], [0, 0.075, 0.466, 0.86, 1.3, 2])
+ease01 = lambda v, a, b: (lambda t: t * t * (3 - 2 * t))(np.clip((v - a) / (b - a), 0, 1))
+trunk_ = np.abs(cloth_p[:, 0]) < 0.24
+PELVIS = np.eye(len(BONES))[BONES.index("spine05")]
+legs_ = TO_GAME[:, [10, 13]].sum(1) > 0
+# The waistband is stiff: thighs pull on trousers from below it.
+up = (ease01(high, 0.89, 0.985) * ~is_shirt)[:, None]
+cloth_w = cloth_w * (1 - up) + PELVIS * up
+tail = is_shirt & trunk_ & (high < BEND)
+first = high[tail].min()
+# The jacket hangs over the trousers, down to the hem.
+high[tail] = np.where(high[tail] < 1, 1 - (1 - high[tail]) * (1 - HEM) / (1 - first), high[tail])
+cloth_p[tail, 1] = lowered(high[tail])
+inner = np.where(~is_shirt & (high > 0.84))[0]
+def round_(p): return np.arctan2(p[:, 0], -(p[:, 2] + 0.018)), np.hypot(p[:, 0], p[:, 2] + 0.018)
+turn_, far_ = round_(cloth_p[inner])
+for i in np.where(tail)[0]:
+    (t,), (r,) = round_(cloth_p[i:i + 1])
+    near = (np.abs(np.angle(np.exp(1j * (turn_ - t)))) < 0.3) & (np.abs(high[inner] - min(high[i], 0.98)) < 0.03)
+    # Clear of what is under it, a little wider at the hem, drawn in by the belt and loose again over it.
+    want = far_[near].max() + 0.008 + 0.008 * (1 - ease01(high[i], HEM, 0.98)) + 0.012 * ease01(high[i], 1.03, 1.07)
+    by = 1 + (1 - ease01(high[i], 1.06, BEND)) * (want / r - 1)
+    cloth_p[i, 0] *= by; cloth_p[i, 2] = (cloth_p[i, 2] + 0.018) * by - 0.018
+# Over the trousers it moves just as they do; at the belt, with the hips alone; and above it the back bends.
+tree = cKDTree(np.c_[cloth_p[inner, 0], high[inner], cloth_p[inner, 2]])
+far, at = tree.query(np.c_[cloth_p[tail, 0], high[tail], cloth_p[tail, 2]], k=4)
+share = 1 / np.maximum(far, 1e-4) ** 2; share /= share.sum(1, keepdims=True)
+under = (cloth_w[inner][at] * share[..., None]).sum(1)
+stiff, free = ease01(high[tail], 0.96, 1)[:, None], ease01(high[tail], WAIST, BEND)[:, None]
+own = cloth_w[tail] * ~legs_; own /= np.maximum(own.sum(1, keepdims=True), 1e-9)
+cloth_w[tail] = (under * (1 - stiff) + PELVIS * stiff) * (1 - free) + own * free
+of_shirt = is_shirt[cloth_tri[..., 0]].all(1)
+keep("jacket", cloth_p, cloth_w, cloth_tri[of_shirt], cloth_uv * [1, -1] + [0, 1])
+keep("trousers", cloth_p, cloth_w, cloth_tri[~of_shirt], cloth_uv * [1, -1] + [0, 1])
 shoe, shoe_w, shoe_tri, shoe_uv, _ = wear("shoes_shoes02", body)
 
 # ---- One texture for all that is not cloth: head, hands, eyes and boots, each in its own part of the square ----
