@@ -370,12 +370,33 @@ def loop(want, low):
     return whole, (name, i, n), cost
 
 
+def slower(d, least):
+    """Some were recorded scurrying: three and more small steps a second. The same stride taken slower and longer, as someone in no panic takes it, covering the same ground."""
+    k = min(1.5, least / len(d))
+    if k <= 1.02: return d
+    n = int(round(len(d) * k))
+    at = np.arange(n) * len(d) / n
+    a, b, t = at.astype(int), (at.astype(int) + 1) % len(d), (at % 1)[:, None]
+    out = d[a] * (1 - t) + d[b] * t
+    # What turns is kept whole, what counts up is not averaged across its wrap, and a foot is down or not.
+    for i, j in ((3, 6), (6, 10), (10, 14), (17, 20), (20, 24), (27, 30), (30, 34)):
+        flip = np.sign((d[a, i:j] * d[b, i:j]).sum(1, keepdims=True)) if j - i == 4 else 1
+        out[:, i:j] = unit(d[a, i:j] * (1 - t) + d[b, i:j] * flip * t)
+    out[:, 37] = (d[a, 37] + ((d[b, 37] - d[a, 37] + 0.5) % 1 - 0.5) * t[:, 0]) % 1
+    out[:, 38:40] = d[np.round(at).astype(int) % len(d), 38:40]
+    out[:, [14, 16, 24, 26]] *= len(out) / len(d)
+    print(f"  taken slower: {len(d)} to {len(out)} frames")
+    return out
+
+
 tall_loops, low_loops, seen = [], [], set()
 for want, low in GAITS:
     d, where, cost = loop(want, low)
     # Nobody was recorded going like that. Walker makes do with the nearest.
     if where in seen or cost > 1.5: continue
     seen.add(where)
+    # Sidesteps are quick by nature, and were recorded at a fair pace.
+    if abs(want[0]) < 0.5: d = slower(d, 28)
     (low_loops if low else tall_loops).append(d)
     # Going left is going right in a mirror.
     if abs(want[0]) > 0.01: (low_loops if low else tall_loops).append(mirrored(d.copy()))
