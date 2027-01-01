@@ -340,6 +340,9 @@ public static class People
         }
     }
 
+    /// <summary>The close-fitting end of a glove.</summary>
+    static readonly Color Knit = new("37332b");
+
     /// <summary>A gloved hand that can go from the first shape to the others.</summary>
     static ArrayMesh Hand(Style style, string[] shapes)
     {
@@ -388,7 +391,7 @@ public static class People
         var middle = near.Aggregate(Vector3.Zero, (a, b) => a + b) / near.Length;
         const int around = 26;
         Vector3 Way(float a) => new(Mathf.Sin(a), 0, -Mathf.Cos(a));
-        float Far(float a) => near.Max(p => (p - middle).Dot(Way(a))) * 0.97f;
+        float Far(float a) => near.Max(p => (p - middle).Dot(Way(a))) * 1.03f;
         Vector3 At(int i) => middle with { Y = y } + Way(i * Mathf.Tau / around) * Far(i * Mathf.Tau / around);
         for (int i = 0; i < around; i++)
         {
@@ -417,13 +420,25 @@ public static class People
             case 0: s.Ready(Surface.Garment, Model.Of("upper" + side), cloth, null, 0, p => p with { Y = p.Y * 1.07f }, false); break;
             case 1:
                 // The model's sleeve stops short of its own hand, and here the hand is a separate piece further on.
-                s.Ready(Surface.Garment, Model.Of("fore" + side), cloth, null, 0, p => p with { Y = 0.135f - (0.14f - p.Y) * 1.25f }, false);
-                if (side == "L") Watch(s, [.. Model.Of("foreL").At.Select(p => p with { Y = 0.135f - (0.14f - p.Y) * 1.25f })], -0.098f);
+                // Its cuff draws in round the wrist.
+                static Vector3 Worn(Vector3 p)
+                {
+                    float y = 0.135f - (0.14f - p.Y) * 1.25f, close = 1 - 0.08f * Mathf.SmoothStep(-0.1f, -0.145f, y);
+                    return new(p.X * close, y, p.Z * close);
+                }
+                s.Ready(Surface.Garment, Model.Of("fore" + side), cloth, null, 0, Worn, false);
+                // The glove goes on up the arm, so that a bent wrist shows more glove and never an empty sleeve.
+                s.Tube(Surface.Cloth, [new(0, -0.05f, 0), new(0, -0.1f, 0), new(0, -0.135f, 0)], [0.02f, 0.025f, 0.0255f], Knit, 18);
+                if (side == "L") Watch(s, [.. Model.Of("foreL").At.Select(Worn)], -0.098f);
                 break;
             default:
                 // The right hand can pull the trigger or open; the left can close round a magazine, open, or pinch.
-                node.AddChild(new MeshInstance3D { Mesh = Hand(style, side == "R" ? ["gripR", "pullR", "openR"] : ["gripL", "holdL", "openL", "pinchL"]), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-                return node;
+                var wrist = side == "R" ? new Vector3(0.026f, 0.0083f, 0.066f) : new Vector3(-0.0405f, -0.0295f, 0.0495f);
+                var ahead = (side == "R" ? new Vector3(-0.05f, -0.12f, -1) : new Vector3(0.62f, 0.1f, -0.8f)).Normalized();
+                var across = ahead.Cross(Vector3.Up).Normalized();
+                s.Blob(Surface.Cloth, wrist, side == "R" ? new(0.0225f, 0.0315f, 0.026f) : new(0.0315f, 0.0225f, 0.026f), Knit, 0, 20, 12, new Basis(across, across.Cross(ahead), -ahead));
+                node.AddChild(new MeshInstance3D { Mesh = Hand(style, side == "R" ? ["gripR", "pullR", "openR", "holdR"] : ["gripL", "holdL", "openL", "pinchL"]), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+                break;
         }
         s.AddTo(node, style, moves: true, shadow: false);
         return node;

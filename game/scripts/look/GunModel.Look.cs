@@ -23,7 +23,7 @@ public partial class GunModel
         Color metal = Steel, dark = DarkSteel, fit = tint.Darkened(0.12f) with { A = 0 }, worn = Worn;
         const Surface G = Surface.Weapon;
         var key = $"{style.Name}/{w.BarrelMm}/{w.Look.GuardMm}/{w.Look.StockMm}/{w.Look.MagazineMm}/{w.Look.Tint}/{w.Look.Make}/{optic}";
-        Guard = Guard with { Z = front - guard * 0.55f };
+        Guard = new(0.01f, w.Look.Make == Make.Belt ? -0.094f : -0.084f, front - guard * 0.55f);
         (Muzzle, Butt) = (front - barrel, 0.14f + stock);
         // A box of belt is taken by its side.
         if (w.Look.Make == Make.Belt) Well = new(-0.056f, -0.175f, -0.03f);
