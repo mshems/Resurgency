@@ -389,7 +389,7 @@ def timed(d, lands):
 
 
 # The library jog bounds along at two long steps a second. Someone running at the game's pace takes nearer three shorter ones: the clip is played quicker and its steps kept shorter to match.
-tall_loops.append(timed(stride("Jog_Fwd_Loop", 0.95, 1.63), 0.825))
+tall_loops.append(timed(stride("Jog_Fwd_Loop", 0.83, 1.85), 0.825))
 # Nobody was recorded backing away in a hurry either. A jog run backwards is close to it: short quick steps onto the toes, with the body more upright.
 back = stride("Jog_Fwd_Loop", 0.75)[::-1].copy()
 back[:, 3:6] = unit(back[:, 3:6] * [1, 1, 0.3])
@@ -399,7 +399,7 @@ back[:, 1] += 0.06
 back[:, 35] *= -0.5
 back[:, 37] = (1 - back[:, 37]) % 1
 tall_loops.append(timed(back, 0.69))
-tall_loops.append(timed(stride("Sprint_Loop", 1.18), 0.825))
+tall_loops.append(timed(stride("Sprint_Loop", 0.95, 1.67), 0.825))
 print(len(tall_loops), "loops standing and", len(low_loops), "bent low")
 
 for t, d in zip(takes, data[2:]):

@@ -433,7 +433,7 @@ public static class Hitbox
             // Steps recorded going one way are not bent round into steps the other way: until the legs have caught up with a change of mind, they go as they were.
             known *= Smooth((Vector3.Dot(going, way) / speed - 0.1f) / 0.6f);
             if (known <= 0) return stand;
-            var longer = going / speed * Math.Clamp(speed / (theirs * Steps.Quicker(speed, theirs)), 0.4f, 1.25f);
+            var longer = going / speed * Math.Clamp(speed / (theirs * Steps.Quicker(speed, theirs)), 0.4f, 1.9f);
             Vector3 Fit(Vector3 ankle) => ankle + Vector3.Dot(ankle, way) * (longer - way) * known;
             stand.Right = stand.Right with { Ankle = Fit(stand.Right.Ankle) };
             stand.Left = stand.Left with { Ankle = Fit(stand.Left.Ankle) };
