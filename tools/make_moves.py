@@ -115,7 +115,7 @@ def clip(name):
     return np.concatenate(keep + [np.zeros((frames, 4)), np.ones((frames, 2))], 1)
 
 
-def stride(name, quicker=1.0):
+def stride(name, quicker=1.0, shorter=1.35):
     """A looping clip of going ahead on the spot, as one whole stride with how fast the ground passes under it. Played slower by "quicker", which sim/Steps.cs makes up for."""
     clip_ = next(a for a in doc["animations"] if a["name"] == name)
     long = max(doc["accessors"][s["input"]]["max"][0] for s in clip_["samplers"])
@@ -148,8 +148,8 @@ def stride(name, quicker=1.0):
     print(f"{name}: {frames} frames, {speed:.2f} m/s on the spot, right foot down {down[0].mean():.2f}, left {down[1].mean():.2f}, under the body at {under}, hips {hips[:, 1].min():.2f} to {hips[:, 1].max():.2f}, leaning {np.degrees(np.arctan2(-keep[1][:, 2], keep[1][:, 1])).mean():.0f} degrees")
     # The recorded people are slower than the game's, and sim/Steps.cs asks for less than it wants. This clip goes as fast as the game does.
     # Steps are made longer again for how much faster the body goes than the clip says, so they are kept that much shorter here: feet then pass under the body as fast as the ground does.
-    for foot in (keep[4], keep[7]): foot[:, 2] /= 1.35
-    return np.concatenate(keep + [np.zeros((frames, 1)), np.full((frames, 1), speed / 1.35), np.zeros((frames, 1)), phase[:, None], np.stack(down, 1).astype(float)], 1)
+    for foot in (keep[4], keep[7]): foot[:, 2] /= shorter
+    return np.concatenate(keep + [np.zeros((frames, 1)), np.full((frames, 1), speed / shorter), np.zeros((frames, 1)), phase[:, None], np.stack(down, 1).astype(float)], 1)
 
 
 # ---- Recordings ----
@@ -388,7 +388,8 @@ def timed(d, lands):
     return d
 
 
-tall_loops.append(timed(stride("Jog_Fwd_Loop", 1.15), 0.825))
+# The library jog bounds along at two long steps a second. Someone running at the game's pace takes nearer three shorter ones: the clip is played quicker and its steps kept shorter to match.
+tall_loops.append(timed(stride("Jog_Fwd_Loop", 0.95, 1.63), 0.825))
 # Nobody was recorded backing away in a hurry either. A jog run backwards is close to it: short quick steps onto the toes, with the body more upright.
 back = stride("Jog_Fwd_Loop", 0.75)[::-1].copy()
 back[:, 3:6] = unit(back[:, 3:6] * [1, 1, 0.3])
