@@ -349,7 +349,8 @@ public sealed class Walker
         // Going down on a knee and getting up, feet slip to where they will be.
         if (speed < 0.3f && p.Height < m.StandHeight - 0.02f && p.Height > m.CrouchHeight + 0.01f) foot.Put = Vector3.Lerp(foot.Put, bare with { Y = 0 }, 1 - MathF.Exp(-13 * dt));
         var off = (foot.Put - bare) with { Y = 0 };
-        const float most = 0.4f;
+        // Setting off, a foot left behind comes along sooner than one that stands its ground: nobody starts a run with a split.
+        float most = float.Lerp(0.4f, 0.2f, Math.Clamp((speed - 0.5f) / 2, 0, 1));
         if (off.Length() > most)
         {
             // It cannot reach any more, so it drags along.
