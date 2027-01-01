@@ -42,7 +42,7 @@ public static class Vehicles
         s.Dyed = false;
         // Windows: glass, or black holes where it has burnt out.
         var pane = burnt ? new Color("0c0a09") : Glass;
-        var glass = burnt ? Surface.Ware : Surface.Glass;
+        var glass = burnt ? Surface.Ware : Surface.Screen;
         float ty = top - 0.07f, by = belt + 0.02f, off = 0.012f;
         void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d)
         {
@@ -77,8 +77,8 @@ public static class Vehicles
             s.Box(Surface.Ware, new(0, belt - 0.27f, z - e * 0.012f), new(w * 1.06f, 0.14f, 0.02f), Dark, 0.005f);
             for (int i = 0; i < 4 && e > 0; i++) s.Box(Surface.Ware, new(0, belt - 0.325f + i * 0.035f, z), new(w * 1.04f, 0.01f, 0.012f), Chrome, 0.002f);
             foreach (int side in new[] { -1, 1 })
-                if (e > 0) { s.Blob(Surface.Glass, new(side * w * 0.72f, belt - 0.27f, z - 0.02f), new(0.095f, 0.085f, 0.04f), new("d9d6c6"), 0.1f, 14, 7); s.Tube(Surface.Ware, [new(side * w * 0.72f, belt - 0.27f, z - 0.05f), new(side * w * 0.72f, belt - 0.27f, z)], [0.11f], Chrome, 16); }
-                else s.Box(Surface.Glass, new(side * w * 0.74f, belt - 0.24f, z + 0.01f), new(0.25f, 0.12f, 0.03f), new("7a1d16"), 0.01f);
+                if (e > 0) { s.Blob(Surface.Screen, new(side * w * 0.72f, belt - 0.27f, z - 0.02f), new(0.095f, 0.085f, 0.04f), new("d9d6c6"), 0.1f, 14, 7); s.Tube(Surface.Ware, [new(side * w * 0.72f, belt - 0.27f, z - 0.05f), new(side * w * 0.72f, belt - 0.27f, z)], [0.11f], Chrome, 16); }
+                else s.Box(Surface.Screen, new(side * w * 0.74f, belt - 0.24f, z + 0.01f), new(0.25f, 0.12f, 0.03f), new("7a1d16"), 0.01f);
             s.Box(Surface.Ware, new(0, low + 0.16f, z + e * 0.035f), new(0.42f, 0.1f, 0.01f), new("d3cba9"), 0.002f);
         }
         if (burnt) s.Box(Surface.Panel, new(0.05f, belt + 0.06f, l * 0.67f), new(w * 1.55f, 0.03f, l * 0.5f), new("8a5a40"), 0.01f, 1, false, 0, new Basis(Vector3.Right, 0.16f) * new Basis(Vector3.Back, 0.07f));
@@ -100,7 +100,7 @@ public static class Vehicles
         s.Box(Surface.Panel, new(0, h * 0.53f, -l + 0.035f), new(w * 1.92f, h * 0.8f, 0.04f), Colors.White, 0.03f, 0.4f);
         s.Box(Surface.Panel, new(0, belt * 0.6f, l - 0.05f), new(w * 1.82f, belt * 0.62f, 0.06f), Colors.White, 0.03f, 0.36f);
         s.Dyed = false;
-        void Pane(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 n) => s.Skin(Surface.Glass, [[a + n * 0.015f, d + n * 0.015f], [b + n * 0.015f, c + n * 0.015f]], Glass, (a + c) / 2 - n * 3);
+        void Pane(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 n) => s.Skin(Surface.Screen, [[a + n * 0.015f, d + n * 0.015f], [b + n * 0.015f, c + n * 0.015f]], Glass, (a + c) / 2 - n * 3);
         Pane(new(-w * 0.86f, belt + 0.1f, l - 0.4f), new(w * 0.86f, belt + 0.1f, l - 0.4f), new(w * 0.8f, h - 0.14f, l - 0.96f), new(-w * 0.8f, h - 0.14f, l - 0.96f), new Vector3(0, 0.6f, 0.8f));
         foreach (int side in new[] { -1, 1 })
         {
@@ -111,8 +111,8 @@ public static class Vehicles
             s.Box(Surface.Ware, new(side * (w + 0.01f), belt * 0.62f, 0), new(0.02f, 0.06f, l * 1.8f), Dark, 0.006f);
             s.Box(Surface.Ware, new(side * (w + 0.06f), belt + 0.2f, l - 0.75f), new(0.1f, 0.24f, 0.05f), Dark, 0.02f);
             foreach (float z in new[] { l * 0.66f, -l * 0.58f }) { s.Tube(Surface.Ware, [new(side * (w - 0.25f), r + 0.04f, z), new(side * (w + 0.004f), r + 0.04f, z)], [0.41f], Dark, 20); Wheel(s, side * (w + 0.005f), r, z, r, false); }
-            s.Blob(Surface.Glass, new(side * w * 0.73f, belt * 0.68f, l - 0.02f), new(0.11f, 0.1f, 0.04f), new("d9d6c6"), 0.1f, 14, 7);
-            s.Box(Surface.Glass, new(side * w * 0.86f, belt * 0.8f, -l + 0.005f), new(0.12f, 0.3f, 0.03f), new("7a1d16"), 0.01f);
+            s.Blob(Surface.Screen, new(side * w * 0.73f, belt * 0.68f, l - 0.02f), new(0.11f, 0.1f, 0.04f), new("d9d6c6"), 0.1f, 14, 7);
+            s.Box(Surface.Screen, new(side * w * 0.86f, belt * 0.8f, -l + 0.005f), new(0.12f, 0.3f, 0.03f), new("7a1d16"), 0.01f);
             Pane(new(side * 0.06f, belt + 0.1f, -l + 0.01f), new(side * w * 0.82f, belt + 0.1f, -l + 0.01f), new(side * w * 0.8f, h - 0.25f, -l + 0.01f), new(side * 0.06f, h - 0.25f, -l + 0.01f), Vector3.Forward);
         }
         foreach (int e in new[] { -1, 1 }) s.Box(Surface.Ware, new(0, 0.36f, e * (l - 0.01f)), new(w * 1.96f, 0.17f, 0.12f), Dark, 0.03f);
@@ -140,19 +140,19 @@ public static class Vehicles
             if (i == n) break;
             foreach (int side in new[] { -1, 1 })
             {
-                if (!burnt && (i * 5 + side) % 7 != 0) s.Box(Surface.Glass, new(side * (w - 0.035f), (belt + h - 0.5f) / 2, z + (l - 0.08f) / n), new(0.012f, h - 0.5f - belt, 2 * (l - 0.08f) / n - 0.08f), new("2b3634"), 0.001f);
+                if (!burnt && (i * 5 + side) % 7 != 0) s.Box(Surface.Screen, new(side * (w - 0.035f), (belt + h - 0.5f) / 2, z + (l - 0.08f) / n), new(0.012f, h - 0.5f - belt, 2 * (l - 0.08f) / n - 0.08f), new("2b3634"), 0.001f);
                 s.Box(Surface.Ware, new(side * w * 0.55f, belt + 0.18f, z + 0.3f), new(w * 0.7f, 0.6f, 0.07f), burnt ? new("3a2f28") : new("6a3a2c"), 0.02f, 0, false, 0, new Basis(Vector3.Right, -0.12f));
             }
         }
         s.Block(Surface.Ware, new(-w + 0.08f, belt - 0.03f, -l + 0.1f), new(w - 0.08f, belt + 0.01f, l - 0.1f), Dark, 0.002f);
         s.Block(Surface.Ware, new(-w + 0.1f, h - 0.5f, -l + 0.1f), new(w - 0.1f, h - 0.47f, l - 0.1f), new("2c2825"), 0.002f);
-        if (!burnt) s.Box(Surface.Glass, new(0, (belt + h - 0.5f) / 2, l - 0.05f), new(w * 1.84f, h - 0.52f - belt, 0.015f), new("263130"), 0.002f);
+        if (!burnt) s.Box(Surface.Screen, new(0, (belt + h - 0.5f) / 2, l - 0.05f), new(w * 1.84f, h - 0.52f - belt, 0.015f), new("263130"), 0.002f);
         s.Box(Surface.Panel, new(0, (belt + h - 0.5f) / 2, l - 0.05f), new(0.07f, h - 0.5f - belt, 0.05f), burnt ? new("6e5747") : new("cfc5ae"), 0.01f, wear);
         foreach (int side in new[] { -1, 1 })
         {
             foreach (float z in new[] { l * 0.58f, -l * 0.5f }) { s.Tube(Surface.Ware, [new(side * (w - 0.35f), r + 0.04f, z), new(side * (w + 0.006f), r + 0.04f, z)], [0.57f], Dark, 22); Wheel(s, side * (w + 0.008f), burnt ? r * 0.7f : r, z, r, burnt); }
             s.Box(Surface.Ware, new(side * (w + 0.008f), belt - 0.12f, 0), new(0.014f, 0.07f, l * 1.94f), burnt ? Ash : new("7c3a2a"), 0.002f);
-            s.Blob(burnt ? Surface.Ware : Surface.Glass, new(side * w * 0.74f, low + 0.42f, l - 0.01f), new(0.13f, 0.13f, 0.04f), burnt ? Dark : new("d9d6c6"), 0, 14, 7);
+            s.Blob(burnt ? Surface.Ware : Surface.Screen, new(side * w * 0.74f, low + 0.42f, l - 0.01f), new(0.13f, 0.13f, 0.04f), burnt ? Dark : new("d9d6c6"), 0, 14, 7);
         }
         // The door, on the right-hand side.
         s.Box(Surface.Ware, new(w + 0.004f, h * 0.46f, l - 0.75f), new(0.012f, h * 0.7f, 0.85f), Dark, 0.002f);

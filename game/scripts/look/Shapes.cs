@@ -4,7 +4,9 @@ namespace Resurgency.Game;
 
 public enum Surface { Plaster, Concrete, Brick, Planks, Ground, Dirt, Cloth, Metal, Gear, Glass, Glow, Leaf, Weapon, Garment, Face0, Face1, Face2, Face3,
     // For the district, which paints with photographs.
-    Render, Khan, Cement, Panel, Tin, Roller, Board, Flaky, Slats, Heap, Junk, Reed, Trunk, Ware, Front, Sign, Pane, Sail, Frond, Terrain, Earth }
+    Render, Khan, Cement, Panel, Tin, Roller, Board, Flaky, Slats, Heap, Junk, Reed, Trunk, Ware, Front, Sign, Pane, Sail, Frond, Terrain, Earth,
+    // Glass that mirrors the sky under a film of dust.
+    Screen }
 
 /// <summary>
 /// Collects triangles for many simple shapes and turns them into a few meshes, one for each surface and patch of the map.

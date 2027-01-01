@@ -19,6 +19,14 @@ public sealed record Hour
     /// <summary>How brightly haze shines round the sun, and how much thin cloud there is.</summary>
     public float SunGlow { get; init; } = 1;
     public float Cloud { get; init; } = 0.34f;
+    /// <summary>The sunny and the shaded side of heaped cloud.</summary>
+    public string CloudLit { get; init; } = "fff4e2";
+    public string CloudDark { get; init; } = "8f9aa8";
+    /// <summary>What the horizon under a low sun turns to, and how strongly.</summary>
+    public string Ember { get; init; } = "ff9a4a";
+    public float EmberPower { get; init; }
+    /// <summary>How far off the sun still throws shadows, on high quality.</summary>
+    public float ShadowReach { get; init; } = 120;
     public float Exposure { get; init; } = 1;
     public required string Fog { get; init; }
     public required float FogDensity { get; init; }
@@ -56,14 +64,16 @@ public sealed class Style
     {
         ["day"] = new()
         {
-            Height = 33, Sun = "ffe2ba", SunPower = 3, Top = "4f86b4", Horizon = "dcd3bd", GroundHorizon = "d9c19a", Ground = "8a7455", Hills = "8d7c66",
+            Height = 33, Sun = "ffe2ba", SunPower = 3.3f, Top = "3f79b0", Horizon = "dcd3bd", GroundHorizon = "d9c19a", Ground = "8a7455", Hills = "8d7c66", Cloud = 0.5f,
             Fog = "cfc3ab", FogDensity = 0.004f, Haze = "e6dcc8", HazeDensity = 0.007f, Air = new(0.98f, 0.93f, 0.85f),
         },
         ["dusk"] = new()
         {
-            Height = 14, Turn = 62, Sun = "ffb277", SunPower = 0.42f, Top = "20456e", Horizon = "8b8c8c", GroundHorizon = "5b5f78", Ground = "20283a", Hills = "2c2f48", SunGlow = 1, Cloud = 0.26f, Exposure = 1.55f,
-            Fog = "566579", FogDensity = 0.008f, FogSky = 0.15f, FogSun = 0.05f, Saturation = 1.1f, Contrast = 1.1f, Haze = "b9bccb", HazeDensity = 0.022f, HazeForward = 0.3f,
-            Bounce = 1, Glow = 0.7f, Bloom = 0.05f, Dust = "8f7d66", Air = new(0.3f, 0.29f, 0.36f), Lamps = true,
+            // The sun is nearly down: it still catches upper walls and throws long shadows, while the streets are left to the lamps.
+            Height = 7, Turn = 62, Sun = "ff9a55", SunPower = 1.25f, Top = "1c3468", Horizon = "6f80a8", GroundHorizon = "5b5f78", Ground = "20283a", Hills = "2c2f48", SunGlow = 1.2f, Cloud = 0.42f, Exposure = 1.45f,
+            CloudLit = "ffac7c", CloudDark = "3b4466", Ember = "ff8f45", EmberPower = 0.8f, ShadowReach = 150,
+            Fog = "6b6877", FogDensity = 0.008f, FogSky = 0.15f, FogSun = 0.3f, Saturation = 1.02f, Contrast = 1.1f, Haze = "b9b6c2", HazeDensity = 0.02f, HazeForward = 0.55f,
+            Bounce = 1, Glow = 0.7f, Bloom = 0.05f, Dust = "8f7d66", Air = new(0.42f, 0.36f, 0.36f), Lamps = true,
         },
     };
 
@@ -114,6 +124,7 @@ public sealed class Style
         return _paints[(surface, moves, boned)] = surface switch
         {
             Surface.Glass => new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 0.12f, Metallic = 0.3f, MetallicSpecular = 0.8f },
+            Surface.Screen => Glass(),
             Surface.Glow => new StandardMaterial3D { VertexColorUseAsAlbedo = true, AlbedoColor = Lamps ? new Color(1, 1, 1) * 3.2f : Colors.White, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded },
             Surface.Leaf => new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 0.75f, CullMode = BaseMaterial3D.CullModeEnum.Disabled, BacklightEnabled = true, Backlight = new("3a4a18") },
             Surface.Garment => Garment(),
@@ -175,6 +186,14 @@ public sealed class Style
         return m;
     }
 
+    ShaderMaterial Glass()
+    {
+        var m = new ShaderMaterial { Shader = GD.Load<Shader>("res://look/glass.gdshader") };
+        m.SetShaderParameter("blend", Picture("blend"));
+        m.SetShaderParameter("dust", new Color(Hour.Dust));
+        return m;
+    }
+
     ShaderMaterial Weapon()
     {
         var m = new ShaderMaterial { Shader = GD.Load<Shader>("res://look/weapon.gdshader") };
@@ -230,15 +249,16 @@ public sealed class Style
         root.AddChild(new DirectionalLight3D
         {
             RotationDegrees = new(-h.Height, h.Turn, 0), LightColor = new(h.Sun), LightEnergy = h.SunPower,
-            ShadowEnabled = true, DirectionalShadowMaxDistance = High ? 70 : 45, ShadowBlur = 1.2f, // A sun with a size gives softer shadows further off, but speckles anything held close to the eye.
+            ShadowEnabled = true, DirectionalShadowMaxDistance = High ? h.ShadowReach : 45, DirectionalShadowSplit1 = 0.07f, DirectionalShadowSplit2 = 0.18f, DirectionalShadowSplit3 = 0.45f, DirectionalShadowBlendSplits = High, ShadowBlur = 1.2f, // A sun with a size gives softer shadows further off, but speckles anything held close to the eye.
             LightAngularDistance = 0,
             DirectionalShadowMode = High ? DirectionalLight3D.ShadowMode.Parallel4Splits : DirectionalLight3D.ShadowMode.Parallel2Splits, ShadowBias = 0.05f, ShadowNormalBias = 2.4f,
         });
         var sky = new ShaderMaterial { Shader = GD.Load<Shader>("res://look/sky.gdshader") };
-        foreach (var (key, color) in new[] { ("top", h.Top), ("horizon", h.Horizon), ("low", h.GroundHorizon), ("sun", h.Sun), ("hill", h.Hills) }) sky.SetShaderParameter(key, new Color(color));
+        foreach (var (key, color) in new[] { ("top", h.Top), ("horizon", h.Horizon), ("low", h.GroundHorizon), ("sun", h.Sun), ("hill", h.Hills), ("ember", h.Ember), ("cloud_lit", h.CloudLit), ("cloud_dark", h.CloudDark) }) sky.SetShaderParameter(key, new Color(color));
         sky.SetShaderParameter("blend", Picture("blend"));
         sky.SetShaderParameter("glow", h.SunGlow);
         sky.SetShaderParameter("cloud", h.Cloud);
+        sky.SetShaderParameter("ember_power", h.EmberPower);
         var env = new Env
         {
             BackgroundMode = Env.BGMode.Sky, Sky = new Sky { SkyMaterial = sky, RadianceSize = Sky.RadianceSizeEnum.Size128 },

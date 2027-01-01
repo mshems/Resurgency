@@ -396,8 +396,8 @@ public sealed class Dressing
         void B(Surface s, float x0, float x1, float y0, float y1, float z0, float z1, Color c, float bevel = 0.02f) { Vector3 a = new(nose + way * x0, y0, z0), b = new(nose + way * x1, y1, z1); _s.Block(s, a.Min(b), a.Max(b), c, bevel); }
         B(Iron, 0.05f, 1.75f, 0.45f, 1.35f, min.Z + 0.04f, max.Z - 0.04f, paint, 0.06f);
         _s.Box(Iron, new(nose + way * 0.92f, 1.9f, mid), new(1.7f, 1.16f, wide - 0.1f), paint, 0.06f, 0, false, 0, null, 0.92f, 0.95f);
-        B(Surface.Glass, 0.02f, 0.12f, 1.45f, 2.15f, min.Z + 0.18f, max.Z - 0.18f, new("1c2529"));
-        B(Surface.Glass, 0.35f, 1.15f, 1.45f, 2.1f, min.Z + 0.02f, max.Z - 0.02f, new("1c2529"));
+        B(Surface.Screen, 0.02f, 0.12f, 1.45f, 2.15f, min.Z + 0.18f, max.Z - 0.18f, new("1c2529"));
+        B(Surface.Screen, 0.35f, 1.15f, 1.45f, 2.1f, min.Z + 0.02f, max.Z - 0.02f, new("1c2529"));
         B(Iron, 0, 0.1f, 0.75f, 1.2f, min.Z + 0.45f, max.Z - 0.45f, new("2b2c2f"), 0.015f);
         B(Iron, -0.02f, 0.16f, 0.4f, 0.64f, min.Z + 0.02f, max.Z - 0.02f, new("3a3a3a"), 0.03f);
         foreach (float z in new[] { min.Z + 0.26f, max.Z - 0.26f }) _s.Blob(Surface.Glass, new(nose + way * 0.03f, 0.95f, z), new(0.04f, 0.1f, 0.12f), new("d8d4c4"));
@@ -422,8 +422,8 @@ public sealed class Dressing
         _s.Block(Iron, new(min.X + 0.1f, 0.42f, min.Z + 0.12f), new(max.X - 0.05f, 0.6f, max.Z - 0.12f), dark, 0.02f);
         _s.Block(Iron, new(min.X, 0.45f, min.Z + 0.06f), new(cab, 1.2f, max.Z - 0.06f), paint, 0.07f);
         _s.Box(Iron, new(min.X + 0.93f, 1.62f, mid), new(1.24f, 0.9f, max.Z - min.Z - 0.16f), paint, 0.06f, 0, false, 0, null, 0.86f, 0.94f);
-        _s.Box(Surface.Glass, new(min.X + 0.93f, 1.6f, mid), new(0.86f, 0.52f, max.Z - min.Z - 0.12f), new("1c2529"), 0.03f, 0, false, 0, null, 0.9f, 0.95f);
-        _s.Box(Surface.Glass, new(min.X + 0.35f, 1.6f, mid), new(0.12f, 0.54f, max.Z - min.Z - 0.42f), new("1c2529"), 0.03f, 0, false, 0, new Basis(Vector3.Back, -0.16f));
+        _s.Box(Surface.Screen, new(min.X + 0.93f, 1.6f, mid), new(0.86f, 0.52f, max.Z - min.Z - 0.12f), new("1c2529"), 0.03f, 0, false, 0, null, 0.9f, 0.95f);
+        _s.Box(Surface.Screen, new(min.X + 0.35f, 1.6f, mid), new(0.12f, 0.54f, max.Z - min.Z - 0.42f), new("1c2529"), 0.03f, 0, false, 0, new Basis(Vector3.Back, -0.16f));
         _s.Block(Iron, new(min.X - 0.03f, 0.4f, min.Z + 0.03f), new(min.X + 0.14f, 0.6f, max.Z - 0.03f), dark, 0.03f);
         _s.Block(Iron, new(min.X - 0.01f, 0.7f, min.Z + 0.5f), new(min.X + 0.05f, 1.02f, max.Z - 0.5f), dark, 0.015f);
         foreach (float z in new[] { min.Z + 0.28f, max.Z - 0.28f }) _s.Blob(Surface.Glass, new(min.X, 0.86f, z), new(0.04f, 0.1f, 0.12f), new("d8d4c4"));
