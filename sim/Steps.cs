@@ -52,8 +52,11 @@ public struct Steps
 
     static float Smooth(float t) => t * t * (3 - 2 * t);
 
-    /// <summary>How much faster than recorded steps are taken. People who go faster mostly take longer steps, and only a little quicker ones: hurrying a slow recording along turns it into a shuffle.</summary>
-    public static float Quicker(float speed, float recorded) => recorded < 0.2f ? 1.1f : Math.Clamp(1.07f * MathF.Pow(speed / recorded, 0.2f), 0.9f, 1.4f);
+    /// <summary>How much faster than recorded steps are taken. People who go faster mostly take longer steps, and only a little quicker ones: hurrying a slow recording along turns it into a shuffle.
+    /// Walking sideways or back is the exception: nobody strides where they are not looking, so those steps are short and quick.</summary>
+    /// <param name="ahead">1 going forward, 0 sideways, -1 backward.</param>
+    public static float Quicker(float speed, float recorded, float ahead) =>
+        recorded < 0.2f ? 1.1f : Math.Clamp(1.07f * MathF.Pow(speed / recorded, 0.2f) * (1 + 0.24f * Smooth(Math.Clamp(1 - ahead, 0, 1)) * (1 - Smooth(Math.Clamp((speed - 2.2f) / 0.9f, 0, 1)))), 0.9f, 1.5f);
 
     /// <summary>Whether a foot came down since the walk cycle stood at <paramref name="before"/>, as seen from outside.</summary>
     public static bool Landed(float before, in Pose now)
@@ -148,7 +151,7 @@ public sealed class Walker
         if (_stuck > 0.2f) wanted = going;
         bool moving = speed > 0.35f || wanted.LengthSquared() > 0.1f;
         TurnHips(p, going, wanted, moving, dt);
-        Play(speed, p.Grounded ? 0 : _air, dt);
+        Play(speed, Movement.Ahead(going, p.Yaw), p.Grounded ? 0 : _air, dt);
         Fly(p, m, going, dt);
         _look -= dt;
         bool free = _steps.Second <= 0 || _steps.SecondShare >= 1 || _steps.Third <= 0;
@@ -252,13 +255,14 @@ public sealed class Walker
     }
 
     /// <summary>Time passes in every recording that still shows.</summary>
+    /// <param name="ahead">1 going forward, 0 sideways, -1 backward.</param>
     /// <param name="air">How long there has been no ground under the feet.</param>
-    void Play(float speed, float air, float dt)
+    void Play(float speed, float ahead, float air, float dt)
     {
         float On(float frame)
         {
             if (frame <= 0) return 0;
-            var by = dt * Steps.Quicker(speed, Moves.Frames[(int)frame].Going.Length());
+            var by = dt * Steps.Quicker(speed, Moves.Frames[(int)frame].Going.Length(), ahead);
             if (air > 0.05f && !Moves.IsJump((int)frame))
             {
                 // Over a gap at a run, the stride stretches out and waits for the ground with one leg ahead.

@@ -377,6 +377,7 @@ public partial class Gallery(Main game) : Node
             "followstarts" => [(0.6f, new()), (1.6f, new() { Forward = 1 }), (2.6f, new()), (3.6f, new() { Forward = 1, Aim = true }), (4.6f, new() { Aim = true }), (5.8f, new() { Forward = 1, Sprint = true }), (6.8f, new()), (7.6f, new() { Right = 1, Aim = true }), (8.4f, new() { Right = -1, Aim = true }), (9.2f, new() { Aim = true })],
             "followjump" => [(0.6f, new() { Aim = true }), (0.7f, new() { Jump = true }), (2, new()), (3, new() { Forward = 1 }), (3.1f, new() { Forward = 1, Jump = true }), (4.3f, new() { Forward = 1 }), (5.3f, new() { Forward = 1, Sprint = true }), (5.4f, new() { Forward = 1, Sprint = true, Jump = true }), (6.6f, new() { Forward = 1, Sprint = true }), (7.4f, new()), (7.5f, new() { Jump = true, Right = 1 }), (8.6f, new())],
             "followcrawl" => [(0.2f, new() { Stance = Stance.Prone }), (1.6f, new() { Stance = Stance.Prone }), (4.4f, new() { Stance = Stance.Prone, Forward = 1 }), (4.55f, new() { Stance = Stance.Prone, Forward = 1, Fire = true }), (7.5f, new() { Stance = Stance.Prone, Forward = 1 }), (8.2f, new() { Stance = Stance.Prone, Right = 1 }), (9.2f, new() { Stance = Stance.Prone, Aim = true })],
+            "followlieleft" or "followlieright" or "followliefront" or "followlietop" or "followliehandr" or "followliehandl" => [(0.1f, new() { Stance = Stance.Prone }), (2.5f, new() { Stance = Stance.Prone }), (4, new() { Stance = Stance.Prone, Aim = true }), (8, new() { Stance = Stance.Prone, Forward = 1 }), (8.1f, new() { Stance = Stance.Prone, Aim = true, Fire = true }), (8.2f, new() { Stance = Stance.Prone, Reload = true }), (11.6f, new() { Stance = Stance.Prone }), (13.4f, new() { Stance = Stance.Prone, Weapon = 2 }), (14.4f, new() { Stance = Stance.Prone, Weapon = 2, Aim = true })],
             "followidle" => [(9, new()), (12, new() { Aim = true })],
             "followstairs" => [(0.6f, new()), (5.2f, new() { Forward = 1 }), (6, new())],
             "followvault" => [(0.6f, new()), (5.4f, new() { Forward = 1 }), (6.2f, new())],
@@ -431,6 +432,14 @@ public partial class Gallery(Main game) : Node
             }
             at = (at + state.Velocity.G() * dt * 0.9f).Lerp(state.Position.G(), 1 - Mathf.Exp(-dt * 7));
             (eye.Position, eye.Fov) = (at + (shot == "followprofile" ? twin is null ? new Vector3(3.2f, 1, 0) : new Vector3(4.7f, 1, 0.85f) : (shot is "followstairs" or "followvault" ? new Vector3(3.4f, 1.1f, 0) : new Vector3(shot == "followside" ? 0.6f : 2.6f, 1.25f, shot == "followside" ? -2.9f : -1.3f))), 50);
+            if (shot.StartsWith("followlie"))
+            {
+                // Lying down, close up from one side.
+                eye.Position = at + shot["followlie".Length..] switch { "left" => new Vector3(-1.9f, 0.75f, -0.5f), "right" => new(1.9f, 0.75f, -0.5f), "front" => new(0.35f, 0.65f, -2.3f), "handr" => new(0.75f, 0.55f, -0.95f), "handl" => new(-0.75f, 0.55f, -0.95f), _ => new(0.02f, 2.7f, 0.25f) };
+                eye.LookAt(at + new Vector3(0, 0.2f, shot == "followliefront" || shot.StartsWith("followliehand") ? -0.2f : 0.25f));
+                await frame();
+                continue;
+            }
             eye.LookAt(at + new Vector3(0, shot is "followprone" or "followcrawl" ? 0.6f : 0.88f, shot == "followprofile" && twin is not null ? 0.85f : 0));
             await frame();
         }
