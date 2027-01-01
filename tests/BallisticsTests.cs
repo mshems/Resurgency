@@ -378,6 +378,11 @@ public class BallisticsTests
         else Assert.All(aloft[15..], p => Assert.InRange(MathF.Abs(Hitbox.Foot(p, m, 1).Ball.Z - Hitbox.Foot(p, m, -1).Ball.Z), 0.5f, 1.4f));
         Assert.All(did, p => Assert.All(Hitbox.Parts(p, m), part => Assert.True(part.Centre.Y > p.Position.Y)));
         Assert.Equal(0, did[^1].Steps.Leaping);
+        // Both knees bend to draw the feet up under the body, and the feet are back down to land on.
+        float Up(Pose p, int side) => Hitbox.Foot(p, m, side).Ball.Y - p.Position.Y;
+        var top = aloft.MaxBy(p => p.Position.Y);
+        Assert.True(Up(top, 1) > 0.1f && Up(top, -1) > 0.1f, $"feet up {Up(top, 1):0.00} and {Up(top, -1):0.00} m");
+        Assert.True(MathF.Min(Up(aloft[^1], 1), Up(aloft[^1], -1)) < 0.1f, $"landing with feet {Up(aloft[^1], 1):0.00} and {Up(aloft[^1], -1):0.00} m up");
     }
 
     /// <summary>What another screen makes of two updates is what the person did in between, so shots at legs land.</summary>

@@ -476,7 +476,7 @@ public static class Hitbox
             float speed = going.Length(), theirs = stand.Going.Length(), known = Smooth((MathF.Min(speed, theirs) - 0.25f) / 0.6f) * (1 - steps.Leaping);
             // To lift one foot, people first get their weight over the other.
             float lifted = Math.Clamp((steps.Right.Y - steps.Left.Y) / 0.06f, -1, 1);
-            if (lifted != 0) stand.Hips += ((lifted > 0 ? stand.Left : stand.Right).Ankle with { Y = -0.1f }) * (0.14f * MathF.Abs(lifted));
+            if (lifted != 0 && p.Grounded) stand.Hips += ((lifted > 0 ? stand.Left : stand.Right).Ankle with { Y = -0.1f }) * (0.14f * MathF.Abs(lifted));
             if (!steps.Any || known <= 0) return stand;
             var way = Vector3.Transform(new(stand.Going.X / theirs, 0, -stand.Going.Y / theirs), by);
             // Steps recorded going one way are not bent round into steps the other way: until the legs have caught up with a change of mind, they go as they were.
