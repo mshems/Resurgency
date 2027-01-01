@@ -10,6 +10,7 @@ public struct Pose
     public float Aim, Lowered;        // 0 to 1, as in GunState
     public float Reload;              // progress, 0 when not reloading
     public float Stride;              // walk cycle, radians
+    public float Ease;                // only ever set for drawing: 1 when nothing has been shot at for a while and the weapon has come down to rest
     public float Breath;              // radians; only ever set for drawing: breathing, shifting weight and looking about while standing
     public float Away;                // 1 with the weapon in hand all the way put away, while switching or throwing
     public float Throw;               // as in Arms
@@ -167,6 +168,13 @@ public static class Hitbox
         hold = Vector3.Lerp(hold, new(0.08f, 0.1f, -0.62f), body.Tip);
         var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitX, p.Pitch);
         hold = Vector3.Transform(hold, turn);
+        // Nobody holds a rifle level at the hip all day. With nothing to shoot at it comes down: butt by the shoulder, muzzle at the ground ahead and a little across the body.
+        float eased = Smooth(p.Ease) * (1 - aim) * (1 - body.Tip) * (p.Sidearm ? 0.5f : 1);
+        if (eased > 0)
+        {
+            hold = Vector3.Lerp(hold, Vector3.Transform(new(0.1f, -0.085f, -0.3f), turn), eased);
+            turn *= Quaternion.Slerp(Quaternion.Identity, Quaternion.CreateFromYawPitchRoll(0.32f, -0.55f, 0.12f), eased);
+        }
         // Running carries the weapon across the body, swinging with the steps. At a jog it sinks part of the way there.
         float beat = MathF.Sin(p.Stride - 0.35f), bounce = MathF.Cos(p.Stride * 2 - 1.1f);
         float pace = p.Grounded ? new Vector2(p.Velocity.X, p.Velocity.Z).Length() * (1 - body.Tip) : 0, loose = 1 - aim, jog = Smooth((pace - 2.4f) / 1.8f) * loose;
