@@ -82,7 +82,7 @@ public partial class GunView : Node3D
     float _slungFor, _hung;
     bool _swap;
     // How fast the body is going down or up, from -1 to 1, and where the arms have got to in following a lean.
-    float _sink, _leaned;
+    float _sink, _leaned, _air, _float;
     // The snap of a single shot through the sights: how long ago, how long it lasts and how far it goes.
     float _shot = 1, _shotLasts = 0.2f, _shotTurn;
     Vector3 _rightAt, _leftAt;
@@ -209,7 +209,7 @@ public partial class GunView : Node3D
     /// <summary>Clears motion left over from the last life.</summary>
     public void Settle(in PlayerState p)
     {
-        (_sink, _leaned) = (0, p.Lean);
+        (_sink, _leaned, _air, _float) = (0, p.Lean, 0, 0);
         (_back.At, _back.Going, _twist.At, _twist.Going, _weight.At, _weight.Going) = (default, default, default, default, default, default);
         (_climb.At, _climb.Going, _lag.At, _lag.Going, _went) = (default, default, default, default, default);
         (_height, _reload, _grounded, _fall, _step, _away) = (p.Height, 0, true, 0, p.Stride, 0);
@@ -256,20 +256,25 @@ public partial class GunView : Node3D
             float fastest = Mathf.Max(0.1f, (m.StandHeight - m.CrouchHeight) / Mathf.Max(0.05f, m.CrouchTimeS));
             _sink = Mathf.Lerp(_sink, p.Vault > 0 ? 0 : Mathf.Clamp(sinking / fastest, -1, 1), 1 - Mathf.Exp(-dt * 13));
             _leaned = Mathf.Lerp(_leaned, p.Lean, 1 - Mathf.Exp(-dt * 8));
+            // Off the ground the weapon is left low by the spring of the legs, grows light at the top and floats up as the body drops away under it.
+            bool flying = !p.Grounded && p.Vault <= 0;
+            _air = Mathf.Lerp(_air, flying ? 1 : 0, 1 - Mathf.Exp(-dt * (flying ? 9 : 13)));
+            _float = Mathf.Lerp(_float, flying ? Mathf.Clamp(-p.Velocity.Y / 3, -1, 1) : 0, 1 - Mathf.Exp(-dt * 12));
             _weight.Going += new Vector3(sinking * 0.02f, -sinking * 0.11f, Mathf.Abs(sinking) * 0.03f) * (heavy * dt * 15);
             _head.Going += new Vector3(sinking * 0.1f, 0, sinking * 0.05f) * (dt * 12);
         }
         if (p.Grounded && !_grounded)
         {
             float hard = Mathf.Min(_fall, 8);
-            _weight.Push(new Vector3(0.007f, -0.02f, 0.004f) * hard * heavy);
+            _weight.Push(new Vector3(0.006f, -0.017f, 0.004f) * hard * heavy);
             // The muzzle dips and the weapon rolls as the arms take its weight.
-            _twist.Push(new Vector3(-0.012f, 0.004f, 0.02f) * hard * heavy);
+            _twist.Push(new Vector3(-0.012f, 0.004f, 0.018f) * hard * heavy);
             // The head drops with the knees and comes back up.
-            _head.Push(new Vector3(-0.011f, 0, 0.0045f) * hard);
+            _head.Push(new Vector3(-0.009f, 0, 0.0035f) * hard);
         }
-        if (!p.Grounded && _grounded && p.Velocity.Y > 1) { _weight.Push(new(0, -0.045f, 0.012f)); _twist.Push(new Vector3(0.03f, 0, -0.03f) * heavy); _head.Push(new(0.014f, 0, -0.006f)); }
-        (_grounded, _fall) = (p.Grounded, -p.Velocity.Y);
+        if (!p.Grounded && _grounded && p.Velocity.Y > 1) { _weight.Push(new(0, -0.045f, 0.012f)); _twist.Push(new Vector3(-0.03f, 0, -0.03f) * heavy); _head.Push(new(0.014f, 0, -0.006f)); }
+        // The last moment of a fall is cut short by the ground, so the speed is remembered from just before it.
+        (_grounded, _fall) = (p.Grounded, p.Grounded || p.Vault > 0 ? 0 : Mathf.Max(-p.Velocity.Y, _fall - 10 * dt));
         // Setting off, stopping and changing direction leave the gun behind for a moment.
         var going = new Vector3(p.Velocity.X * Mathf.Cos(look.X) - p.Velocity.Z * Mathf.Sin(look.X), 0, p.Velocity.X * Mathf.Sin(look.X) + p.Velocity.Z * Mathf.Cos(look.X));
         var gained = (going - _went).LimitLength(2);
@@ -357,6 +362,8 @@ public partial class GunView : Node3D
         // In a lean the head goes first and the gun rolls over after it, never quite as far.
         float fold = Mathf.Abs(_sink), crouched = Mathf.Clamp((m.StandHeight - p.Height) / Mathf.Max(0.01f, m.StandHeight - m.CrouchHeight), 0, 1) * (1 - prone) * (1 - low), trailing = p.Lean - _leaned;
         bob += (new Vector3(-0.014f * fold, -0.024f * _sink, 0.026f * fold) + new Vector3(-0.007f, 0.005f, 0.012f) * crouched + new Vector3(-0.045f * trailing, 0.008f * Mathf.Abs(trailing), 0)) * loose;
+        bob += new Vector3(-0.008f * _air, 0.032f * _float + 0.006f * _air, 0.02f * _air) * loose;
+        drag += new Vector3(0.075f * _float, 0.02f * _air, 0.07f * _air + 0.04f * _float) * loose;
         drag += new Vector3(-0.07f * _sink - 0.02f * fold, 0.05f * fold, 0.15f * fold + 0.05f * crouched) * loose + new Vector3(0, 0, 0.24f * trailing) * (0.12f + 0.88f * loose);
         float across = _across = Mathf.Lerp(_across, going.X, 1 - Mathf.Exp(-dt * 9));
 
