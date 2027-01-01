@@ -120,7 +120,7 @@ public sealed class Walker
 
     Steps _steps;
     Foot _right, _left;
-    float _hips, _cycle, _look, _quiet, _spin, _stuck, _air;
+    float _hips, _cycle, _look, _quiet, _spin, _stuck, _air, _fade = Fade, _tuckRight, _tuckLeft, _flown;
     Moves.Take? _jump;
     bool _turning, _started;
     float _rest;                      // how far the hips still have to go in a turn on the spot
@@ -136,7 +136,7 @@ public sealed class Walker
         if (!_started || Vector3.DistanceSquared(p.Position, _was) > 4)
         {
             (_steps, _right, _left, _started) = (new() { First = (p.Height < Between(m) ? Moves.Kneel : Moves.Ready).From + 0.001f }, default, default, true);
-            (_hips, _cycle, _look, _spin, _turning, _air, _jump) = (p.Yaw + Bladed, p.Stride, 0, 0, false, 0, null);
+            (_hips, _cycle, _look, _spin, _turning, _air, _jump, _tuckRight, _tuckLeft) = (p.Yaw + Bladed, p.Stride, 0, 0, false, 0, null, 0, 0);
             (_went, _push) = (going, default);
         }
         _was = p.Position;
@@ -171,7 +171,7 @@ public sealed class Walker
     }
 
     /// <summary>What the pose was last given.</summary>
-    public Steps Now => _steps with { Right = _right.Off, Left = _left.Off, RightTurn = _right.Turn, LeftTurn = _left.Turn };
+    public Steps Now => _steps with { Right = _right.Off with { Y = _right.Off.Y + _tuckRight }, Left = _left.Off with { Y = _left.Off.Y + _tuckLeft }, RightTurn = _right.Turn, LeftTurn = _left.Turn };
 
     internal Steps Steady(ref Pose p)
     {
@@ -270,8 +270,8 @@ public sealed class Walker
             return frame;
         }
         (_steps.First, _steps.Second, _steps.Third) = (On(_steps.First), On(_steps.Second), On(_steps.Third));
-        if (_steps.Second > 0) _steps.SecondShare = MathF.Min(1, _steps.SecondShare + dt / Fade);
-        if (_steps.Third > 0) _steps.ThirdShare = MathF.Min(1, _steps.ThirdShare + dt / Fade);
+        if (_steps.Second > 0) _steps.SecondShare = MathF.Min(1, _steps.SecondShare + dt / _fade);
+        if (_steps.Third > 0) _steps.ThirdShare = MathF.Min(1, _steps.ThirdShare + dt / _fade);
         if (_steps.Second > 0 && _steps.SecondShare >= 1)
             (_steps.First, _steps.Second, _steps.SecondShare, _steps.Third, _steps.ThirdShare) = (_steps.Second, _steps.Third, _steps.ThirdShare, 0, 0);
     }
@@ -280,10 +280,24 @@ public sealed class Walker
     void Fly(in Pose p, MovementStats m, Vector3 going, float dt)
     {
         // Over a wall the legs are told where to go; it is no jump, and ends in a step, not a landing.
-        if (p.Vault > 0) { _air = 0; return; }
+        if (p.Vault > 0) { (_air, _tuckRight, _tuckLeft) = (0, 0, 0); return; }
         _air = p.Grounded ? 0 : _air + dt;
+        // Running, people draw their legs up over the gap and put them down again in time.
+        float leave = MathF.Max(2, MathF.Sqrt(2 * m.Gravity * m.JumpHeight));
+        // It never goes back: touching down, the speed is gone a moment before the ground is there.
+        _flown = p.Grounded ? 0 : MathF.Max(_flown, Math.Clamp((leave - p.Velocity.Y) / (2 * leave), 0, 1));
+        float drawn = p.Grounded || _jump is not null || going.Length() <= 2.5f || _air < 0.05f ? 0 : MathF.Sin(MathF.PI * MathF.Min(1, _flown / 0.85f));
+        if (drawn > 0 || _tuckRight > 0)
+        {
+            // The leading knee comes up high, and the other leg trails.
+            var stand = Moves.At(Top);
+            float lead = Math.Clamp(Vector2.Dot(new(stand.Right.Ankle.X - stand.Left.Ankle.X, stand.Left.Ankle.Z - stand.Right.Ankle.Z), Vector2.Normalize(stand.Going + new Vector2(0, 1e-4f))) * 3, -1, 1), close = 1 - MathF.Exp(-26 * dt);
+            _tuckRight += (drawn * (0.21f + 0.09f * lead) - _tuckRight) * close;
+            _tuckLeft += (drawn * (0.21f - 0.09f * lead) - _tuckLeft) * close;
+            if (drawn <= 0 && _tuckRight + _tuckLeft < 0.002f) (_tuckRight, _tuckLeft) = (0, 0);
+        }
         if (p.Grounded) { if (_jump is not null) (_jump, _look) = (null, 0); return; }
-        float leave = MathF.Max(2, MathF.Sqrt(2 * m.Gravity * m.JumpHeight)), share = (leave - p.Velocity.Y) / (2 * leave);
+        float share = _flown;
         // The recorded people land to stop, with feet thrown ahead. Someone running on keeps them under the body.
         share = MathF.Min(share, float.Lerp(1, 0.55f, Math.Clamp((going.Length() - 1.5f) / 1.5f, 0, 1)));
         if (_jump is null)
@@ -295,7 +309,8 @@ public sealed class Walker
             float now = Top;
             var (s, c) = MathF.SinCos(_hips);
             _jump = Moves.Jump((int)now, new Vector2(going.X * c - going.Z * s, -going.X * s - going.Z * c));
-            Show(Moves.Aloft(_jump.Value, share));
+            // There is only half a second to do it in.
+            Show(Moves.Aloft(_jump.Value, share), 0.13f);
         }
         var at = Moves.Aloft(_jump.Value, share);
         if (_steps.Third > 0) _steps.Third = at; else if (_steps.Second > 0) _steps.Second = at; else _steps.First = at;
@@ -342,8 +357,9 @@ public sealed class Walker
         Show(frame + 0.001f);
     }
 
-    void Show(float frame)
+    void Show(float frame, float fade = Fade)
     {
+        _fade = fade;
         if (_steps.Second <= 0) (_steps.Second, _steps.SecondShare) = (frame, 0);
         else (_steps.Third, _steps.ThirdShare) = (frame, 0);
     }

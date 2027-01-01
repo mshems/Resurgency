@@ -285,6 +285,28 @@ def rifle(name, fast=0, calmer=1.0):
     return np.concatenate(keep + [going, phase[:, None], on], 1)
 
 
+def hop(high=0.55):
+    """A jump on the spot with a rifle in the hands, put together from its going up and its coming down. The body stays level and the legs are drawn up under it, as the game moves it."""
+    up, down = (json.load(open(f"{sys.argv[3]}/jump {way}.json")) for way in ("up", "down"))
+    whole = dict(up, frames=up["frames"][:-1] + down["frames"])
+    whole["length"] = (len(whole["frames"]) - 1) / 30
+    json.dump(whole, open(f"{sys.argv[3]}/jump whole.json", "w"))
+    d = rifle("jump whole")
+    d[:, 1] -= d[0, 1] + 0.01
+    bone = {n.split("_", 1)[1]: i for i, n in enumerate(up["bones"])}
+    toes = np.array(whole["frames"]).reshape(len(whole["frames"]), -1, 7)[:-1, [bone["RightToeBase"], bone["LeftToeBase"]], 1].min(1)
+    air = np.flatnonzero(toes > toes.min() + 0.03) * len(d) / len(toes)
+    a, b = air[0] - 0.5, air[-1] + 0.5
+    d[:, 37] = (np.arange(len(d)) - a) / (b - a)
+    # They draw their legs up higher than such a low jump takes.
+    flies = (d[:, 37] > 0) & (d[:, 37] < 1)
+    d[flies, 15] *= high
+    d[flies, 25] *= high
+    d[:, 38:40] = ~flies[:, None]
+    print(f"jump on the spot: {len(d)} frames, in the air from {a:.0f} to {b:.0f}, feet up to {d[:, [15, 25]].max():.2f}, hips down to {d[:, 1].min():.2f}")
+    return d[max(0, int(a) - 2):]
+
+
 WAYS = [("forward", 1), ("forward left", 0.95), ("forward right", 0.95), ("left", 0.9), ("right", 0.9), ("backward", 0.75), ("backward left", 0.82), ("backward right", 0.82)]
 tall_loops = [rifle(f"{gait} {way}", speed * share, calmer=calmer) for gait, speed, calmer in (("walk", 2.0, 1), ("run", 4.2, 0.85)) for way, share in WAYS]
 tall_loops += [rifle("bought sprint forward", 6.0)] + [rifle(f"sprint {way}", 6.0 * share, calmer=0.9) for way, share in WAYS[1:3]]
@@ -295,8 +317,11 @@ for t, d in zip(takes, data[2:]):
     s = np.hypot(d[:, 34], d[:, 35])
     print(f"{t.name} {len(d):4} frames  {s.min():.1f}-{s.max():.1f} m/s  hips {d[:, 1].min():.2f} to {d[:, 1].max():.2f}  feet down {d[:, 38].mean():.2f} {d[:, 39].mean():.2f}")
 data = [rifle("idle"), rifle("idle crouching")] + tall_loops + low_loops + data[2:]
+lows, jumps = (sum(t.who.endswith(k) for t in takes) for k in ("low", "jump"))
+# The last of the jumps, which is where sim/Moves.cs looks for it.
+data.insert(len(data) - lows, hop())
 frames = np.concatenate(data)
 assert np.abs(frames).max() < 8 and np.isfinite(frames).all()
 with open(sys.argv[2], "wb") as out:
-    out.write(struct.pack("<iiiiii", len(data), *(sum(t.who.endswith(k) for t in takes) for k in ("low", "jump")), len(tall_loops), len(low_loops), frames.shape[1]) + np.array([len(d) for d in data], "<i4").tobytes() + np.round(frames * 4000).astype("<i2").tobytes())
+    out.write(struct.pack("<iiiiii", len(data), lows, jumps + 1, len(tall_loops), len(low_loops), frames.shape[1]) + np.array([len(d) for d in data], "<i4").tobytes() + np.round(frames * 4000).astype("<i2").tobytes())
 print(len(frames), "frames of", frames.shape[1], "numbers")
