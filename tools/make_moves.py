@@ -136,7 +136,7 @@ def stride(name, quicker=1.0):
         foot[:, 1] = np.maximum(0, (ankle[:, 1] - rest(f"foot.{side}")[0][0, 1]) * scale)
         keep += [foot, unit(pose(f"shin.{side}")[0] - (pose(f"thigh.{side}")[0] + ankle) / 2 + [0, 0, -0.04]), turned(f"foot.{side}")]
         low = (toe[:, 1] - toe[:, 1].min()) * scale
-        back = (np.roll(foot[:, 2], -1) - np.roll(foot[:, 2], 1)) * RATE / quicker / 2
+        back = (np.roll(foot[:, 2], -1) - np.roll(foot[:, 2], 1)) * RATE / 2
         on = (low < 0.035) & (back > 0.3 * back.max())
         down.append(on)
         pace.append(np.median(back[on]))
@@ -380,14 +380,23 @@ for want, low in GAITS:
     # Going left is going right in a mirror.
     if abs(want[0]) > 0.01: (low_loops if low else tall_loops).append(mirrored(d.copy()))
 # The recorded people jog slowly and never sprint, and sped up they look it. These two are drawn by hand at the paces the game runs and sprints at.
-tall_loops.append(stride("Jog_Fwd_Loop", 1.15))
+def timed(d, lands):
+    """The stride counted so that the right foot comes down where sim/Steps.cs listens for it."""
+    on = d[:, 38] > 0.5
+    first = next(i for i in range(len(d)) if on[i] and not on[i - 1])
+    d[:, 37] = (lands + (np.arange(len(d)) - first) / len(d)) % 1
+    return d
+
+
+tall_loops.append(timed(stride("Jog_Fwd_Loop", 1.15), 0.825))
 # Nobody was recorded backing away in a hurry either. A jog run backwards is close to it: short quick steps onto the toes, with the body more upright.
-back = stride("Jog_Fwd_Loop", 1.15)[::-1].copy()
+back = stride("Jog_Fwd_Loop", 0.75)[::-1].copy()
 back[:, 3:6] = unit(back[:, 3:6] * [1, 1, 0.3])
-back[:, 35] *= -1
+back[:, [16, 26]] *= 0.5
+back[:, 35] *= -0.5
 back[:, 37] = (1 - back[:, 37]) % 1
-tall_loops.append(back)
-tall_loops.append(stride("Sprint_Loop", 1.18))
+tall_loops.append(timed(back, 0.69))
+tall_loops.append(timed(stride("Sprint_Loop", 1.18), 0.825))
 print(len(tall_loops), "loops standing and", len(low_loops), "bent low")
 
 for t, d in zip(takes, data[2:]):
