@@ -18,7 +18,7 @@
   "hip_spread_deg": 1.0,
   "loudness": 1.15,
   "recoil": { "pitch_deg": 2.6, "yaw_deg": 0.8, "kick_back_m": 0.07 },
-  "look": { "guard_mm": 250, "stock_mm": 200, "magazine_mm": 100, "tint": "6b4a35" },
+  "look": { "make": "shotgun", "guard_mm": 250, "stock_mm": 200, "magazine_mm": 100, "tint": "584331" },
   "slots": {
     "sight": ["mount.sight"]
   }

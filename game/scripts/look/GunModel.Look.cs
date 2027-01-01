@@ -21,10 +21,19 @@ public partial class GunModel
         const float front = -0.085f, bore = -0.058f;
         Color metal = Steel, dark = DarkSteel, fit = tint.Darkened(0.12f) with { A = 0 }, worn = Worn;
         const Surface G = Surface.Weapon;
-        var key = $"{style.Name}/{w.BarrelMm}/{w.Look.GuardMm}/{w.Look.StockMm}/{w.Look.MagazineMm}/{w.Look.Tint}/{optic}";
+        var key = $"{style.Name}/{w.BarrelMm}/{w.Look.GuardMm}/{w.Look.StockMm}/{w.Look.MagazineMm}/{w.Look.Tint}/{w.Look.Make}/{optic}";
         Guard = Guard with { Z = front - guard * 0.55f };
         (Muzzle, Butt) = (front - barrel, 0.14f + stock);
+        // A box of belt is taken by its side.
+        if (w.Look.Make == Make.Belt) Well = new(-0.056f, -0.175f, -0.03f);
         if (Made.TryGetValue(key, out var made)) { Assemble(made); return bore; }
+        if (w.Look.Make != Make.Carbine)
+        {
+            var (frame, magazine, slide) = (new Shapes(), new Shapes(), new Shapes());
+            new Gunsmith(frame, magazine, slide, front, barrel, guard, stock, mag, fit, optic).Build(w.Look.Make);
+            Assemble(Made[key] = [frame.Meshes(style, true).Single(), magazine.Meshes(style, true).Single(), slide.Meshes(style, true).Single()]);
+            return bore;
+        }
         var s = new Shapes();
 
         // Upper receiver and the toothed rail along its top.
@@ -104,21 +113,7 @@ public partial class GunModel
         s.Box(G, new(0, bore - 0.0265f, (end + 0.012f + front - guard * 0.6f) / 2), new(0.016f, 0.004f, guard * 0.4f - 0.012f), dark, 0.001f);
         if (!optic)
         {
-            // Flip-up sights: a ring close to the eye, and a post between ears with its top on the sight line.
-            float post = end + 0.02f;
-            s.Box(G, new(0, -0.0235f, 0.062f), new(0.027f, 0.009f, 0.026f), dark, 0.002f);
-            Ring(s, new(0, 0, 0.056f), 0.0068f, 0.0017f, 0.0045f, dark);
-            foreach (int side in new[] { -1, 1 })
-            {
-                s.Plate(G, [new(0.05f, -0.021f), new(0.051f, -0.007f), new(0.054f, -0.003f), new(0.061f, -0.003f), new(0.066f, -0.021f)], 0.0098f * side, 0.0032f, dark, 0.0008f);
-                s.Plate(G, [new(post - 0.008f, -0.022f), new(post - 0.005f, 0.0005f), new(post + 0.004f, 0.0005f), new(post + 0.009f, -0.022f)], 0.0112f * side, 0.0024f, dark, 0.0007f);
-                s.Rod(G, new(0.0115f * side, -0.0225f, 0.067f), new(0.0155f * side, -0.0225f, 0.067f), 0.0042f, worn.Darkened(0.3f), 12);
-            }
-            s.Box(G, new(0, -0.0105f, 0.056f), new(0.006f, 0.0055f, 0.004f), dark, 0.0008f);
-            s.Box(G, new(0, -0.0235f, post), new(0.025f, 0.009f, 0.024f), dark, 0.002f);
-            s.Rod(G, new(0, -0.019f, post), new(0, -0.009f, post), 0.0021f, metal, 10);
-            s.Rod(G, new(0, -0.009f, post), new(0, 0, post), 0.0011f, Hole, 8);
-            s.Box(Surface.Glow, new(0, -0.0022f, post + 0.0012f), new(0.0012f, 0.0026f, 0.0004f), Mark.Darkened(0.2f), 0.0001f);
+            IronSights(s, end + 0.02f);
         }
 
         // Curved magazine with pressed ribs, and the top round.
@@ -146,6 +141,24 @@ public partial class GunModel
     {
         Vector3[] path = [.. Enumerable.Range(0, around + 1).Select(i => at + new Vector3(Mathf.Cos(i * Mathf.Tau / around), Mathf.Sin(i * Mathf.Tau / around), 0) * (radius + thick / 2))];
         foreach (int z in new[] { -1, 0, 1 }) s.Tube(Surface.Weapon, [.. path.Select(p => p + new Vector3(0, 0, z * (deep - thick) / 2))], [thick / 2], tint, 8);
+    }
+
+    internal static void IronSights(Shapes s, float post)
+    {
+        // Flip-up sights: a ring close to the eye, and a post between ears with its top on the sight line.
+        s.Box(Surface.Weapon, new(0, -0.0235f, 0.062f), new(0.027f, 0.009f, 0.026f), DarkSteel, 0.002f);
+        Ring(s, new(0, 0, 0.056f), 0.0068f, 0.0017f, 0.0045f, DarkSteel);
+        foreach (int side in new[] { -1, 1 })
+        {
+            s.Plate(Surface.Weapon, [new(0.05f, -0.021f), new(0.051f, -0.007f), new(0.054f, -0.003f), new(0.061f, -0.003f), new(0.066f, -0.021f)], 0.0098f * side, 0.0032f, DarkSteel, 0.0008f);
+            s.Plate(Surface.Weapon, [new(post - 0.008f, -0.022f), new(post - 0.005f, 0.0005f), new(post + 0.004f, 0.0005f), new(post + 0.009f, -0.022f)], 0.0112f * side, 0.0024f, DarkSteel, 0.0007f);
+            s.Rod(Surface.Weapon, new(0.0115f * side, -0.0225f, 0.067f), new(0.0155f * side, -0.0225f, 0.067f), 0.0042f, Worn.Darkened(0.3f), 12);
+        }
+        s.Box(Surface.Weapon, new(0, -0.0105f, 0.056f), new(0.006f, 0.0055f, 0.004f), DarkSteel, 0.0008f);
+        s.Box(Surface.Weapon, new(0, -0.0235f, post), new(0.025f, 0.009f, 0.024f), DarkSteel, 0.002f);
+        s.Rod(Surface.Weapon, new(0, -0.019f, post), new(0, -0.009f, post), 0.0021f, Steel, 10);
+        s.Rod(Surface.Weapon, new(0, -0.009f, post), new(0, 0, post), 0.0011f, Hole, 8);
+        s.Box(Surface.Glow, new(0, -0.0022f, post + 0.0012f), new(0.0012f, 0.0026f, 0.0004f), Mark.Darkened(0.2f), 0.0001f);
     }
 
     float DressedPistol(WeaponStats w, Color tint, bool optic, Style style)
