@@ -109,7 +109,7 @@ public static class Hitbox
             {
                 Zone.Head => (body.Head, body.Gaze),
                 Zone.Chest => (body.Neck - body.Spine * 0.105f, body.Chest),
-                Zone.Stomach => (body.Neck - body.Spine * 0.4f, Quaternion.Slerp(body.Chest, body.Pelvis, 0.5f)),
+                Zone.Stomach => (body.Neck - body.Spine * (0.4f * body.Long / Back), Quaternion.Slerp(body.Chest, body.Pelvis, 0.5f)),
                 _ => (body.Hip - Vector3.Transform(new(0, 0.0525f, 0), body.Pelvis), body.Pelvis),
             };
             parts[n++] = body.Place(zone, at, half, turn);
@@ -376,6 +376,8 @@ public static class Hitbox
         /// <summary>How far down from standing to crouching.</summary>
         public float Bent => _bent;
         public readonly Vector3 Head, Neck, Hip, Spine;
+        /// <summary>From the hips to the neck: a rounded back is shorter than a straight one.</summary>
+        public readonly float Long;
         /// <summary>Where the chest is when nothing moves it, and how far the clip has moved it from there.</summary>
         public readonly Vector3 Rest, Sway;
         /// <summary>How far the recorded shoulders have turned and dipped.</summary>
@@ -479,15 +481,18 @@ public static class Hitbox
             // The side whose knee comes up rolls off the ground.
             if (Crawl > 0) Pelvis = Quaternion.Normalize(Pelvis * Spin(0.3f * MathF.Cos(p.Stride) * Crawl));
 
+            // Creeping along, people round their backs and pull their heads in between their shoulders, which leaves the legs more room: knees stay clear of the ground.
+            float creep = bent * move * up, sunk = NeckDown - 0.035f * creep;
+            Long = Back - 0.045f * creep;
             float drop = Smooth(Tip);
-            Head = new Vector3(lean * 0.87f, high - HeadDown + 0.02f * drop, -0.02f - 0.05f * MathF.Sin(ahead) * up) + bob;
+            Head = new Vector3(lean * 0.87f, high - HeadDown + 0.02f * drop, -0.02f - 0.03f * creep - 0.05f * MathF.Sin(ahead) * up) + bob;
             // Lying down, the neck is behind the head rather than under it.
-            var neck = new Vector3(lean * 0.65f, high - NeckDown, 0.02f + 0.08f * MathF.Sin(ahead) * up);
+            var neck = new Vector3(lean * 0.65f, high - sunk, 0.02f + 0.08f * MathF.Sin(ahead) * up);
             Rest = Vector3.Lerp(neck - new Vector3(0, 0.105f, 0), new(0, p.Height - 0.25f, 0.34f), drop);
             Neck = Vector3.Lerp(neck + bob, new(0, p.Height - 0.23f + 0.03f * Crawl, 0.14f), drop);
             Sway = bob + new Vector3(crawl * 0.035f, MathF.Abs(crawl) * 0.02f, MathF.Cos(p.Stride * 2) * 0.03f * Smooth(Tip) * MathF.Min(1, _speed / m.ProneSpeed));
             Neck += new Vector3(crawl * 0.03f, 0, 0);
-            Hip = Neck - Spine * Back;
+            Hip = Neck - Spine * Long;
             if (Hip.Y < 0.12f) Hip = Hip with { Y = 0.12f };
             _stands = Hip;
             var snap = Quaternion.Identity;
@@ -500,7 +505,7 @@ public static class Hitbox
                 Hip += give with { Y = 0 } * 0.55f;
                 Spine = Vector3.Normalize(Neck - Hip);
                 // A back bends but does not stretch: knocked down, the hips go down too, onto the knees.
-                Hip = Neck - Spine * Back;
+                Hip = Neck - Spine * Long;
                 // The struck side is turned away, and the chest folds with it.
                 Chest = Quaternion.CreateFromAxisAngle(Vector3.UnitX, give.Z * 0.8f + give.Y * 1.5f) * Spin(-give.X * 4) * Chest;
                 // A head is heavy and the neck is not ready for it: it goes further than the chest does, and drops with a blow that folds the body.

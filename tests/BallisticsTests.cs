@@ -444,6 +444,19 @@ public class BallisticsTests
         }
     }
 
+    /// <summary>Walking crouched, the trailing knee passes over the ground, not along it.</summary>
+    [Theory, InlineData(1f, 0f), InlineData(-1f, 0f), InlineData(0f, 1f), InlineData(0f, -1f)]
+    public void KneesStayClearOfTheGroundWalkingCrouched(float forward, float right)
+    {
+        var m = Rifleman.Movement;
+        float lowest = Going(_ => new() { Forward = forward, Right = right, Stance = Stance.Crouch }, 4).Skip(120).Min(p =>
+        {
+            var parts = Hitbox.Parts(p, m);
+            return new[] { 10, 13 }.Min(thigh => (parts[thigh].Centre - Vector3.Transform(new(0, parts[thigh].Half.Y - 0.02f, 0), parts[thigh].Turn)).Y - p.Position.Y);
+        });
+        Assert.InRange(lowest, 0.11f, 0.3f);
+    }
+
     /// <summary>A hit shoves the hips along with the chest and folds the body forward, while the feet stay where they stand.</summary>
     [Fact]
     public void AHitFoldsTheBodyOverItsFeet()
