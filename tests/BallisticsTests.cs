@@ -417,6 +417,17 @@ public class BallisticsTests
         Assert.InRange(behind, -0.1f, most);
     }
 
+    /// <summary>Each step lifts and drops the whole body, as it does recorded soldiers. Without that, people glide along on top of their legs.</summary>
+    [Theory, InlineData(1f, 0f, true, 0.03f), InlineData(-1f, 0f, true, 0.03f), InlineData(0f, 1f, true, 0.04f), InlineData(0f, -1f, true, 0.04f), InlineData(1f, 0f, false, 0.05f), InlineData(-1f, 0f, false, 0.04f)]
+    public void BodiesRiseAndFallWithEachStep(float forward, float right, bool aim, float least)
+    {
+        var m = Rifleman.Movement;
+        Pose[] did = [.. Going(_ => new() { Forward = forward, Right = right, Aim = aim }, 5)];
+        float[] hips = [.. did[120..].Select(p => Hitbox.Parts(p, m)[3].Centre.Y - p.Position.Y)], heads = [.. did[120..].Select(p => Hitbox.Parts(p, m)[0].Centre.Y - p.Position.Y)];
+        Assert.InRange(hips.Max() - hips.Min(), least, 0.1f);
+        Assert.InRange(heads.Max() - heads.Min(), least * 0.8f, 0.1f);
+    }
+
     /// <summary>A hit shoves the hips along with the chest and folds the body forward, while the feet stay where they stand.</summary>
     [Fact]
     public void AHitFoldsTheBodyOverItsFeet()

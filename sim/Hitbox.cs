@@ -410,7 +410,7 @@ public static class Hitbox
             _stand = Moved(p, m, Vector3.Transform(p.Velocity with { Y = 0 }, Quaternion.Conjugate(Facing)));
 
             // A clip leans for swinging arms; hands on a weapon hold the chest steadier and more upright.
-            float low = Smooth(p.Lowered), run = Smooth((_speed - 2.2f) / 2) * (1 - Smooth(p.Aim)) * Smooth((-_going.Z - 0.5f) / 0.4f), steady = 0.5f + 0.15f * low + 0.35f * run;
+            float low = Smooth(p.Lowered), run = Smooth((_speed - 2.2f) / 2) * (1 - Smooth(p.Aim)), steady = 0.65f + 0.35f * MathF.Max(run, low);
             float blade = p.Sidearm ? -0.08f : -(0.3f + 0.14f * Smooth(p.Aim) - 0.2f * low);
             // A throw winds the chest up to the right, then brings it round and over.
             float wound = Smooth((p.Throw * 2 - 0.4f) / 0.55f), thrown = Smooth((p.Throw * 2 - 1) / 0.45f), done = Smooth((p.Throw * 2 - 1.6f) / 0.4f);
@@ -428,7 +428,7 @@ public static class Hitbox
             var push = Vector3.Transform(new Vector3(p.Steps.Push.X, 0, p.Steps.Push.Y), Quaternion.Conjugate(Facing)) * up * (1 - 0.6f * Smooth(p.Aim));
             // Nobody with a weapon up bends over it the way someone does who throws themselves into a run.
             float most = float.Lerp(0.55f, 0.2f, Smooth(p.Aim)), bow = most * MathF.Tanh(MathF.Atan2(-spine.Z, spine.Y) / most) * (0.35f + 0.65f * move);
-            float ahead = _braced - push.Z + float.Lerp(bow * (0.92f - 0.45f * Smooth(p.Aim)) + 0.04f * Smooth(p.Aim), float.Lerp(0.3f, 0.57f + 0.2f * bow, move), bent) + (-0.1f * wound + 0.32f * thrown) * (1 - done), over = 0.16f * MathF.Tanh(spine.X * 0.7f / 0.16f) * (0.35f + 0.65f * move) + push.X;
+            float ahead = _braced - push.Z + float.Lerp(bow * (0.92f - 0.45f * Smooth(p.Aim)) + 0.04f * Smooth(p.Aim), float.Lerp(0.3f, 0.5f + 0.07f * Smooth(-_going.Z) + 0.2f * bow, move), bent) + (-0.1f * wound + 0.32f * thrown) * (1 - done), over = 0.16f * MathF.Tanh(spine.X * 0.7f / 0.16f) * (0.35f + 0.65f * move) + push.X;
             // Leaning round a corner slides the head and chest sideways, matching the camera.
             float lean = p.Lean * m.LeanOffsetM * (1 - Tip), roll = MathF.Atan2(lean * 0.65f, Back);
             // Flat out, the whole body tips into it.
@@ -451,7 +451,7 @@ public static class Hitbox
                 roll -= 0.22f * Grip;
             }
             // The head follows how the hips rise, sink and sway, so far as the view from it allows.
-            var bob = new Vector3(_stand.Hips.X * 0.7f, float.Lerp(_stand.Hips.Y > 0 ? _stand.Hips.Y : -0.07f * MathF.Tanh(-_stand.Hips.Y / 0.07f), Math.Clamp(_stand.Hips.Y + 0.11f, -0.05f, 0.05f) * 0.7f * move, bent), _stand.Hips.Z * 0.5f) * up + new Vector3(MathF.Sin(p.Breath * 0.37f) * 0.006f + MathF.Tanh(1.8f * MathF.Sin(p.Breath * 0.083f + 0.7f)) * 0.022f, MathF.Sin(p.Breath) * 0.007f, 0) * _still;
+            var bob = new Vector3(_stand.Hips.X * 0.7f, float.Lerp(_stand.Hips.Y, Math.Clamp(_stand.Hips.Y + Moves.Lowness, -0.05f, 0.05f) * move, bent), _stand.Hips.Z * 0.5f) * up + new Vector3(MathF.Sin(p.Breath * 0.37f) * 0.006f + MathF.Tanh(1.8f * MathF.Sin(p.Breath * 0.083f + 0.7f)) * 0.022f, MathF.Sin(p.Breath) * 0.007f, 0) * _still;
             // Nobody on watch stares straight ahead: the head goes from one thing to the next and rests there, and the shoulders follow a little. With the weapon up, eyes stay on the sights.
             float watch = (0.38f * MathF.Tanh(2.2f * MathF.Sin(p.Breath * 0.19f)) + 0.16f * MathF.Sin(p.Breath * 0.071f + 2) + 0.05f * MathF.Sin(p.Breath * 0.53f)) * _still * (1 - Smooth(p.Aim)) * (p.Breath == 0 ? 0 : 1);
 
@@ -463,7 +463,7 @@ public static class Hitbox
             var chest = Vector3.Transform(-Vector3.UnitZ, _stand.Chest);
             float hips = MathF.IEEERemainder(p.Steps.Yaw, MathF.Tau), swing = MathF.Atan2(-chest.X, -chest.Z), dip = Vector3.Transform(Vector3.UnitX, _stand.Chest).Y;
             // Both hands on a weapon, shoulders cannot swing the way free arms throw them about.
-            swing = 0.26f * MathF.Tanh(swing / 0.26f);
+            swing = 0.36f * MathF.Tanh(swing / 0.36f);
             (Turned, Dipped) = (swing * up, dip * up);
             // A neck only turns so far: the chest stays within reach of where the head looks, except to throw.
             float reach = 0.62f + 0.6f * Smooth(p.Throw * 6) * (1 - done), turned = blade * up - 0.42f * Smooth(Tip) * (1 - Crawl) * (p.Sidearm ? 0 : 1) + (swing * steady + (p.Steps.Any ? hips + 0.4f : 0) * 0.3f + (MathF.Sin(p.Breath * 0.37f + 1) * 0.02f + watch * 0.22f) * _still) * up + crawl * (0.2f + 0.14f * Crawl) - 0.12f * MathF.Cos(p.Stride) * Crawl;
