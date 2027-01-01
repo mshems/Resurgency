@@ -147,16 +147,19 @@ public partial class GunModel : Node3D
             Part(new(0, -0.028f, 0.035f), new(0.014f, 0.026f, 0.018f), Metal, 0, _tube);
             Part(new(0.021f, 0, 0), new(0.012f, 0.014f, 0.014f), Metal, 0, _tube);
         }
-        var ink = new Color("0c0d0e");
-        // Fine lines with a gap at the middle, and thick ones toward the edge.
-        foreach (int side in new[] { -1, 1 })
+        if (Style.Now is null)
         {
-            Glow(new(0.0075f * side, 0, 0), new(0.011f, 0.0003f, 0.0002f), ink, _reticle);
-            Glow(new(0.024f * side, 0, 0), new(0.022f, 0.0013f, 0.0002f), ink, _reticle);
+            var ink = new Color("0c0d0e");
+            // Fine lines with a gap at the middle, and thick ones toward the edge.
+            foreach (int side in new[] { -1, 1 })
+            {
+                Glow(new(0.0075f * side, 0, 0), new(0.011f, 0.0003f, 0.0002f), ink, _reticle);
+                Glow(new(0.024f * side, 0, 0), new(0.022f, 0.0013f, 0.0002f), ink, _reticle);
+            }
+            Glow(new(0, -0.0075f, 0), new(0.0003f, 0.011f, 0.0002f), ink, _reticle);
+            Glow(new(0, -0.024f, 0), new(0.0013f, 0.022f, 0.0002f), ink, _reticle);
+            Glow(default, new(0.0005f, 0.0005f, 0.0003f), new("ff3b2f"), _reticle);
         }
-        Glow(new(0, -0.0075f, 0), new(0.0003f, 0.011f, 0.0002f), ink, _reticle);
-        Glow(new(0, -0.024f, 0), new(0.0013f, 0.022f, 0.0002f), ink, _reticle);
-        Glow(default, new(0.0005f, 0.0005f, 0.0003f), new("ff3b2f"), _reticle);
         Aimed = false;
     }
 
