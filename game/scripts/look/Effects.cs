@@ -87,8 +87,8 @@ public static class Effects
         return Cases[small] = s.Meshes(style, true).Single();
     }
 
-    /// <summary>A spent case thrown out to the right. It bounces once or twice and lies there for a while.</summary>
-    public static void Case(Node3D root, Transform3D gun, Style style, bool small = false)
+    /// <summary>A spent case thrown out to the right. It bounces once or twice and lies there for a while. <paramref name="landed"/> is told where it first meets the ground.</summary>
+    public static void Case(Node3D root, Transform3D gun, Style style, bool small = false, Action<Vector3>? landed = null)
     {
         var mesh = Shell(small, style);
         for (int i = 0; i < mesh.GetSurfaceCount(); i++) mesh.SurfaceSetMaterial(i, Paint("brass", () => new() { VertexColorUseAsAlbedo = true, Metallic = 0.75f, Roughness = 0.32f }));
@@ -119,6 +119,8 @@ public static class Effects
                 bit.GlobalBasis = new Basis(axis, spin * dt) * bit.GlobalBasis;
                 if (at.Y > floor || speed.Y > 0) continue;
                 at.Y = floor;
+                landed?.Invoke(at);
+                landed = null;
                 speed = new(speed.X * 0.45f, -speed.Y * 0.32f, speed.Z * 0.45f);
                 spin *= 0.6f;
                 axis = (axis + new Vector3(Any(-0.8f, 0.8f), 0, Any(-0.8f, 0.8f))).Normalized();
