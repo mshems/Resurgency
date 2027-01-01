@@ -254,6 +254,15 @@ public partial class Gallery(Main game) : Node
             (25, new()), (26, new() { Grenade = 1 }), (27.3f, new()), (28.2f, new() { Grenade = 2, Aim = true }), (29.4f, new()),
             (30, new()), (31.4f, new() { Stance = Stance.Prone }), (33.6f, new() { Stance = Stance.Prone, Forward = 1 }), (34.6f, new() { Stance = Stance.Prone, Aim = true }), (36, new()), (36.05f, new() { Reload = true }), (36.1f + kit.Weapon.ReloadTimeS, new()),
         ];
+        bool over = OS.GetCmdlineUserArgs().Contains("--vault");
+        if (over)
+        {
+            // A low wall ahead, walked up to and gone over.
+            var (from_, to_) = (new System.Numerics.Vector3(-5.6f, 0, 13.6f), new System.Numerics.Vector3(-2.8f, 1, 13.85f));
+            world.Add(from_, to_);
+            place.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = (to_ - from_).G() }, Position = ((from_ + to_) / 2).G(), MaterialOverride = new StandardMaterial3D { AlbedoColor = new("b5a78c") } });
+            acts = [(0.8f, new()), (2.9f, new() { Forward = 1 }), (3.6f, new())];
+        }
         var (state, arms) = (PlayerState.Spawn(bare ? new(200, 0, 225) : new(-4.2f, 0, 17), kit.Movement), Arms.Fresh(kit));
         arms.Primary.Away = 1;
         gun.Settle(state);
@@ -264,6 +273,7 @@ public partial class Gallery(Main game) : Node
         for (float t = 0; t < Mathf.Min(to, acts[^1].Until); t += dt)
         {
             var c = acts.First(a => t < a.Until).Does;
+            if (over && c.Forward > 0 && state.Grounded && world.SweepBox(state.Position + new System.Numerics.Vector3(0, 0.5f, 0), 0.3f, 0.1f, Movement.Forward(yaw) * 0.45f).Hit) c.Jump = true;
             yaw = Mathf.Lerp(yaw, c.Yaw, 1 - Mathf.Exp(-dt * 9));
             // The hand on the mouse pulls a climbing gun back down.
             pitch = Mathf.Lerp(pitch, -0.02f, 1 - Mathf.Exp(-dt * 2));

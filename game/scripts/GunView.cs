@@ -285,7 +285,7 @@ public partial class GunView : Node3D
             + new Vector3(-0.012f * Mathf.Abs(Mathf.Cos(p.Stride)), 0.012f * Mathf.Sin(p.Stride), -0.03f * Mathf.Sin(p.Stride)) * _crawl
             + (Toss ? new Vector3(-0.012f, -0.008f, -0.006f) : new Vector3(0.02f, -0.03f, -0.022f)) * _wound
             // Going over a wall, the head drops toward the planted hand and leans onto it.
-            + new Vector3(-0.24f * During(p.Vault, 0.02f, 0.25f, 0.42f, 0.8f), 0.04f * _over, 0.07f * _over);
+            + new Vector3(-0.34f * During(p.Vault, 0, 0.18f, 0.42f, 0.8f), 0.04f * _over, 0.07f * _over);
         Nod = nod * Sway;
         // Free aim and sway turn the whole gun around the eye, which is where rounds are aimed from.
         // The view's own nodding is taken out again, so the sights stay on what will be hit.
@@ -523,13 +523,13 @@ public partial class GunView : Node3D
         if (_vault > 0 && Throw <= 0)
         {
             // Over a wall: the left hand goes flat on top of it, takes the weight as the body passes, and pushes off.
-            float reach = Between(_vault, 0.02f, 0.2f), plant = reach * (1 - Between(_vault, 0.62f, 0.9f));
+            float reach = Between(_vault, 0.02f, 0.2f), plant = reach * (1 - Between(_vault, 0.5f, 0.74f));
             var shoulder = new Vector3(-0.2f, -0.26f, 0.06f);
             var on = _vaultAt + new Vector3(-0.17f, 0.035f + 0.07f * (1 - reach), 0) - shoulder;
             // It is shown where the eye can follow it: no steeper below the view than the dipped head can see, until the body is past.
             var seen = _vaultAt + new Vector3(-0.17f, 0.035f + 0.07f * (1 - reach), 0);
             float ahead = Mathf.Max(-seen.Z, -seen.Y / 0.78f);
-            seen.Z = Mathf.Lerp(-ahead, seen.Z, Between(_vault, 0.45f, 0.7f));
+            seen.Z = Mathf.Lerp(-ahead, seen.Z, Between(_vault, 0.36f, 0.52f));
             on = seen - shoulder;
             _leftAt = shoulder + on.LimitLength(0.62f);
             _leftTurn = OnWall;
