@@ -264,6 +264,13 @@ public partial class GunView : Node3D
         float reload = g.Reload;
         // The gun is brought up to the face with the magazine well turned to the left hand, and never quite rests there.
         var (moved, turned) = reload <= 0 ? (Vector3.Zero, Vector3.Zero) : _model.Belted ? (BeltMoves[reload], BeltTurns[reload]) : ((_empty ? EmptyMoves : FullMoves)[reload], (_empty ? EmptyTurns : FullTurns)[reload]);
+        if (reload > 0 && !_model.Belted)
+        {
+            // With the other hand away, one arm holds it all: the muzzle sags and the weapon wanders until the hand is back.
+            float alone = Between(reload, 0.1f, 0.22f) * (1 - Between(reload, 0.57f, 0.63f)) * Mathf.Min(1.4f, heavy);
+            moved += new Vector3(Mathf.Sin(_time * 2.1f) * 0.003f, -0.007f + Mathf.Sin(_time * 3.3f + 1) * 0.0025f, 0) * alone;
+            turned += new Vector3(-0.045f + Mathf.Sin(_time * 2.6f) * 0.012f, Mathf.Sin(_time * 1.9f + 2) * 0.014f, Mathf.Sin(_time * 1.6f + 1) * 0.022f) * alone;
+        }
         PlayReload(reload, g.Rounds);
 
         // The head follows the work: it tips toward the magazine, rolls with a run and leans into a sidestep.
@@ -455,7 +462,11 @@ public partial class GunView : Node3D
             if (reload is > 0.18f and < 0.6f)
             {
                 var grip = new Transform3D(new(turn), left);
-                _model.Magazine.Transform = grip * new Transform3D(new(AtMagazine), _model.Well).AffineInverse();
+                // A fresh magazine goes in front edge first and is rocked back until it locks.
+                float rock = 0.3f * Between(reload, 0.46f, 0.53f) * (1 - Between(reload, 0.565f, 0.6f));
+                var lip = _model.Well + new Vector3(0, 0.1f, -0.025f);
+                var rocked = new Transform3D(Basis.Identity, lip) * new Transform3D(new Basis(Vector3.Right, rock), Vector3.Zero) * new Transform3D(Basis.Identity, -lip);
+                _model.Magazine.Transform = grip * new Transform3D(new(AtMagazine), _model.Well).AffineInverse() * rocked;
             }
             _model.Magazine.Visible = !_empty || reload is < 0.2f or > 0.34f;
         }
@@ -502,7 +513,9 @@ public partial class GunView : Node3D
         float free = Ease(_free);
         leftFree = Mathf.Max(Ease(leftFree), Throw > 0 ? free : Mathf.Min(free, 1));
         Fingers(5, close, open, _pinch);
-        Fingers(2, free > 0.5f ? 0 : _flashLeft > 0 ? 1 : Mathf.Max(0, _bolt), _spread * free);
+        // The forefinger leaves the trigger to press the magazine catch.
+        float press = reload > 0 && !_model.Belted ? 0.8f * During(reload, 0.14f, 0.175f, 0.2f, 0.25f) : 0;
+        Fingers(2, free > 0.5f ? 0 : _flashLeft > 0 ? 1 : Mathf.Max(press, Mathf.Max(0, _bolt)), _spread * free);
         Arm(0, new(0.2f, -0.24f - 0.02f * aim, 0.12f), right.Lerp(_rightAt, free), new(0.55f, -1, 0.1f), new(rightTurn.Slerp(_rightTurn, free)));
         Arm(3, new Vector3(-0.2f, -0.26f, 0.06f) + new Vector3(-0.04f, -0.02f, 0) * _elbow, off.Lerp(_leftAt, leftFree), new Vector3(-0.5f, -1, 0.1f).Lerp(new(-1, -0.42f, 0.3f), _elbow), new(offTurn.Slerp(_leftTurn, leftFree)));
     }
