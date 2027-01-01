@@ -5,7 +5,8 @@ namespace Resurgency.Game;
 
 /// <summary>
 /// A body going down: fourteen solid pieces with the weights and joints of a person, falling in the physics engine. For the first moments muscles still work:
-/// legs give way rather than vanish, the trunk folds over the wound, arms come in or go out to the ground. Then they let go.
+/// somebody hit in the body staggers and goes down as in a recording (Fall.cs), as far as the world lets them, and is limp once on the ground.
+/// Shot in the head, or in the air, they drop: legs give way rather than vanish, the trunk folds over the wound, arms come in or go out to the ground.
 /// Only for drawing, nobody can hit it.
 /// </summary>
 public sealed partial class Ragdoll : Node
@@ -38,6 +39,21 @@ public sealed partial class Ragdoll : Node
     float _time;
     bool _done;
 
+    // Following a recording: which, how quickly, how much of it is left to follow, and the way the hips faced at the start.
+    readonly Fall? _fall;
+    readonly bool _mirrored;
+    readonly float _pace, _from;
+    readonly Quaternion _facing;
+    readonly Vector3 _begin, _carried, _origin;
+    // Where each joint is, in the piece it hangs from and in its own, and each piece's turn from the recorded one at the start.
+    readonly Vector3[] _inFrom = new Vector3[Pieces], _inOwn = new Vector3[Pieces];
+    readonly Quaternion[] _turns = new Quaternion[Pieces], _apart = new Quaternion[Pieces];
+    readonly Transform3D[] _goal = new Transform3D[Pieces];
+    readonly Quaternion _gunHeld;
+    float _follow, _limp;
+    bool _slack;
+    static readonly int[] Trunk = [Chest, Belly, Hips];
+
     /// <param name="before">The same parts a moment earlier, so that swinging limbs keep swinging.</param>
     /// <param name="push">How the last hit moves the chest, in m/s.</param>
     /// <param name="zone">Where it hit.</param>
@@ -55,6 +71,25 @@ public sealed partial class Ragdoll : Node
         _inPiece = [.. _parts.Select((p, i) => pieces[Of[i]].AffineInverse() * p)];
         var old = before is null ? null : Assemble(before);
         var ahead = -pieces[Chest].Basis.Z;
+        var level = new Vector2(velocity.X, velocity.Z).Length();
+        if (!_cut && level < 7.5f && pieces[Hips].Origin.Y - Mathf.Min(pieces[FootR].Origin.Y, pieces[FootL].Origin.Y) is > 0.3f and var tall && Mathf.Abs(velocity.Y) < 1.5f)
+        {
+            var front = -pieces[Hips].Basis.Z with { Y = 0 };
+            _facing = new(Vector3.Up, Mathf.Atan2(-front.X, -front.Z));
+            // The round comes at the way they look, not at their hips, which stand aside from it.
+            var look = ahead with { Y = 0 };
+            look = look.Normalized();
+            (_fall, _mirrored) = Fall.For(new(push.Dot(look.Cross(Vector3.Up)), -push.Dot(look)), tall < 0.58f, level > 3, Mathf.Abs(twist) * 7.3f % 1);
+            // Soon enough on the ground that nobody takes them for alive, and sooner at a run.
+            _from = level > 3 ? 0.8f : Mathf.Lerp(0.25f, 0.55f, chance);
+            _pace = Mathf.Clamp((_fall.Down - _from) / (level > 3 ? 0.7f : Mathf.Lerp(0.7f, 1.05f, 1 - chance)), 1, 1.8f);
+            (_follow, _begin, _carried) = (1, pieces[Hips].Origin, velocity with { Y = 0 });
+            // The hand keeps the weapon until the body is down.
+            _lets = (_fall.Down - _from) / _pace * Mathf.Lerp(0.75f, 1.05f, chance);
+            _origin = _fall.At(_from, _mirrored, _turns);
+            for (int i = 0; i < Pieces; i++) _apart[i] = ((_facing * _turns[i]).Inverse() * pieces[i].Basis.GetRotationQuaternion()).Normalized();
+            _gunHeld = (pieces[ForeR].Basis.GetRotationQuaternion().Inverse() * gun.At.Basis.GetRotationQuaternion()).Normalized();
+        }
         _reaches = !_cut && (velocity + push * 0.6f).Dot(ahead) > 0.8f;
         for (int i = 0; i < Pieces; i++)
         {
@@ -68,10 +103,11 @@ public sealed partial class Ragdoll : Node
                 spin = Turning(turn) / moment;
                 spin = spin.LimitLength(9);
             }
-            going += push * (i is Head ? _cut ? 0.8f : 0.6f : i is Chest or ArmL or ArmR ? _cut ? 0.1f : 0.5f : i is Belly ? _cut ? 0.05f : 0.35f : i is Hips ? 0.2f : 0.1f);
-            if (i is Chest or Belly) spin += Vector3.Up * (twist * 1.6f);
+            if (_fall is null) going += push * (i is Head ? _cut ? 0.8f : 0.6f : i is Chest or ArmL or ArmR ? _cut ? 0.1f : 0.5f : i is Belly ? _cut ? 0.05f : 0.35f : i is Hips ? 0.2f : 0.1f);
+            else going += push * (i is Head or Chest ? 0.35f : 0.1f);
+            if (_fall is null && i is Chest or Belly) spin += Vector3.Up * (twist * 1.6f);
             // Knees unlock, one before the other.
-            if (i >= ThighR && i is not (FootR or FootL) && pieces[Hips].Origin.Y - pieces[i >= ThighL ? FootL : FootR].Origin.Y > 0.6f)
+            if (_fall is null && i >= ThighR && i is not (FootR or FootL) && pieces[Hips].Origin.Y - pieces[i >= ThighL ? FootL : FootR].Origin.Y > 0.6f)
                 spin += pieces[Hips].Basis.X * ((i is ThighR or ThighL ? 2.4f : -2.8f) * ((i >= ThighL ? 1 : 0) == _weak ? 1 : 0.6f) * (_cut ? 1.3f : 1));
             Make(body, Mass[i], pieces[i], going, spin, 0.75f);
             AddShapes(i, body, parts);
@@ -209,6 +245,7 @@ public sealed partial class Ragdoll : Node
             _ => a * new Vector3(0, -0.197f, 0),
         };
         Vector3 inA = a.AffineInverse() * at, inB = b.AffineInverse() * at;
+        (_inFrom[i], _inOwn[i]) = (inA, inB);
         var joint = _joints[i] = PhysicsServer3D.JointCreate();
         if (i is ForeR or ForeL or ShinR or ShinL)
         {
@@ -250,6 +287,9 @@ public sealed partial class Ragdoll : Node
         };
     }
 
+    /// <summary>How a limp body lies: nearly straight.</summary>
+    static Quaternion Flat(int i) => i is ThighR or ThighL ? About(Vector3.Back, i == ThighR ? 0.2f : -0.2f) * Bend(0.25f) : Bend(-0.05f);
+
     static Vector3 Turning(Quaternion q)
     {
         if (q.W < 0) q = -q;
@@ -270,7 +310,7 @@ public sealed partial class Ragdoll : Node
     {
         if (_done) return;
         float dt = (float)delta;
-        bool still = _time > 1.5f;
+        bool still = _time > 1.5f && _follow <= 0;
         for (int i = 0; i < Pieces; i++)
         {
             var s = _states[i] ??= PhysicsServer3D.BodyGetDirectState(_bodies[i]);
@@ -280,22 +320,78 @@ public sealed partial class Ragdoll : Node
         }
         (_gunWas, _gunAt) = (_gunAt, PhysicsServer3D.BodyGetState(_gun, PhysicsServer3D.BodyState.Transform).AsTransform3D());
         if (_grip != default && _time >= _lets) { PhysicsServer3D.FreeRid(_grip); _grip = default; }
+        if (_follow > 0) Guide(dt);
         Muscles();
         // Nobody stays propped on their knees or sitting up: what still stands goes over to one side.
-        float high = Mathf.Max(_at[Hips].Origin.Y, _at[Chest].Origin.Y) - Mathf.Min(_at[FootR].Origin.Y, _at[FootL].Origin.Y);
-        if (_time is > 0.7f and < 3.5f && high > 0.26f)
+        float lowest = Mathf.Min(_at[FootR].Origin.Y, _at[FootL].Origin.Y), high = Mathf.Max(_at[Hips].Origin.Y, _at[Chest].Origin.Y) - lowest;
+        if (_follow > 0) _limp = _time;
+        if (_time - _limp is > 0.7f and < 3.5f && high > 0.26f)
         {
-            var over = (_at[Hips].Basis.X with { Y = 0 }).Normalized() * (_weak == 0 ? 1 : -1) * Mathf.Min(1, (_time - 0.7f) * 2);
+            var over = (_at[Hips].Basis.X with { Y = 0 }).Normalized() * (_weak == 0 ? 1 : -1) * Mathf.Min(1, (_time - _limp - 0.7f) * 2);
             _states[Hips].ApplyCentralForce(over * 75);
             _states[Chest].ApplyCentralForce(over * 60);
         }
+        // Nor folded up like a tent: limbs slide out and the seat comes down.
+        if (_fall is not null && _follow <= 0 && !_slack)
+        {
+            _slack = true;
+            for (int i = ArmR; i < Pieces; i++) PhysicsServer3D.BodySetParam(_bodies[i], PhysicsServer3D.BodyParameter.Friction, 0.25f);
+        }
+        if (_slack && _time - _limp < 2.5f) foreach (int i in Trunk)
+            if (_at[i].Origin.Y - lowest > 0.2f) _states[i].ApplyCentralForce(Vector3.Down * (Mass[i] * 8));
         _time += dt;
-        if (still && _time > 2 || _time > Settled) { Release(); (_done, _gunWas) = (true, _gunAt); _at.CopyTo(_was, 0); }
+        if (still && _time - _limp > 1 && _time > 2 || _time > Settled) { Release(); (_done, _gunWas) = (true, _gunAt); _at.CopyTo(_was, 0); }
     }
+
+    /// <summary>
+    /// Pulls every piece toward where it is in the recording, on this body and from where this one began. The pull has a limit, so walls, crates and steps still stop it,
+    /// and a body held back by one falls by itself from there.
+    /// </summary>
+    void Guide(float dt)
+    {
+        float t = _time + dt, near = 1 - Mathf.SmoothStep(0, 0.32f, t);
+        var went = _facing * (_fall!.At(_from + t * _pace, _mirrored, _turns) - _origin);
+        // Somebody walking takes a little while to stop.
+        went += _carried * (0.4f * (1 - Mathf.Exp(-t / 0.4f)));
+        for (int i = 0; i < Pieces; i++) _turns[i] = (_facing * _turns[i] * Quaternion.Identity.Slerp(_apart[i], near)).Normalized();
+        _goal[Hips] = new(new(_turns[Hips]), _begin + went);
+        foreach (int i in Outward)
+        {
+            var turn = new Basis(_turns[i]);
+            _goal[i] = new(turn, _goal[From[i]] * _inFrom[i] - turn * _inOwn[i]);
+        }
+        float off = _goal[Hips].Origin.DistanceTo(_at[Hips].Origin);
+        bool down = _from + t * _pace > _fall.Down;
+        if (down || off > 0.4f) _follow = Mathf.Max(0, _follow - dt / (down ? 0.15f : 0.12f));
+        for (int i = 0; i < Pieces; i++)
+        {
+            var s = _states[i];
+            _last[i] = _goal[i].Origin;
+            // Legs that fly up as the recorded body lands look wrong on one that goes limp.
+            if (down && i >= ThighR) { (s.LinearVelocity, s.AngularVelocity) = (s.LinearVelocity * 0.85f, s.AngularVelocity * 0.8f); continue; }
+            // As fast as it takes to be there in a few steps, and no harder than a body could.
+            var wanted = (_goal[i].Origin - _at[i].Origin) * 14 + Going(i, dt);
+            var pull = ((wanted - s.LinearVelocity) * (0.45f / dt)).LimitLength(70) + Vector3.Up * 9.8f;
+            s.ApplyCentralForce(pull * (Mass[i] * _follow));
+            var turn = _turns[i] * _at[i].Basis.GetRotationQuaternion().Inverse();
+            s.AngularVelocity = s.AngularVelocity.Lerp((Turning(turn.Normalized()) * 14).LimitLength(12), 0.45f * _follow);
+        }
+        if (_grip == default) return;
+        var gun = PhysicsServer3D.BodyGetDirectState(_gun);
+        var held = _at[ForeR].Basis.GetRotationQuaternion() * _gunHeld * gun.Transform.Basis.GetRotationQuaternion().Inverse();
+        gun.AngularVelocity = gun.AngularVelocity.Lerp((Turning(held.Normalized()) * 12).LimitLength(10), 0.35f * _follow);
+    }
+
+    // Pieces after the ones they hang from.
+    static readonly int[] Outward = [Belly, Chest, Head, ArmR, ForeR, ArmL, ForeL, ThighR, ShinR, FootR, ThighL, ShinL, FootL];
+    readonly Vector3[] _last = new Vector3[Pieces];
+
+    Vector3 Going(int i, float dt) => _time == 0 ? _carried : ((_goal[i].Origin - _last[i]) / dt).LimitLength(7);
 
     void Muscles()
     {
-        float awake = Mathf.Clamp(1 - _time / _holds, 0, 1), going = Mathf.SmoothStep(0, 1, Mathf.Clamp(_time / (_cut ? 0.1f : 0.25f), 0, 1));
+        // On the ground what is left of it goes quickly.
+        float awake = _fall is null ? Mathf.Clamp(1 - _time / _holds, 0, 1) : 0, going = Mathf.SmoothStep(0, 1, Mathf.Clamp(_time / (_cut ? 0.1f : 0.25f), 0, 1));
         for (int i = 0; i < Pieces; i++)
         {
             int from = From[i];
@@ -303,9 +399,9 @@ public sealed partial class Ragdoll : Node
             PhysicsDirectBodyState3D a = _states[from], b = _states[i];
             Quaternion ta = _at[from].Basis.GetRotationQuaternion(), tb = _at[i].Basis.GetRotationQuaternion();
             var now = (ta.Inverse() * tb).Normalized();
-            var target = _start[i].Slerp(_fold[i], going);
+            var target = _slack ? Flat(i) : _start[i].Slerp(_fold[i], going);
             bool leg = i >= ThighR;
-            float tone = leg ? Mathf.Clamp(1 - _time / (_legs * ((i >= ThighL ? 1 : 0) == _weak ? 0.6f : 1.4f)), 0, 1) : awake;
+            float tone = _fall is not null ? _slack && i is (Chest or Belly or ThighR or ThighL) ? 0.5f * Mathf.Clamp(1 - (_time - _limp), 0, 1) : 0 : leg ? Mathf.Clamp(1 - _time / (_legs * ((i >= ThighL ? 1 : 0) == _weak ? 0.6f : 1.4f)), 0, 1) : awake;
             // Limp is not loose: flesh and tendons always slow a joint a little.
             float pull = 90 * tone + (leg ? 6 : 4) * awake, slow = 3.5f + 12 * tone;
             var off = tb * Turning((now.Inverse() * target).Normalized());
@@ -327,7 +423,7 @@ public sealed partial class Ragdoll : Node
                 float over = wide > 0.6f ? 0.6f - wide : wide < -0.2f ? -0.2f - wide : 0;
                 if (over != 0) torque += ta * Vector3.Back * (side * over * 250 * Inertia[i]);
             }
-            if (torque.LengthSquared() < 1e-6f || _time > 3) continue;
+            if (torque.LengthSquared() < 1e-6f || _time - _limp > 3) continue;
             b.ApplyTorque(torque);
             a.ApplyTorque(-torque);
         }
