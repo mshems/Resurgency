@@ -400,6 +400,7 @@ public static class Hitbox
             Neck += new Vector3(crawl * 0.03f, 0, 0);
             Hip = Neck - Spine * Back;
             if (Hip.Y < 0.12f) Hip = Hip with { Y = 0.12f };
+            var snap = Quaternion.Identity;
             if (p.Give != default)
             {
                 var give = Vector3.Transform(p.Give, Quaternion.Conjugate(Facing)) * up;
@@ -409,10 +410,12 @@ public static class Hitbox
                 Hip = Neck - Spine * Back;
                 // The struck side is turned away, and the chest folds with it.
                 Chest = Quaternion.CreateFromAxisAngle(Vector3.UnitX, give.Z * 3) * Spin(-give.X * 4) * Chest;
+                // A head is heavy and the neck is not ready for it: it goes further than the chest does, and drops with a blow that folds the body.
+                snap = Quaternion.CreateFromAxisAngle(Vector3.UnitX, give.Z * 2.2f + give.Y * 1.6f) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -give.X * 2.2f);
             }
             // Eyes go down to the magazine well during a reload, and the cheek to the stock when aiming. Otherwise the head keeps level while the shoulders turn under it.
             float cheek = Smooth(p.Aim) * (p.Sidearm ? 0.3f : 1) * up;
-            Gaze = Spin(swing * 0.15f * up - 0.05f * cheek) * Quaternion.Slerp(Quaternion.Identity, tilt, 0.12f * up) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -0.16f * cheek) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, p.Pitch * 0.5f - 0.1f * cheek - 0.34f * Smooth(MathF.Min(p.Reload, 1 - p.Reload) * 6) * up);
+            Gaze = snap * Spin(swing * 0.15f * up - 0.05f * cheek) * Quaternion.Slerp(Quaternion.Identity, tilt, 0.12f * up) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -0.16f * cheek) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, p.Pitch * 0.5f - 0.1f * cheek - 0.34f * Smooth(MathF.Min(p.Reload, 1 - p.Reload) * 6) * up);
         }
 
         /// <summary>The recorded movement, turned from where its hips face, with its steps fitted to how fast and which way the body really goes.</summary>
@@ -428,7 +431,7 @@ public static class Hitbox
             // Steps recorded going one way are not bent round into steps the other way: until the legs have caught up with a change of mind, they go as they were.
             known *= Smooth((Vector3.Dot(going, way) / speed - 0.1f) / 0.6f);
             if (known <= 0) return stand;
-            var longer = going / speed * Math.Clamp(speed / (theirs * Steps.Quicker(speed, theirs)), 0.4f, 1.8f);
+            var longer = going / speed * Math.Clamp(speed / (theirs * Steps.Quicker(speed, theirs)), 0.4f, 1.25f);
             Vector3 Fit(Vector3 ankle) => ankle + Vector3.Dot(ankle, way) * (longer - way) * known;
             stand.Right = stand.Right with { Ankle = Fit(stand.Right.Ankle) };
             stand.Left = stand.Left with { Ankle = Fit(stand.Left.Ankle) };

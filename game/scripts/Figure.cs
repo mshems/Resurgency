@@ -16,7 +16,7 @@ public partial class Figure : Node3D
     GunModel _gun;
     readonly float _twist;
     readonly Label3D? _name;
-    Spring _kick = new(30, 0.7f), _knock = new(15, 0.5f), _hurt = new(8.5f, 0.72f);
+    Spring _kick = new(30, 0.7f), _knock = new(15, 0.5f), _hurt = new(9, 0.6f);
     Vector3 _went, _gain;
     MeshInstance3D? _grenade;
     int _holds;
@@ -83,11 +83,11 @@ public partial class Figure : Node3D
         var side = new Vector3(flat.Z, 0, -flat.X) * (GD.Randf() < 0.5f ? 1 : -1);
         _hurt.Push(zone switch
         {
-            Zone.Legs => flat * 0.04f + new Vector3(0, -0.15f, 0),
-            Zone.Stomach or Zone.Pelvis => flat * 0.07f + new Vector3(0, -0.11f, 0),
-            Zone.Shoulders or Zone.Arms => flat * 0.07f + side * 0.1f + new Vector3(0, -0.03f, 0),
-            Zone.Head => flat * 0.11f + new Vector3(0, -0.02f, 0),
-            _ => flat * 0.12f + new Vector3(0, -0.05f, 0),
+            Zone.Legs => flat * 0.06f + side * 0.05f + new Vector3(0, -0.24f, 0),
+            Zone.Stomach or Zone.Pelvis => flat * 0.1f + new Vector3(0, -0.2f, 0),
+            Zone.Shoulders or Zone.Arms => flat * 0.12f + side * 0.17f + new Vector3(0, -0.05f, 0),
+            Zone.Head => flat * 0.17f + new Vector3(0, -0.04f, 0),
+            _ => flat * 0.2f + new Vector3(0, -0.09f, 0),
         });
         // The muzzle is thrown off with the body.
         _kick.Push(new(-0.12f, 0, 0.015f));
@@ -174,7 +174,8 @@ public partial class Figure : Node3D
         if (_guns[0] != _gun) Sling(new(new Basis(Turn(parts[1].Turn)), parts[1].Centre.G()));
         Carry(kit, parts[6]);
         var (centre, turn) = Hitbox.Weapon(_pose, m);
-        var basis = new Basis(Turn(turn) * new Quaternion(Vector3.Right, _kick.At.X));
+        // Hurt, the arms go slack for a moment: the muzzle drops and swings off with the body before it is brought back up.
+        var basis = new Basis(Turn(turn) * new Quaternion(Vector3.Up, Mathf.Clamp(_hurt.At.X * 2.2f, -0.5f, 0.5f)) * new Quaternion(Vector3.Right, _kick.At.X - Mathf.Min(0.6f, _hurt.At.Length() * 2.4f)));
         _gun.Transform = new(basis, centre.G() + basis * (new Vector3(0, 0, _kick.At.Z) - _gun.Middle));
         _gun.Bolt = 0.045f * _bolt;
         _gun.Flash = alive && _flash > 0;
@@ -196,7 +197,7 @@ public partial class Figure : Node3D
         if (pose.Grounded && !_pose.Grounded) _knock.Push(new(0, -0.012f * Mathf.Min(5, -_pose.Velocity.Y), 0));
         _knock.Step(dt);
         _hurt.Step(dt);
-        return ((_knock.At + (_gain * 0.005f).LimitLength(0.045f)).LimitLength(0.09f) + _hurt.At.LimitLength(0.2f)).N();
+        return ((_knock.At + (_gain * 0.005f).LimitLength(0.045f)).LimitLength(0.09f) + _hurt.At.LimitLength(0.32f)).N();
     }
 
     /// <summary>The main weapon hangs in front while the short one is in hand.</summary>
