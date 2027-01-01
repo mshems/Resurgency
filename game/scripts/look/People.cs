@@ -36,6 +36,9 @@ public static class People
         return rest;
     }
 
+    /// <summary>The bone a pack hangs on: after the hit boxes and the two hands.</summary>
+    public const int Pack = 18;
+
     /// <summary>A person as one skinned mesh, so a crowd stays cheap to draw. Bones are the hit boxes, in their usual order, then the right and left hand.</summary>
     public static Skeleton3D Person(int id, bool foe, Color team, Color? uniform, Armor armor, MovementStats m, Style style)
     {
@@ -57,10 +60,14 @@ public static class People
             Body(s, look, rest);
             var skin = new Skin();
             for (int i = 0; i < rest.Length; i++) skin.AddBind(i, rest[i].AffineInverse());
+            skin.AddBind(Pack, rest[1].AffineInverse());
             Made[key] = made = (s.Meshes(style, true).Single(), skin);
         }
         var bones = new Skeleton3D();
         for (int i = 0; i < rest.Length; i++) { bones.AddBone($"part{i}"); bones.SetBoneRest(i, rest[i]); }
+        // What is carried on the back hangs from the chest and has a weight of its own.
+        bones.AddBone("pack");
+        bones.SetBoneRest(Pack, rest[1]);
         bones.AddChild(new MeshInstance3D { Mesh = made.Mesh, Skin = made.Skin, Skeleton = new NodePath(".."), CustomAabb = new(new(-2.2f, -0.4f, -2.2f), new(4.4f, 3, 4.4f)) });
         return bones;
     }
@@ -299,12 +306,15 @@ public static class People
         s.Tube(G, [new(0.085f, 0.085f, face - 0.016f), new(0.05f, 0.13f, face + 0.02f), new(-0.04f, 0.15f, front + 0.02f)], [0.003f], dark, 6);
         s.Box(F, new(-0.055f, 0.05f, face - 0.01f), new(0.1f, 0.06f, 0.018f), gear.Lightened(0.05f), 0.006f);
         s.Box(F, new(-0.055f, 0.058f, face - 0.021f), new(0.07f, 0.026f, 0.003f), new("8d8a78"), 0.001f);
+        var hung = s.Follow;
+        s.Follow = _ => (Pack, Pack, 0);
         // Pack: body, pocket, straps.
         float b = back + thick;
         s.Box(F, new(0, 0.005f, b + 0.05f), new(0.25f, 0.31f, 0.1f), gear.Darkened(0.05f), 0.034f, 0, false, 0.3f, null, 0.86f, 0.75f);
         s.Box(F, new(0, -0.065f, b + 0.112f), new(0.18f, 0.14f, 0.04f), gear.Darkened(0.1f), 0.016f, 0, false, 0.6f, null, 0.94f, 0.8f);
         Webbing(s, new(0, 0.1f, b + 0.094f), 0.17f, 2, 0.034f, web);
         foreach (int e in new[] { -1, 1 }) Strap(s, dark, 0.009f, new(0.078f * e, 0.16f, b + 0.04f), new(0.08f * e, 0.12f, b + 0.092f), new(0.08f * e, -0.02f, b + 0.108f), new(0.08f * e, -0.14f, b + 0.1f), new(0.078f * e, -0.155f, b + 0.03f));
+        s.Follow = hung;
     }
 
     /// <summary>A chest rig over a shirt, for people who bought their own.</summary>
