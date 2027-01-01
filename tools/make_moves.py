@@ -111,7 +111,7 @@ def clip(name):
         ankle = pose(f"foot.{side}")[0]
         foot = (ankle - middle) * scale
         foot[:, 1] = (ankle[:, 1] - rest(f"foot.{side}")[0][0, 1]) * scale
-        keep += [foot, unit(pose(f"shin.{side}")[0] - (pose(f"thigh.{side}")[0] + ankle) / 2), turned(f"foot.{side}")]
+        keep += [foot, unit(pose(f"shin.{side}")[0] - (pose(f"thigh.{side}")[0] + ankle) / 2 + [0, 0, -0.04]), turned(f"foot.{side}")]
     return np.concatenate(keep + [np.zeros((frames, 4)), np.ones((frames, 2))], 1)
 
 
@@ -134,7 +134,7 @@ def stride(name, quicker=1.0):
         ankle, toe = pose(f"foot.{side}")[0], pose(f"toe.{side}")[0]
         foot = (ankle - root) * scale
         foot[:, 1] = np.maximum(0, (ankle[:, 1] - rest(f"foot.{side}")[0][0, 1]) * scale)
-        keep += [foot, unit(pose(f"shin.{side}")[0] - (pose(f"thigh.{side}")[0] + ankle) / 2), turned(f"foot.{side}")]
+        keep += [foot, unit(pose(f"shin.{side}")[0] - (pose(f"thigh.{side}")[0] + ankle) / 2 + [0, 0, -0.04]), turned(f"foot.{side}")]
         low = (toe[:, 1] - toe[:, 1].min()) * scale
         back = (np.roll(foot[:, 2], -1) - np.roll(foot[:, 2], 1)) * RATE / quicker / 2
         on = (low < 0.035) & (back > 0.3 * back.max())
@@ -147,6 +147,8 @@ def stride(name, quicker=1.0):
     phase = (0.5 + (np.arange(frames) - under[0]) / frames) % 1
     print(f"{name}: {frames} frames, {speed:.2f} m/s on the spot, right foot down {down[0].mean():.2f}, left {down[1].mean():.2f}, under the body at {under}, hips {hips[:, 1].min():.2f} to {hips[:, 1].max():.2f}, leaning {np.degrees(np.arctan2(-keep[1][:, 2], keep[1][:, 1])).mean():.0f} degrees")
     # The recorded people are slower than the game's, and sim/Steps.cs asks for less than it wants. This clip goes as fast as the game does.
+    # Steps are made longer again for how much faster the body goes than the clip says, so they are kept that much shorter here: feet then pass under the body as fast as the ground does.
+    for foot in (keep[4], keep[7]): foot[:, 2] /= 1.35
     return np.concatenate(keep + [np.zeros((frames, 1)), np.full((frames, 1), speed / 1.35), np.zeros((frames, 1)), phase[:, None], np.stack(down, 1).astype(float)], 1)
 
 
@@ -296,7 +298,7 @@ data = data[:2] + [leap(t, d) if t.who.endswith("jump") else d for t, d in zip(t
 # ---- Steady going, as loops ----
 
 # What people in the game keep doing for seconds on end: which way (to the right, ahead) and how fast, as Walker asks for it, and whether bent low.
-GAITS = [((0, v), False) for v in (0.9, 1.3, 1.7, 2.6)] + [((0, -v), False) for v in (0.9, 1.3, 1.9, 2.5)]
+GAITS = [((0, v), False) for v in (0.9, 1.3, 1.7, 2.6)] + [((0, -v), False) for v in (0.9, 1.3, 1.9)]
 GAITS += [((v * np.sin(a), v * np.cos(a)), False) for v in (1.3, 1.8, 2.5, 3.1) for a in (0.35, 0.7, np.pi - 0.7, np.pi - 0.35)] + [((v, 0), False) for v in (0.8, 1.4)]
 GAITS += [((0, v), True) for v in (0.9, 1.5)] + [((0, -v), True) for v in (0.8, 1.2)] + [((1.5 * np.sin(a), 1.5 * np.cos(a)), True) for a in (0.5, np.pi - 0.5)] + [((0.9, 0), True)]
 FLIP = np.ones(40)
@@ -379,6 +381,12 @@ for want, low in GAITS:
     if abs(want[0]) > 0.01: (low_loops if low else tall_loops).append(mirrored(d.copy()))
 # The recorded people jog slowly and never sprint, and sped up they look it. These two are drawn by hand at the paces the game runs and sprints at.
 tall_loops.append(stride("Jog_Fwd_Loop", 1.15))
+# Nobody was recorded backing away in a hurry either. A jog run backwards is close to it: short quick steps onto the toes, with the body more upright.
+back = stride("Jog_Fwd_Loop", 1.15)[::-1].copy()
+back[:, 3:6] = unit(back[:, 3:6] * [1, 1, 0.3])
+back[:, 35] *= -1
+back[:, 37] = (1 - back[:, 37]) % 1
+tall_loops.append(back)
 tall_loops.append(stride("Sprint_Loop", 1.18))
 print(len(tall_loops), "loops standing and", len(low_loops), "bent low")
 
