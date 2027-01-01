@@ -400,8 +400,8 @@ public static class People
                 if (side == "L") Watch(s, [.. Model.Of("foreL").At.Select(p => p with { Y = 0.135f - (0.14f - p.Y) * 1.25f })], -0.098f);
                 break;
             default:
-                // The right hand can pull the trigger; the left can close round a magazine or open.
-                node.AddChild(new MeshInstance3D { Mesh = Hand(style, side == "R" ? ["gripR", "pullR"] : ["gripL", "holdL", "openL"]), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+                // The right hand can pull the trigger or open; the left can close round a magazine, open, or pinch.
+                node.AddChild(new MeshInstance3D { Mesh = Hand(style, side == "R" ? ["gripR", "pullR", "openR"] : ["gripL", "holdL", "openL", "pinchL"]), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
                 return node;
         }
         s.AddTo(node, style, moves: true, shadow: false);

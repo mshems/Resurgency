@@ -395,10 +395,14 @@ def grip(name, s, forward, palm_way, curls, thumb):
 RIGHT, LEFT = ((-0.05, -0.12, -1), (-1, 0, 0.1)), ((0.62, 0.1, -0.8), (0.05, 1, 0.05))
 grip("grip", "R", *RIGHT, [(8, 38, 30), (58, 85, 50), (62, 88, 50), (66, 88, 50)], (12, 25, 30))
 grip("pull", "R", *RIGHT, [(16, 62, 42), (58, 85, 50), (62, 88, 50), (66, 88, 50)], (12, 25, 30))
+# And open, as it is just after letting go of something thrown.
+grip("open", "R", *RIGHT, [(3, 12, 8), (6, 14, 10), (10, 18, 12), (16, 22, 14)], (-20, 6, 6))
 # Left: under the handguard with fingers up the far side, round a magazine, and open. The palm stays put, so the game can go between them.
 grip("grip", "L", *LEFT, [(28, 62, 45), (32, 66, 45), (36, 68, 45), (42, 66, 45)], (-8, 18, 25))
 grip("hold", "L", *LEFT, [(46, 52, 22), (50, 54, 24), (52, 56, 26), (56, 56, 28)], (10, 22, 24))
 grip("open", "L", *LEFT, [(4, 16, 12), (9, 20, 14), (14, 24, 16), (20, 28, 18)], (-22, 6, 6))
+# Thumb and forefinger together, for a pin or the end of a belt.
+grip("pinch", "L", *LEFT, [(38, 48, 26), (70, 86, 50), (72, 88, 50), (74, 88, 50)], (24, 30, 28))
 
 for s in "RL":
     g, k = GAME[s], (0 if s == "R" else 3)

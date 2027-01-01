@@ -50,7 +50,7 @@ public partial class GunView : Node3D
 
     GrenadeStats? _held;
     MeshInstance3D? _grenade;
-    float _free, _wound, _crawl, _elbow;
+    float _free, _wound, _crawl, _elbow, _pinch, _spread;
     bool _pulled, _let;
     Vector3 _rightAt, _leftAt;
     Quaternion _rightTurn = Quaternion.Identity, _leftTurn = Quaternion.Identity;
@@ -408,7 +408,7 @@ public partial class GunView : Node3D
         var turn = rest;
         float close = _small ? 0.85f : 0, open = 0;
         _model.Magazine.Transform = Transform3D.Identity;
-        _elbow = 0;
+        (_elbow, _pinch, _spread) = (0, 0, 0);
         if (reload > 0 && _model.Belted) BeltHands(reload, ref left, ref turn, ref close, ref open);
         else if (reload > 0)
         {
@@ -480,7 +480,8 @@ public partial class GunView : Node3D
             _leftAt = leftGoes.Lerp(ring + new Vector3(-0.03f, 0.012f, 0.012f), to) + new Vector3(-0.1f, -0.055f, 0.05f) * torn;
             _leftAt = _leftAt.Lerp(Toss ? new(-0.14f, -0.24f, -0.33f) : new(-0.11f, -0.17f, -0.47f), out_).Lerp(new(-0.2f, -0.36f, -0.14f), Between(u, 0.1f, 0.7f));
             _leftTurn = leftTurns.Slerp(AtRing, to).Slerp(Toss ? AtRing : Pointing, out_);
-            (close, open) = (Mathf.Max(During(r, 0.36f, 0.42f, 0.7f, 0.85f), 0), Toss ? 0 : out_ * 0.9f);
+            (close, open, _pinch) = (0, Toss ? 0 : out_ * 0.9f, During(r, 0.3f, 0.4f, 0.7f, 0.85f));
+            _spread = Between(u, 0.1f, 0.3f);
             if (_grenade is not null && _ring is not null)
             {
                 _grenade.Transform = new(new Basis(readyTurn) * new Basis(new Vector3(0, 0, 1), -0.25f), ready + new Basis(readyTurn) * new Vector3(0, 0.045f, -0.01f));
@@ -496,8 +497,8 @@ public partial class GunView : Node3D
         else { (_leftAt, _leftTurn) = (leftGoes, leftTurns); if (loose > 0.5f) open = Mathf.Max(open, 0.4f * loose); }
         float free = Ease(_free);
         leftFree = Mathf.Max(Ease(leftFree), Throw > 0 ? free : Mathf.Min(free, 1));
-        Fingers(5, close, open);
-        Fingers(2, free > 0.5f ? 0 : _flashLeft > 0 ? 1 : Mathf.Max(0, _bolt), 0);
+        Fingers(5, close, open, _pinch);
+        Fingers(2, free > 0.5f ? 0 : _flashLeft > 0 ? 1 : Mathf.Max(0, _bolt), _spread * free);
         Arm(0, new(0.2f, -0.24f - 0.02f * aim, 0.12f), right.Lerp(_rightAt, free), new(0.55f, -1, 0.1f), new(rightTurn.Slerp(_rightTurn, free)));
         Arm(3, new Vector3(-0.2f, -0.26f, 0.06f) + new Vector3(-0.04f, -0.02f, 0) * _elbow, off.Lerp(_leftAt, leftFree), new Vector3(-0.5f, -1, 0.1f).Lerp(new(-1, -0.42f, 0.3f), _elbow), new(offTurn.Slerp(_leftTurn, leftFree)));
     }
@@ -521,7 +522,8 @@ public partial class GunView : Node3D
         // Over the top of the gun, the elbow comes up and out so that the hand can lie flat.
         _elbow = Mathf.Max(toLatch * (1 - toBox), toTray * (1 - home));
         float taken = During(r, 0.17f, 0.2f, 0.6f, 0.625f);
-        close = Mathf.Max(taken, 0.6f * During(r, 0.63f, 0.645f, 0.68f, 0.7f));
+        close = taken;
+        _pinch = During(r, 0.625f, 0.645f, 0.68f, 0.7f);
         open = Mathf.Max(0.8f * During(r, 0.04f, 0.09f, 0.12f, 0.16f), 0.9f * During(r, 0.7f, 0.735f, 0.79f, 0.84f)) * (1 - close);
         if (r is > 0.18f and < 0.6f) _model.Magazine.Transform = new Transform3D(new(turn), left) * new Transform3D(new(AtMagazine), _model.Well).AffineInverse();
         _model.Magazine.Visible = true;
@@ -563,11 +565,14 @@ public partial class GunView : Node3D
     static readonly Track HolsterTurns = new((0, new(-1.4f, 0, 0.15f)), (0.25f, new(-1.0f, 0, 0.18f)), (0.5f, new(-0.16f, 0.12f, 0.32f)), (0.75f, new(0.035f, 0.04f, 0.12f)), (1, default));
 
     /// <summary>How far a hand has gone from its usual grip to its other shapes.</summary>
-    void Fingers(int piece, float first, float second)
+    void Fingers(int piece, float first, float second, float third = 0)
     {
         if (_arms[piece].GetChildCount() == 0 || _arms[piece].GetChild(0) is not MeshInstance3D hand || hand.GetBlendShapeCount() == 0) return;
         hand.SetBlendShapeValue(0, Mathf.Clamp(first, 0, 1));
-        if (hand.GetBlendShapeCount() > 1) hand.SetBlendShapeValue(1, Mathf.Clamp(second, 0, 1 - Mathf.Clamp(first, 0, 1)));
+        third = hand.GetBlendShapeCount() > 2 ? Mathf.Clamp(third, 0, 1) : 0;
+        hand.SetBlendShapeValue(0, Mathf.Clamp(first, 0, 1) * (1 - third));
+        if (hand.GetBlendShapeCount() > 1) hand.SetBlendShapeValue(1, Mathf.Clamp(second, 0, 1 - Mathf.Clamp(first, 0, 1)) * (1 - third));
+        if (hand.GetBlendShapeCount() > 2) hand.SetBlendShapeValue(2, third);
     }
 
     void Arm(int first, Vector3 shoulder, Vector3 hand, Vector3 bend, Basis gun)
