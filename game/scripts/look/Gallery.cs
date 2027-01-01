@@ -310,6 +310,7 @@ public partial class Gallery(Main game) : Node
         {
             "follow" => [(0.8f, new()), (2.6f, new() { Forward = 1, Aim = true }), (4.6f, new() { Forward = 1 }), (5.5f, new()), (7.2f, new() { Forward = 1, Sprint = true }), (8.4f, new() { Aim = true }), (10, new() { Forward = -1, Aim = true }), (11, new())],
             "followprofile" => [(0.8f, new()), (3.4f, new() { Forward = 1, Aim = true }), (6, new() { Forward = 1 }), (7, new()), (9, new() { Forward = 1, Sprint = true }), (11, new() { Forward = -1 }), (12, new())],
+            "followidle" => [(9, new()), (12, new() { Aim = true })],
             "followturn" => [(0.5f, new()), (1.6f, new() { Forward = 1 }), (2.5f, new() { Right = 1 }), (3.4f, new() { Forward = -1 }), (4.3f, new() { Right = -1 }), (5.4f, new() { Forward = 1, Sprint = true }), (6.4f, new() { Forward = 1, Sprint = true, Yaw = 1.6f }), (7, new() { Yaw = 1.6f, Aim = true }), (8, new() { Forward = 1, Yaw = 1.6f, Aim = true }), (9, new() { Yaw = -0.5f, Aim = true }), (10, new() { Forward = 1, Yaw = -0.5f })],
             "followhit" => [(6.6f, new() { Aim = true }), (9.5f, new() { Forward = 1 }), (10.5f, new())],
             "followback" => [(0.5f, new()), (3, new() { Forward = -1 }), (5.5f, new() { Forward = -1, Aim = true }), (7.5f, new() { Forward = -1, Right = 1 }), (8.5f, new())],
@@ -353,14 +354,14 @@ public partial class Gallery(Main game) : Node
             figure.Show(pose, true, kit, dt);
             if (twin is not null && plays is not null)
             {
-                twin.Transform = new(new Basis(Vector3.Up, yaw + Mathf.Pi), state.Position.G() + new Basis(Vector3.Up, yaw) * new Vector3(-1.5f, 0, 0.3f));
+                twin.Transform = new(new Basis(Vector3.Up, yaw + Mathf.Pi), state.Position.G() + new Basis(Vector3.Up, yaw) * (shot == "followprofile" ? new Vector3(0, 0, 1.7f) : new Vector3(-1.5f, 0, 0.3f)));
                 float pace = state.Velocity.Length();
                 string clip = state.Height < 1.4f ? pace > 0.4f ? "Crouch_Fwd_Loop" : "Crouch_Idle_Loop" : pace > 5.2f ? "Sprint_Loop" : pace > 2.8f ? "Jog_Fwd_Loop" : pace > 0.4f ? "Walk_Loop" : "Idle_Loop";
                 if (plays.CurrentAnimation != clip) plays.Play(clip, 0.2);
             }
             at = (at + state.Velocity.G() * dt * 0.9f).Lerp(state.Position.G(), 1 - Mathf.Exp(-dt * 7));
-            (eye.Position, eye.Fov) = (at + (shot == "followprofile" ? new Vector3(3.2f, 1, 0) : new Vector3(shot == "followside" ? 0.6f : 2.6f, 1.25f, shot == "followside" ? -2.9f : -1.3f)), 50);
-            eye.LookAt(at + new Vector3(0, shot == "followprone" ? 0.6f : 0.88f, 0));
+            (eye.Position, eye.Fov) = (at + (shot == "followprofile" ? twin is null ? new Vector3(3.2f, 1, 0) : new Vector3(4.7f, 1, 0.85f) : new Vector3(shot == "followside" ? 0.6f : 2.6f, 1.25f, shot == "followside" ? -2.9f : -1.3f)), 50);
+            eye.LookAt(at + new Vector3(0, shot == "followprone" ? 0.6f : 0.88f, shot == "followprofile" && twin is not null ? 0.85f : 0));
             await frame();
         }
     }
