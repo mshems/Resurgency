@@ -29,7 +29,7 @@ public struct Spring(float speed, float damping)
 public partial class GunView : Node3D
 {
     static readonly Color Glove = new("a48a66");
-    static readonly Vector3 Hip = new(0.105f, -0.1f, -0.27f), Sights = new(0, 0, -0.31f), ShortHip = new(0.09f, -0.1f, -0.38f), ShortSights = new(0, 0, -0.44f);
+    static readonly Vector3 Hip = new(0.1f, -0.082f, -0.27f), Sights = new(0, 0, -0.31f), ShortHip = new(0.085f, -0.085f, -0.38f), ShortSights = new(0, 0, -0.44f);
     const float HipCant = -0.045f;
     const float UpperArm = 0.3f, LowerArm = 0.27f;
     readonly Node3D _gun = new();
