@@ -31,7 +31,7 @@ public partial class GunView : Node3D
     static readonly Color Glove = new("a48a66");
     /// <summary>How much larger the gun and hands are drawn across the view than they measure, as through a longer lens. Their depth is left alone, so the sights stay true.</summary>
     const float Presence = 1.22f;
-    static readonly Vector3 Hip = new(0.088f, -0.075f, -0.31f), Sights = new(0, 0, -0.215f), ShortHip = new(0.1f, -0.08f, -0.38f), ShortSights = new(0, 0, -0.44f);
+    static readonly Vector3 Hip = new(0.088f, -0.075f, -0.31f), Sights = new(0, 0, -0.215f), ShortHip = new(0.095f, -0.075f, -0.33f), ShortSights = new(0, 0, -0.385f);
     const float HipCant = -0.045f;
     const float UpperArm = 0.3f, LowerArm = 0.27f;
     readonly Node3D _gun = new();
