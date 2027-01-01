@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://look/air.gdshaderinc"
 // Weapons: metal and polymer (vertex alpha says which), rubbed bright along the edges and dusty on top.
 uniform sampler2D blend : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D grain : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -33,6 +34,10 @@ void fragment() {
 	base = mix(base, dust * 0.55, laid);
 	float rough = mix(0.68, 0.5, steel) + (close.b - 0.5) * 0.22 + laid * 0.8;
 	ALBEDO = base;
+	// Dimmer in rooms and alleys, on maps that know their daylight.
+	vec2 air = sky_at((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, vec3(0.0));
+	AO = air.x;
+	EMISSION = base * sun_bounce * air.y;
 	ROUGHNESS = clamp(mix(rough, 0.3, rub * 0.8), 0.18, 1.0);
 	METALLIC = steel * mix(0.2, 0.75, rub) * (1.0 - laid);
 	SPECULAR = 0.45;
