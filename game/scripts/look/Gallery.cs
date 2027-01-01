@@ -267,6 +267,7 @@ public partial class Gallery(Main game) : Node
         arms.Primary.Away = 1;
         gun.Settle(state);
         var held = arms.Held;
+        var walker = new Walker();
         var flying = new List<(Grenade, Node3D)>();
         var (kick, yaw, pitch, shots) = (Vector2.Zero, 0f, 0f, 0);
         float from = float.Parse(OS.GetCmdlineUserArgs().SkipWhile(a => a != "--from").Skip(1).FirstOrDefault("0")), to = float.Parse(OS.GetCmdlineUserArgs().SkipWhile(a => a != "--to").Skip(1).FirstOrDefault("99"));
@@ -307,7 +308,14 @@ public partial class Gallery(Main game) : Node
             if (result.Fired && t >= from) Effects.Case(place, gun.Gun, Style.Now!, inHand.Weapon.Look.Shape == Shape.Pistol);
             var at = Movement.Eye(state, kit.Movement, yaw).G();
             (eye.Position, eye.Rotation) = (at, new(pitch, yaw, 0));
+            if (!OS.GetCmdlineUserArgs().Contains("--plain"))
+            {
+                var pose = Pose.Of(state, arms, yaw, pitch);
+                walker.Step(ref pose, state.Wish, kit.Movement, dt);
+                gun.Body = walker.Now;
+            }
             gun.Show(arms.InHand, state, inHand, new(yaw, pitch), dt);
+            eye.Position += new Basis(Vector3.Up, yaw) * gun.Head;
             eye.Basis *= Basis.FromEuler(gun.Nod);
             eye.Fov = Mathf.RadToDeg(2 * Mathf.Atan(Mathf.Tan(Mathf.DegToRad(37)) / float.Lerp(1, inHand.Weapon.Zoom, arms.InHand.Aim))) * (1 + gun.Widen);
             if (t >= from && (!half || ticks++ % 2 == 0)) await frame();

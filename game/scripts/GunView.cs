@@ -52,7 +52,14 @@ public partial class GunView : Node3D
 
     GrenadeStats? _held;
     MeshInstance3D? _grenade;
-    float _free, _wound, _crawl, _elbow, _pinch, _spread, _vault, _over;
+    float _free, _wound, _crawl, _elbow, _pinch, _spread, _vault, _over, _gait;
+    Vector3 _neck, _neckRest, _chest, _chestRest;
+    bool _rightDown, _leftDown;
+
+    /// <summary>The body's own steps, from recordings of real people: the view takes its footfalls, the head's rise and sway and the turn of the chest from them.</summary>
+    public Steps Body;
+    /// <summary>How far the head is from where it rides on average, in the view's own space. The camera is moved by this.</summary>
+    public Vector3 Head { get; private set; }
     Vector3 _vaultAt;
     bool _pulled, _let;
     Vector3 _rightAt, _leftAt;
@@ -170,6 +177,7 @@ public partial class GunView : Node3D
         (_climb.At, _climb.Going, _lag.At, _lag.Going, _went) = (default, default, default, default, default);
         (_height, _reload, _grounded, _fall, _step, _away) = (p.Height, 0, true, 0, p.Stride, 0);
         (_jolt.At, _jolt.Going, _head.At, _head.Going, _swung.At, _swung.Going) = (default, default, default, default, default, default);
+        (_neck, _neckRest, _chest, _chestRest) = (default, default, default, default);
         (_tilt, _punch, _blur, _going) = (0, 0, 0, 0);
         // The weapon comes up into view.
         _weight.At = new(0, -0.12f, 0);
@@ -224,7 +232,11 @@ public partial class GunView : Node3D
         _went = going;
         _weight.Going -= new Vector3(gained.X * 0.05f, Mathf.Abs(gained.Z) * 0.03f, gained.Z * 0.04f) * heavy;
         // Every step lands in the hands, and a little in the head.
-        if (p.Grounded && p.Speed > 0.8f && Figure.StepBetween(_step, p.Stride))
+        bool real = Body.Any && p.Grounded && p.Vault <= 0 && p.Height > (m.CrouchHeight + m.ProneHeight) / 2;
+        var stand = real ? Body.Stand : default;
+        bool footfall = real ? stand.RightDown > 0.5f && !_rightDown || stand.LeftDown > 0.5f && !_leftDown : Figure.StepBetween(_step, p.Stride);
+        (_rightDown, _leftDown) = (stand.RightDown > 0.5f, stand.LeftDown > 0.5f);
+        if (p.Grounded && p.Speed > 0.8f && footfall)
         {
             _weight.Push(new Vector3(0, -0.0022f, 0.0008f) * Mathf.Min(p.Speed, 6) * heavy);
             _jolt.Push(new Vector3(-0.0005f - 0.0006f * low, 0, 0) * Mathf.Min(p.Speed, 6));
@@ -248,12 +260,31 @@ public partial class GunView : Node3D
         float aim = Ease(g.Aim), loose = 1 - aim * 0.92f, half = Mathf.Sin(aim * Mathf.Pi);
         // The walk: down on each step, across once per pair. Running swings the whole weapon in a lying eight, turning a moment behind the move.
         _going = Mathf.Lerp(_going, p.Grounded ? Mathf.Min(1.3f, p.Speed / m.RunSpeed) : 0, 1 - Mathf.Exp(-dt * 10));
-        float pace = _going, beat = Mathf.Sin(p.Stride), late = Mathf.Sin(p.Stride - 0.6f), fall = Mathf.Cos(p.Stride * 2), fallLate = Mathf.Cos(p.Stride * 2 - 0.9f);
+        // With a recorded body, every swing of the weapon keeps time with its feet, and the head rides where the recorded head did.
+        float stride = p.Stride;
+        var (neck, chest) = (_neckRest, _chestRest);
+        if (real)
+        {
+            _gait += Mathf.Wrap((stand.Phase - 0.25f) * Mathf.Tau + 0.175f - _gait, -Mathf.Pi, Mathf.Pi) * (1 - Mathf.Exp(-dt * 18));
+            stride = _gait;
+            var hips = new Basis(Vector3.Up, Body.Yaw);
+            neck = hips * (new Vector3(stand.Hips.X, stand.Hips.Y, stand.Hips.Z) + new Vector3(stand.Spine.X, stand.Spine.Y, stand.Spine.Z) * 0.52f);
+            chest = (hips * new Basis(new Quaternion(stand.Chest.X, stand.Chest.Y, stand.Chest.Z, stand.Chest.W).Normalized())).GetEuler();
+        }
+        else _gait = p.Stride;
+        if (_neckRest == default) (_neckRest, _chestRest) = (neck, chest);
+        // Only what changes within a step or two is kept: how the body stands on the whole is already where the eye is.
+        _neckRest = _neckRest.Lerp(neck, 1 - Mathf.Exp(-dt * 1.6f));
+        _chestRest = _chestRest.Lerp(chest, 1 - Mathf.Exp(-dt * 1.6f));
+        _neck = _neck.Lerp((neck - _neckRest).LimitLength(0.08f), 1 - Mathf.Exp(-dt * 22));
+        _chest = _chest.Lerp((chest - _chestRest).LimitLength(0.25f), 1 - Mathf.Exp(-dt * 22));
+        Head = _neck * (0.6f * Sway * (1 - 0.7f * Ease(g.Aim)));
+        float pace = _going, beat = Mathf.Sin(stride), late = Mathf.Sin(stride - 0.6f), fall = Mathf.Cos(stride * 2), fallLate = Mathf.Cos(stride * 2 - 0.9f);
         var bob = new Vector3(beat * (0.011f + 0.022f * low), -(fall * 0.5f + 0.5f) * (0.011f + 0.02f * low), late * late * 0.014f * low) * pace * loose;
         // Never still: slow breaths with smaller drifts on top that do not line up.
         var breath = new Vector3(Mathf.Sin(_time * 0.9f) * 0.0012f + Mathf.Sin(_time * 0.37f + 1) * 0.001f, Mathf.Sin(_time * 1.7f) * 0.0022f + Mathf.Sin(_time * 0.53f) * 0.0008f, 0) * loose;
         // Sprinting, the arms pump: the weapon swings across the body with each pair of steps, out and back as it goes, and drops hard on every footfall.
-        float run = low * Mathf.Min(pace, 1.3f), swing = Mathf.Sin(p.Stride - 0.5f), reachOut = Mathf.Cos(p.Stride - 0.5f), strike = Mathf.Pow(0.5f + 0.5f * Mathf.Cos(p.Stride * 2 - 0.35f), 2.2f);
+        float run = low * Mathf.Min(pace, 1.3f), swing = Mathf.Sin(stride - 0.5f), reachOut = Mathf.Cos(stride - 0.5f), strike = Mathf.Pow(0.5f + 0.5f * Mathf.Cos(stride * 2 - 0.35f), 2.2f);
         bob += new Vector3(swing * 0.03f, 0.01f - strike * 0.034f, reachOut * 0.03f) * run;
         var pump = new Vector3(0.035f - strike * 0.1f, swing * 0.13f, swing * 0.15f) * run;
         // Lying down, the weapon rests lower on the elbows, and crawling drags it from one elbow to the other.
@@ -285,6 +316,7 @@ public partial class GunView : Node3D
             + new Vector3(-0.012f * Mathf.Abs(Mathf.Cos(p.Stride)), 0.012f * Mathf.Sin(p.Stride), -0.03f * Mathf.Sin(p.Stride)) * _crawl
             + (Toss ? new Vector3(-0.012f, -0.008f, -0.006f) : new Vector3(0.02f, -0.03f, -0.022f)) * _wound
             // Going over a wall, the head drops toward the planted hand and leans onto it.
+            + new Vector3(0, 0.06f * _chest.Y, 0.14f * _chest.Z) * loose
             + new Vector3(-0.34f * During(p.Vault, 0, 0.18f, 0.42f, 0.8f), 0.04f * _over, 0.07f * _over);
         Nod = nod * Sway;
         // Free aim and sway turn the whole gun around the eye, which is where rounds are aimed from.
@@ -311,6 +343,8 @@ public partial class GunView : Node3D
             + carry * low + (path ? drawn : gone * away)
             + new Vector3(0.015f * p.Lean * loose, -0.02f * Mathf.Abs(p.Lean) * loose, 0)
             + new Vector3(0.045f, -0.035f, 0.05f) * _over
+            // The arms do not follow the head all the way.
+            - Head * 0.35f
             + new Vector3(0, -0.06f, 0.16f) * g.Blocked
             + moved
             // Coming up to the eye, the gun swings in from below rather than sliding there.
