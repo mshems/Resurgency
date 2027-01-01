@@ -379,6 +379,7 @@ public partial class Gallery(Main game) : Node
             "followcrawl" => [(0.2f, new() { Stance = Stance.Prone }), (1.6f, new() { Stance = Stance.Prone }), (4.4f, new() { Stance = Stance.Prone, Forward = 1 }), (4.55f, new() { Stance = Stance.Prone, Forward = 1, Fire = true }), (7.5f, new() { Stance = Stance.Prone, Forward = 1 }), (8.2f, new() { Stance = Stance.Prone, Right = 1 }), (9.2f, new() { Stance = Stance.Prone, Aim = true })],
             "followlieleft" or "followlieright" or "followliefront" or "followlietop" or "followliehandr" or "followliehandl" => [(0.1f, new() { Stance = Stance.Prone }), (2.5f, new() { Stance = Stance.Prone }), (4, new() { Stance = Stance.Prone, Aim = true }), (8, new() { Stance = Stance.Prone, Forward = 1 }), (8.1f, new() { Stance = Stance.Prone, Aim = true, Fire = true }), (8.2f, new() { Stance = Stance.Prone, Reload = true }), (11.6f, new() { Stance = Stance.Prone }), (13.4f, new() { Stance = Stance.Prone, Weapon = 2 }), (14.4f, new() { Stance = Stance.Prone, Weapon = 2, Aim = true })],
             "followwaist1" or "followwaist2" or "followwaistb1" or "followwaistb2" => [(1, new()), (2, new() { Aim = true }), (3, new() { Aim = true, Yaw = 0.9f }), (4, new() { Aim = true, Yaw = -0.5f }), (5.5f, new() { Forward = 1 }), (6.5f, new() { Right = 1, Aim = true }), (7.5f, new() { Forward = 1, Sprint = true }), (9, new() { Stance = Stance.Crouch, Aim = true }), (10, new() { Stance = Stance.Crouch, Forward = 1 }), (12, new() { Stance = Stance.Prone })],
+            "followdown" => [(0.5f, new()), (2.2f, new() { Stance = Stance.Prone }), (3.8f, new()), (4.6f, new() { Stance = Stance.Crouch }), (6, new() { Stance = Stance.Prone }), (7.4f, new() { Stance = Stance.Crouch })],
             "followidle" => [(9, new()), (12, new() { Aim = true })],
             "followstairs" => [(0.6f, new()), (5.2f, new() { Forward = 1 }), (6, new())],
             "followvault" => [(0.6f, new()), (5.4f, new() { Forward = 1 }), (6.2f, new())],
@@ -450,7 +451,7 @@ public partial class Gallery(Main game) : Node
                 await frame();
                 continue;
             }
-            eye.LookAt(at + new Vector3(0, shot is "followprone" or "followcrawl" ? 0.6f : 0.88f, shot == "followprofile" && twin is not null ? 0.85f : 0));
+            eye.LookAt(at + new Vector3(0, shot is "followprone" or "followcrawl" or "followdown" ? 0.6f : 0.88f, shot == "followprofile" && twin is not null ? 0.85f : 0));
             await frame();
         }
     }

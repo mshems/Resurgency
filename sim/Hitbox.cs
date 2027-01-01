@@ -423,11 +423,12 @@ public static class Hitbox
             high -= 0.03f * glide;
             // At a run the knees never straighten: the whole body comes down a little, or the legs could not reach the ground ahead of it and behind it.
             high -= (0.035f * Smooth((_speed - 2) / 2) + 0.035f * Smooth((_speed - 4.7f) / 1.1f)) * (1 - bent) * up;
-            _braced = 0.12f * ready + 0.07f * glide;
+            // Only a little: the head stays with the view, so whatever the back leans, the hips go backward, and recorded soldiers keep theirs over their feet.
+            _braced = 0.04f * ready + 0.03f * glide;
             var push = Vector3.Transform(new Vector3(p.Steps.Push.X, 0, p.Steps.Push.Y), Quaternion.Conjugate(Facing)) * up * (1 - 0.6f * Smooth(p.Aim));
             // Nobody with a weapon up bends over it the way someone does who throws themselves into a run.
             float most = float.Lerp(0.55f, 0.2f, Smooth(p.Aim)), bow = most * MathF.Tanh(MathF.Atan2(-spine.Z, spine.Y) / most) * (0.35f + 0.65f * move);
-            float ahead = _braced - push.Z + float.Lerp(bow * (0.92f - 0.45f * Smooth(p.Aim)) + 0.04f * Smooth(p.Aim), float.Lerp(0.5f, 0.72f + 0.2f * bow, move), bent) + (-0.1f * wound + 0.32f * thrown) * (1 - done), over = 0.16f * MathF.Tanh(spine.X * 0.7f / 0.16f) * (0.35f + 0.65f * move) + push.X;
+            float ahead = _braced - push.Z + float.Lerp(bow * (0.92f - 0.45f * Smooth(p.Aim)) + 0.04f * Smooth(p.Aim), float.Lerp(0.3f, 0.57f + 0.2f * bow, move), bent) + (-0.1f * wound + 0.32f * thrown) * (1 - done), over = 0.16f * MathF.Tanh(spine.X * 0.7f / 0.16f) * (0.35f + 0.65f * move) + push.X;
             // Leaning round a corner slides the head and chest sideways, matching the camera.
             float lean = p.Lean * m.LeanOffsetM * (1 - Tip), roll = MathF.Atan2(lean * 0.65f, Back);
             // Flat out, the whole body tips into it.
@@ -495,9 +496,9 @@ public static class Hitbox
             {
                 var give = Vector3.Transform(p.Give, Quaternion.Conjugate(Facing)) * up;
                 // The whole body is shoved, hips and all, and folds over where it hurts: nobody bends backward from a round.
-                var fold = new Vector3(0, 0, 0.55f * MathF.Min(0, give.Y));
+                var fold = new Vector3(0, 0, 0.4f * MathF.Min(0, give.Y));
                 (Neck, Head, Rest) = (Neck + give + fold, Head + give * 0.9f + fold * 1.15f, Rest + give + fold);
-                Hip += give with { Y = 0 } * 0.8f;
+                Hip += give with { Y = 0 } * 0.55f;
                 Spine = Vector3.Normalize(Neck - Hip);
                 // A back bends but does not stretch: knocked down, the hips go down too, onto the knees.
                 Hip = Neck - Spine * Back;
@@ -581,7 +582,7 @@ public static class Hitbox
             var leg = side > 0 ? _stand.Right : _stand.Left;
             float flat = Smooth(Tip);
             // Bent forward, the weight is between the hips and the head.
-            var under = _stands * float.Lerp(1, 0.55f + 0.2f * (1 - _still), _bent) - _stand.Hips - new Vector3(0, 0, 0.5f * Back * _braced);
+            var under = _stands * float.Lerp(1, 0.55f + 0.2f * (1 - _still), _bent) - _stand.Hips + new Vector3(0, 0, 0.035f * _still * (1 - _bent) - 0.5f * Back * _braced);
             var foot = under + leg.Ankle + Vector3.Transform(side > 0 ? p.Steps.Right : p.Steps.Left, Quaternion.Conjugate(Facing));
             foot.Y = 0.05f + MathF.Max(0, leg.Ankle.Y) + (side > 0 ? p.Steps.Right : p.Steps.Left).Y;
             var sole = Quaternion.Normalize(leg.Foot);
