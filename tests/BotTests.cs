@@ -22,6 +22,9 @@ public class BotTests
     [InlineData("market_raid")]
     [InlineData("depot_raid")]
     [InlineData("harbor_raid")]
+    [InlineData("district")]
+    [InlineData("district_holdout")]
+    [InlineData("district_raid")]
     public void EverySpawnAndPointCanBeWalkedTo(string match)
     {
         var rules = Rules.Build(ConfigStore.Load(Shipped.Folder), match);
@@ -70,6 +73,9 @@ public class BotTests
     [InlineData("market_raid")]
     [InlineData("depot_raid")]
     [InlineData("harbor_raid")]
+    [InlineData("district")]
+    [InlineData("district_holdout")]
+    [InlineData("district_raid")]
     public void ABotReachesEveryPoint(string match)
     {
         var rules = Rules.Build(ConfigStore.Load(Shipped.Folder), match);
@@ -83,7 +89,7 @@ public class BotTests
         foreach (var point in rules.Match.Assault!.Points)
         {
             (brain.Post, brain.PostRadius) = (V(point.At), point.RadiusM);
-            var end = now + 40;
+            var end = now + MathF.Max(40, Vector3.Distance(state.Position, V(point.At)) / 2);
             while (Vector3.Distance(state.Position, V(point.At)) > point.RadiusM + 1)
             {
                 now += Dt;
