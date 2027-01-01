@@ -428,6 +428,22 @@ public class BallisticsTests
         Assert.InRange(heads.Max() - heads.Min(), least * 0.8f, 0.055f);
     }
 
+    /// <summary>A rifle is held close enough for both elbows to bend, aimed or not, as recorded soldiers hold theirs. A straight arm looks like a plank and drags its shoulder along.</summary>
+    [Theory, InlineData(0f, false, false), InlineData(0f, true, false), InlineData(1f, false, false), InlineData(-1f, false, false), InlineData(1f, true, false), InlineData(1f, false, true), InlineData(0f, true, true)]
+    public void BothElbowsBendRoundTheRifle(float forward, bool aim, bool low)
+    {
+        var m = Rifleman.Movement;
+        foreach (var p in Going(_ => new() { Forward = forward, Aim = aim, Stance = low ? Stance.Crouch : Stance.Stand }, 4).Skip(120))
+        {
+            var parts = Hitbox.Parts(p, m);
+            foreach (int upper in new[] { 5, 8 })
+            {
+                var (a, b) = (Vector3.Transform(Vector3.UnitY, parts[upper].Turn), Vector3.Transform(Vector3.UnitY, parts[upper + 1].Turn));
+                Assert.InRange(180 - MathF.Acos(Math.Clamp(Vector3.Dot(a, b), -1, 1)) * 180 / MathF.PI, 40, 145);
+            }
+        }
+    }
+
     /// <summary>A hit shoves the hips along with the chest and folds the body forward, while the feet stay where they stand.</summary>
     [Fact]
     public void AHitFoldsTheBodyOverItsFeet()

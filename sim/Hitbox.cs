@@ -169,17 +169,19 @@ public static class Hitbox
     static (Vector3 At, Quaternion Turn) Hold(in Pose p, in Frame body)
     {
         float aim = Smooth(p.Aim), low = Smooth(p.Lowered), load = Smooth(Math.Clamp(MathF.Min(p.Reload, 1 - p.Reload) * 7, 0, 1));
-        var hold = Vector3.Lerp(p.Sidearm ? new(0.05f, 0.05f, -0.5f) : new(0.165f, -0.02f, -0.41f), p.Sidearm ? new(0.02f, 0.25f, -0.55f) : new(0.05f, 0.245f, -0.43f), aim);
+        var hold = Vector3.Lerp(p.Sidearm ? new(0.05f, 0.05f, -0.5f) : new(0.165f, -0.035f, -0.31f), p.Sidearm ? new(0.02f, 0.25f, -0.55f) : new(0.05f, 0.245f, -0.385f), aim);
         // Lying down, the butt is in front of the shoulder, which leaves the arms room to bend.
         hold = Vector3.Lerp(hold, new(0.07f, 0.1f, p.Sidearm ? -0.73f : -0.66f), body.Tip);
         var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitX, p.Pitch);
         hold = Vector3.Transform(hold, turn);
+        // Ready but not aimed, the muzzle is a little across the body, which brings the handguard to the left hand.
+        if (!p.Sidearm) turn *= Spin(0.16f * (1 - aim) * (1 - body.Tip));
         // Nobody holds a rifle level at the hip all day. With nothing to shoot at it comes down: butt by the shoulder, muzzle at the ground ahead and a little across the body.
         float eased = Smooth(p.Ease) * (1 - aim) * (1 - body.Tip) * (p.Sidearm ? 0.5f : 1);
         if (eased > 0)
         {
-            hold = Vector3.Lerp(hold, Vector3.Transform(new(0.1f, -0.085f, -0.3f), turn), eased);
-            turn *= Quaternion.Slerp(Quaternion.Identity, Quaternion.CreateFromYawPitchRoll(0.32f, -0.55f, 0.12f), eased);
+            hold = Vector3.Lerp(hold, Vector3.Transform(new(0.135f, -0.085f, -0.345f), turn), eased);
+            turn *= Quaternion.Slerp(Quaternion.Identity, Quaternion.CreateFromYawPitchRoll(0.2f, -0.55f, 0.12f), eased);
         }
         // Running carries the weapon across the body, swinging with the steps. At a jog it sinks part of the way there.
         float beat = MathF.Sin(p.Stride - 0.35f), bounce = MathF.Cos(p.Stride * 2 - 1.1f);
@@ -264,7 +266,7 @@ public static class Hitbox
         // On their elbows, people hold it further back.
         if (side < 0 && !p.Sidearm) palm.Z += 0.125f * body.Tip * (1 - Smooth(MathF.Min(p.Reload, 1 - p.Reload) * 8));
         palm = gun + Vector3.Transform(palm, gunTurn);
-        var bend = new Vector3(side * (side > 0 ? 0.6f - 0.25f * raise : 0.3f), -1, 0.2f);
+        var bend = new Vector3(side * (side > 0 ? 0.6f + 0.5f * raise : 0.3f), -1, 0.2f + 0.3f * (side > 0 ? raise : 0));
         // Elbows that carry the weapon stand on the ground.
         bend = Vector3.Lerp(bend, new(side * 0.1f, -1, 0), body.Tip);
         if (p.Away > 0 || p.Throw > 0)
@@ -352,7 +354,7 @@ public static class Hitbox
     static (Vector3 Palm, float Hold, float Turned) SupportHand(float reload, bool sidearm)
     {
         // A sidearm is held in both hands, and its magazine goes in the grip.
-        Vector3 guard = sidearm ? new(-0.022f, -0.08f, 0.142f) : new(-0.006f, -0.04f, -0.152f), well = sidearm ? new(-0.01f, -0.18f, 0.16f) : new(0, -0.17f, 0.03f), pouch = new(-0.1f, -0.38f, 0.22f);
+        Vector3 guard = sidearm ? new(-0.022f, -0.08f, 0.142f) : new(-0.006f, -0.04f, -0.13f), well = sidearm ? new(-0.01f, -0.18f, 0.16f) : new(0, -0.17f, 0.03f), pouch = new(-0.1f, -0.38f, 0.22f);
         if (reload <= 0) return (guard, 1, 0);
         float Part(float from, float to) => Smooth((reload - from) / (to - from));
         var hand = Vector3.Lerp(guard, well, Part(0.04f, 0.14f));
@@ -411,7 +413,7 @@ public static class Hitbox
 
             // A clip leans for swinging arms; hands on a weapon hold the chest steadier and more upright.
             float low = Smooth(p.Lowered), run = Smooth((_speed - 2.2f) / 2) * (1 - Smooth(p.Aim)), steady = 0.65f + 0.35f * MathF.Max(run, low);
-            float blade = p.Sidearm ? -0.08f : -(0.3f + 0.14f * Smooth(p.Aim) - 0.2f * low);
+            float blade = p.Sidearm ? -0.08f : -(0.38f + 0.06f * Smooth(p.Aim) - 0.28f * low);
             // A throw winds the chest up to the right, then brings it round and over.
             float wound = Smooth((p.Throw * 2 - 0.4f) / 0.55f), thrown = Smooth((p.Throw * 2 - 1) / 0.45f), done = Smooth((p.Throw * 2 - 1.6f) / 0.4f);
             blade += (0.32f - 0.6f * wound + 0.95f * thrown) * Smooth(p.Throw * 6) * (1 - done);
