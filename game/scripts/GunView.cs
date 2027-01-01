@@ -83,6 +83,8 @@ public partial class GunView : Node3D
     bool _swap;
     // How fast the body is going down or up, from -1 to 1, and where the arms have got to in following a lean.
     float _sink, _leaned;
+    // The snap of a single shot through the sights: how long ago, how long it lasts and how far it goes.
+    float _shot = 1, _shotLasts = 0.2f, _shotTurn;
     Vector3 _rightAt, _leftAt;
     Quaternion _rightTurn = Quaternion.Identity, _leftTurn = Quaternion.Identity;
     MeshInstance3D? _ring;
@@ -188,6 +190,9 @@ public partial class GunView : Node3D
         _twist.Push(new((_small ? 0.085f : 0.05f) * r.PitchDeg * strong, 0.03f * r.YawDeg * (_side + stray * 0.6f), 0.06f * _side * strong));
         _climb.Push(new(0.007f * r.PitchDeg, 0.004f * r.YawDeg * stray, 0.2f * r.KickBackM));
         _jolt.Push(new(0.0035f * r.PitchDeg * strong, 0.002f * stray, 0.006f * (_side > 0 ? 1 : -1) * r.PitchDeg * strong));
+        // It is over before the trigger can be pulled again, so the sights are back on what will be hit. Automatic fire has no room for it.
+        (_shot, _shotLasts) = (0, Mathf.Min(_small ? 0.24f : 0.3f, 57 / kit.Weapon.RoundsPerMinute));
+        _shotTurn = kit.Weapon.Automatic || _model.Scoped ? 0 : Mathf.Min(0.18f, (_small ? 0.135f : 0.026f) * r.PitchDeg) * strong;
         _punch = Mathf.Min(0.03f, _punch + 0.006f + 0.1f * r.KickBackM);
         _bolt = 1;
         _flashLeft = kit.Weapon.Loudness < 0.6f ? 0 : 0.03f;
@@ -433,7 +438,12 @@ public partial class GunView : Node3D
             _lag.At.X * (0.25f + loose) * 1.5f + _twist.At.Z * (0.3f + 0.7f * loose) + (0.08f * _leaned - 0.014f * across) * loose + 0.13f * late * pace * low + turned.Z + carryTurn.Z * low
                 + 0.11f * half + 0.014f * beat * pace * loose + drag.Z + (path ? drawnTurn.Z : goneTurn.Z * away) + HipCant * (1 - aim) * (1 - low));
         // A shot turns a rifle about the shoulder and a pistol about the wrist: the muzzle flips while the back end stays put.
-        var flip = Basis.FromEuler(new Vector3(_twist.At.X + _climb.At.X, _twist.At.Y + _climb.At.Y, 0) * loose);
+        _shot += dt;
+        // Up in a fiftieth of a second, then eased back down onto the target.
+        float since = Mathf.Min(1, _shot / _shotLasts), risen = Mathf.Min(1, _shot / 0.02f), snap = risen * (1 - Ease(Mathf.Clamp((since - 0.1f) / 0.9f, 0, 1))) * aim;
+        _gun.Rotation += new Vector3(_shotTurn * snap, 0, 0);
+        _gun.Position += new Vector3(0, 0, 0.1f * _shotTurn * snap);
+        var flip = Basis.FromEuler(new Vector3(_twist.At.X + _climb.At.X, _twist.At.Y + _climb.At.Y, 0) * loose + new Vector3(_shotTurn * snap, 0, 0));
         var pivot = small ? _model.Grip + new Vector3(0, -0.06f, 0.035f) : new Vector3(0, -0.06f, _model.Butt);
         _gun.Position += _gun.Basis * (flip.Inverse() * pivot - pivot);
         Focus(scoped ? 0 : aim, dt);
