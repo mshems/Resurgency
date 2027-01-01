@@ -76,6 +76,31 @@ public class MovementTests
         Assert.InRange(s.Height, M.CrouchHeight, 1.3f);
     }
 
+    /// <summary>People rise a little to walk crouched, go no faster for it, and are down again soon after stopping.</summary>
+    [Fact]
+    public void WalkingCrouchedIsHigherThanKneeling()
+    {
+        var world = BoxWorld.Flat();
+        var s = Run(world, new() { Stance = Stance.Crouch }, 1);
+        Assert.Equal(M.CrouchHeight, s.Height, 3);
+        s = Run(world, new() { Stance = Stance.Crouch, Forward = 1 }, 1, s);
+        Assert.Equal(M.CrouchWalkHeight, s.Height, 3);
+        Assert.InRange(s.Speed, 0, M.CrouchSpeed + 0.01f);
+        s = Run(world, new() { Stance = Stance.Crouch }, 0.5f, s);
+        Assert.Equal(M.CrouchHeight, s.Height, 3);
+    }
+
+    /// <summary>Where there is no room to rise, people still get through, as low as they were.</summary>
+    [Fact]
+    public void CrouchedPeopleStillFitUnderALowRoof()
+    {
+        var world = BoxWorld.Flat().Add(new(-5, 1.2f, -5), new(5, 2, 5));
+        var s = PlayerState.Spawn(default, M) with { Height = M.CrouchHeight };
+        s = Run(world, new() { Stance = Stance.Crouch, Forward = 1 }, 1.5f, s);
+        Assert.InRange(s.Height, M.CrouchHeight, 1.2f);
+        Assert.True(s.Position.Length() > 1.5f);
+    }
+
     [Fact]
     public void JumpReachesItsHeightAndLandingCostsSpeed()
     {

@@ -252,7 +252,7 @@ public static class Movement
         // Speed follows actual body height, so a stance change speeds up or slows down smoothly.
         var run = s.SprintBlend > 0 ? float.Lerp(m.RunSpeed, m.SprintSpeed, s.SprintBlend) : m.RunSpeed;
         var speed = s.Height >= m.CrouchHeight
-            ? float.Lerp(m.CrouchSpeed, run, Ratio(s.Height, m.CrouchHeight, m.StandHeight))
+            ? float.Lerp(m.CrouchSpeed, run, Ratio(MathF.Max(s.Height, CrouchTop(m)), CrouchTop(m), m.StandHeight))
             : float.Lerp(m.ProneSpeed, m.CrouchSpeed, Ratio(s.Height, m.ProneHeight, m.CrouchHeight));
         return c.Aim ? MathF.Min(speed, m.AimSpeed) : speed;
     }
@@ -282,9 +282,18 @@ public static class Movement
         else if ((s.RegenWait -= dt) <= 0) s.Stamina = MathF.Min(1, s.Stamina + dt / m.StaminaRegenS);
     }
 
+    static float CrouchTop(MovementStats m) => MathF.Max(m.CrouchHeight, m.CrouchWalkHeight);
+
+    /// <summary>Nobody walks on their haunches: people rise a little to walk crouched, as they pick up speed, and sink again as they stop.</summary>
+    static float CrouchedAt(float speed, MovementStats m)
+    {
+        float t = Math.Clamp(speed / (0.8f * m.CrouchSpeed), 0, 1);
+        return float.Lerp(m.CrouchHeight, CrouchTop(m), t * t * (3 - 2 * t));
+    }
+
     static void ChangeStance(ref PlayerState s, in Command c, MovementStats m, IWorld world, float dt)
     {
-        var target = c.Stance switch { Stance.Prone => m.ProneHeight, Stance.Crouch => m.CrouchHeight, _ => m.StandHeight };
+        var target = c.Stance switch { Stance.Prone => m.ProneHeight, Stance.Crouch => s.Vault > 0 ? m.CrouchHeight : CrouchedAt(s.Speed, m), _ => m.StandHeight };
         if (s.Height == target) return;
         // stand<->crouch takes crouch_time; stand<->prone takes prone_time in total.
         var upper = m.StandHeight - m.CrouchHeight;
