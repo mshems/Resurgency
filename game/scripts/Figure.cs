@@ -16,13 +16,21 @@ public partial class Figure : Node3D
     GunModel _gun;
     readonly float _twist;
     readonly Label3D? _name;
-    Spring _kick = new(30, 0.7f), _knock = new(15, 0.5f), _hurt = new(9, 0.6f);
+    Spring _kick = new(30, 0.7f), _knock = new(15, 0.5f), _hurt = new(14, 0.65f);
+    // Being hit: what the body still holds on to, and how far it has got there. It folds fast and comes up slowly.
+    Vector3 _held, _bent;
+    // A step to stay upright: how long ago it began, which foot, and where to.
+    float _catch = 9;
+    int _foot;
+    Vector3 _reach;
     Vector3 _went, _gain;
     float _slowing, _sink, _stood, _climb, _calm = 9, _ease = 1;
     Vector3 _packAt, _packGoing, _hang;
     MeshInstance3D? _grenade;
     int _holds;
     Pose _pose;
+    Num.Vector3 _give;
+    readonly MovementStats _movement;
     /// <summary>The body as it is drawn, flinching included: what a round on this screen is tested against.</summary>
     public Pose Shown => _pose;
     /// <summary>How long a body stays where it fell.</summary>
@@ -42,6 +50,7 @@ public partial class Figure : Node3D
     public Figure(int id, Kit kit, int team = 0, string name = "", string? uniform = null)
     {
         TopLevel = true;
+        _movement = kit.Movement;
         var cloth = uniform is not null ? new Color(uniform).Lightened(id % 4 * 0.05f) : team == 2 ? new Color("8a4a3a").Lightened(id % 4 * 0.04f) : Cloth(id);
         if (name != "") AddChild(_name = new Label3D
         {
@@ -83,14 +92,24 @@ public partial class Figure : Node3D
         // Where it lands decides what gives: a leg buckles, a belly folds, a shoulder is spun back, a head snaps away.
         var flat = (push with { Y = 0 }).LimitLength(1.3f);
         var side = new Vector3(flat.Z, 0, -flat.X) * (GD.Randf() < 0.5f ? 1 : -1);
-        _hurt.Push(zone switch
+        var much = zone switch
         {
-            Zone.Legs => flat * 0.06f + side * 0.05f + new Vector3(0, -0.24f, 0),
-            Zone.Stomach or Zone.Pelvis => flat * 0.1f + new Vector3(0, -0.2f, 0),
-            Zone.Shoulders or Zone.Arms => flat * 0.12f + side * 0.17f + new Vector3(0, -0.05f, 0),
-            Zone.Head => flat * 0.17f + new Vector3(0, -0.04f, 0),
-            _ => flat * 0.2f + new Vector3(0, -0.09f, 0),
-        });
+            Zone.Legs => flat * 0.04f + side * 0.05f + new Vector3(0, -0.2f, 0),
+            Zone.Stomach or Zone.Pelvis => flat * 0.11f + new Vector3(0, -0.17f, 0),
+            Zone.Shoulders or Zone.Arms => flat * 0.07f + side * 0.11f + new Vector3(0, -0.07f, 0),
+            Zone.Head => flat * 0.13f + new Vector3(0, -0.06f, 0),
+            _ => flat * 0.15f + new Vector3(0, -0.14f, 0),
+        };
+        _hurt.Push(much * 0.4f);
+        _held = (_held * 0.5f + much).LimitLength(0.3f);
+        // Shoved off balance while standing, people put a foot out the way they are going.
+        if (_catch > 0.9f && zone != Zone.Legs && flat.Length() > 0.8f && _went.Length() < 0.5f && _pose.Grounded)
+        {
+            var way = flat.Normalized();
+            Vector3 Ball(int s) => Hitbox.Foot(_pose, _movement, s).Ball.G();
+            _foot = (Ball(1) - Ball(-1)).Dot(way) > 0 ? 1 : -1;
+            (_catch, _reach) = (0, way * 0.2f);
+        }
         // The muzzle is thrown off with the body.
         _kick.Push(new(-0.12f, 0, 0.015f));
         _calm = Mathf.Min(_calm, 0.6f);
@@ -106,6 +125,8 @@ public partial class Figure : Node3D
     {
         _kick.Push(new(0.06f, 0, kit.Weapon.Recoil.KickBackM * 1.6f));
         _calm = 0;
+        // Whoever shoots back has pulled themselves together.
+        _held *= 0.7f;
         // The shoulder takes the shot, and the body rocks with a burst.
         _knock.Push(new Basis(Vector3.Up, _pose.Yaw) * new Vector3(GD.Randf() * 0.004f - 0.002f, 0.001f, 0.35f * kit.Weapon.Recoil.KickBackM));
         _bolt = 1;
@@ -119,7 +140,9 @@ public partial class Figure : Node3D
         var last = _pose.Stride;
         if (alive)
         {
-            (_pose, _dead, _breath) = (pose with { Breath = _breath, Ease = Eased(pose, dt), Give = Thrown(pose, dt) }, 0, _breath + dt * 1.6f);
+            (_pose, _dead, _breath) = (pose, 0, _breath + dt * 1.6f);
+            (_ease, _give) = (Eased(pose, dt), Thrown(pose, dt));
+            _pose = Felt(pose);
             _body?.QueueFree();
             _body = null;
         }
@@ -188,7 +211,7 @@ public partial class Figure : Node3D
         Carry(kit, parts[6]);
         var (centre, turn) = Hitbox.Weapon(_pose, m);
         // Hurt, the arms go slack for a moment: the muzzle drops and swings off with the body before it is brought back up.
-        var basis = new Basis(Turn(turn) * new Quaternion(Vector3.Up, Mathf.Clamp(_hurt.At.X * 2.2f, -0.5f, 0.5f)) * new Quaternion(Vector3.Right, _kick.At.X - Mathf.Min(0.6f, _hurt.At.Length() * 2.4f)));
+        var basis = new Basis(Turn(turn) * new Quaternion(Vector3.Up, Mathf.Clamp(Pain.X * 1.8f, -0.4f, 0.4f)) * new Quaternion(Vector3.Right, _kick.At.X - Mathf.Min(0.5f, Pain.Length() * 1.9f)));
         _gun.Transform = new(basis, centre.G() + basis * (new Vector3(0, 0, _kick.At.Z) - _gun.Middle));
         _gun.Bolt = 0.045f * _bolt;
         _gun.Flash = alive && _flash > 0;
@@ -228,7 +251,7 @@ public partial class Figure : Node3D
     /// <summary>How far the chest is thrown by being hit, and by setting off and stopping: people lean into both.</summary>
     Num.Vector3 Thrown(in Pose pose, float dt)
     {
-        if (dt <= 0) return _pose.Give;
+        if (dt <= 0) return _give;
         var going = pose.Grounded ? (pose.Velocity with { Y = 0 }).G() : _went;
         _gain = _gain.Lerp((going - _went) / dt, 1 - Mathf.Exp(-dt * 9));
         _went = going;
@@ -236,6 +259,9 @@ public partial class Figure : Node3D
         if (pose.Grounded && !_pose.Grounded) _knock.Push(new(0, -0.012f * Mathf.Min(5, -_pose.Velocity.Y), 0));
         _knock.Step(dt);
         _hurt.Step(dt);
+        _held *= Mathf.Exp(-dt * 2.1f);
+        _bent = _bent.Lerp(_held, 1 - Mathf.Exp(-dt * 19));
+        _catch += dt;
         // Pulling up short, the knees take it: the body sinks as it brakes and comes back up once it stands.
         float braking = going.Length() < _slowing ? Mathf.Min(1, _gain.Length() / 14) : 0;
         _slowing = going.Length() + 0.01f;
@@ -245,7 +271,21 @@ public partial class Figure : Node3D
         _stood = pose.Position.Y;
         _climb = pose.Grounded && _pose.Grounded && Mathf.Abs(stepped) is > 0.02f and < 0.5f ? Mathf.Clamp(_climb - stepped, -0.17f, 0.1f) : _climb;
         _climb *= Mathf.Exp(-dt * 13);
-        return ((_knock.At + (_gain * 0.005f).LimitLength(0.045f) + new Vector3(0, -0.075f * _sink, 0)).LimitLength(0.11f) + new Vector3(0, _climb, 0) + _hurt.At.LimitLength(0.32f)).N();
+        return ((_knock.At + (_gain * 0.005f).LimitLength(0.045f) + new Vector3(0, -0.075f * _sink, 0)).LimitLength(0.11f) + new Vector3(0, _climb, 0) + Pain.LimitLength(0.32f)).N();
+    }
+
+    Vector3 Pain => _hurt.At + _bent;
+
+    /// <summary>A pose with everything added that this figure feels: breath, rest, and the last hit. Rounds are tested against the same.</summary>
+    public Pose Felt(Pose pose)
+    {
+        (pose.Breath, pose.Ease, pose.Give) = (_breath, _ease, _give);
+        float still = 1 - Mathf.SmoothStep(0.3f, 0.9f, (pose.Velocity with { Y = 0 }).Length());
+        if (_catch >= 0.95f || still <= 0 || !pose.Grounded || pose.Height < (_movement.CrouchHeight + _movement.StandHeight) / 2) return pose;
+        float there = Mathf.SmoothStep(0, 0.17f, _catch) * (1 - Mathf.SmoothStep(0.65f, 0.92f, _catch));
+        var off = (_reach * there + Vector3.Up * (0.07f * 4 * there * (1 - there))) * still;
+        if (_foot > 0) pose.Steps.Right += off.N(); else pose.Steps.Left += off.N();
+        return pose;
     }
 
     /// <summary>The main weapon hangs in front while the short one is in hand.</summary>
