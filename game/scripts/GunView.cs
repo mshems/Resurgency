@@ -527,7 +527,7 @@ public partial class GunView : Node3D
                     left += new Vector3(-0.02f, 0, 0) * During(reload, 0.64f, 0.71f, 0.72f, 0.79f);
                     turn = (now.LeftTurned * rest).Slerp(AtMagazine, meet);
                     // With the pistol rolled over, the forearm has to come in from the side to stay in line with the hand.
-                    (open, _elbow) = (0, 0.7f * During(reload, 0.64f, 0.74f, 0.84f, 0.96f));
+                    (open, _elbow) = (0, During(reload, 0.63f, 0.7f, 0.86f, 0.97f));
                 }
             }
             else

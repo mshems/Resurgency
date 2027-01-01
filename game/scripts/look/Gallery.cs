@@ -284,8 +284,8 @@ public partial class Gallery(Main game) : Node
             (kick, yaw, pitch) = (kick - now, yaw + now.X, pitch + now.Y);
             (c.Yaw, c.Pitch) = (yaw, pitch);
             if (t is > 15.4f and < 15.5f) arms.Primary.Rounds = 0;
-            if (pistol && t is > 1.4f and < 1.5f) arms.Sidearm.Rounds = 0;
-            if (pistol && t is > 4.7f and < 4.8f) arms.Sidearm.Rounds = 5;
+            if (pistol && t is > 1.4f and < 1.5f) arms.Primary.Rounds = 0;
+            if (pistol && t is > 4.7f and < 4.8f) arms.Primary.Rounds = 5;
             // One press for each pistol round.
             if (c.Weapon == 2 && c.Fire) c.Fire = shots++ % 12 < 6;
             Movement.Step(ref state, c, kit.Movement, kit.CarriedKg, world, dt);
