@@ -18,6 +18,7 @@ public partial class Figure : Node3D
     readonly Label3D? _name;
     Spring _kick = new(30, 0.7f), _knock = new(15, 0.5f), _hurt = new(9, 0.6f);
     Vector3 _went, _gain;
+    float _slowing, _sink;
     MeshInstance3D? _grenade;
     int _holds;
     Pose _pose;
@@ -197,7 +198,11 @@ public partial class Figure : Node3D
         if (pose.Grounded && !_pose.Grounded) _knock.Push(new(0, -0.012f * Mathf.Min(5, -_pose.Velocity.Y), 0));
         _knock.Step(dt);
         _hurt.Step(dt);
-        return ((_knock.At + (_gain * 0.005f).LimitLength(0.045f)).LimitLength(0.09f) + _hurt.At.LimitLength(0.32f)).N();
+        // Pulling up short, the knees take it: the body sinks as it brakes and comes back up once it stands.
+        float braking = going.Length() < _slowing ? Mathf.Min(1, _gain.Length() / 14) : 0;
+        _slowing = going.Length() + 0.01f;
+        _sink = Mathf.Lerp(_sink, braking, 1 - Mathf.Exp(-dt * (braking > _sink ? 16 : 4.5f)));
+        return ((_knock.At + (_gain * 0.005f).LimitLength(0.045f) + new Vector3(0, -0.075f * _sink, 0)).LimitLength(0.11f) + _hurt.At.LimitLength(0.32f)).N();
     }
 
     /// <summary>The main weapon hangs in front while the short one is in hand.</summary>
