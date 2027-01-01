@@ -366,6 +366,23 @@ public class BallisticsTests
         Assert.True(ahead.Average() < 0.45f, $"feet come down {ahead.Average():0.00} m ahead of the hips");
     }
 
+    /// <summary>A crawl has the weapon low across the arms. Aiming or a shot puts it back at the shoulder, and nothing sinks into the ground.</summary>
+    [Fact]
+    public void ACrawlCarriesTheWeaponAcrossTheArms()
+    {
+        var m = Rifleman.Movement;
+        for (float stride = 0; stride < MathF.Tau; stride += 0.1f)
+        {
+            var crawl = new Pose { Height = m.ProneHeight, Grounded = true, Ease = 1, Stride = stride, Velocity = new(0, 0, -m.ProneSpeed) };
+            var (at, turn) = Hitbox.Weapon(crawl, m);
+            Assert.InRange(at.Y, 0.05f, m.ProneHeight - 0.15f);
+            Assert.True(Vector3.Transform(-Vector3.UnitZ, turn).Z > -0.9f);
+            foreach (var up in new[] { crawl with { Ease = 0 }, crawl with { Aim = 1 } })
+                Assert.True(Vector3.Transform(-Vector3.UnitZ, Hitbox.Weapon(up, m).Turn).Z < -0.95f);
+            Assert.All(Hitbox.Parts(crawl, m), part => Assert.True(part.Centre.Y > 0.03f));
+        }
+    }
+
     /// <summary>In the air the legs follow a recorded jump, or hold a long stride at a run, and they are back in the stance soon after landing.</summary>
     [Theory, InlineData(0), InlineData(1)]
     public void JumpsFollowARecordingAndLand(float forward)
