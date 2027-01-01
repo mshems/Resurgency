@@ -186,7 +186,8 @@ public sealed class Walker
         const float most = 0.17f, each = 0.02f;
         var lean = new Vector2(gain.X, gain.Z) * each;
         if (lean.Length() is > 0.001f and var much) lean *= most * MathF.Tanh(much / most) / much;
-        _push += (lean - _push) * (1 - MathF.Exp(-dt / 0.13f));
+        // Thrown into it at once, and a while getting back out of it: a body that has stopped is still settling when its feet are.
+        _push += (lean - _push) * (1 - MathF.Exp(-dt / (lean.LengthSquared() < _push.LengthSquared() ? 0.3f : 0.11f)));
     }
 
     void Write(ref Pose p)
