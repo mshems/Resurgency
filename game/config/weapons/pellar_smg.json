@@ -18,7 +18,7 @@
   "hip_spread_deg": 0.8,
   "loudness": 0.8,
   "recoil": { "pitch_deg": 0.42, "yaw_deg": 0.3, "kick_back_m": 0.02 },
-  "look": { "guard_mm": 120, "stock_mm": 150, "magazine_mm": 190, "tint": "5a5f66" },
+  "look": { "make": "compact", "guard_mm": 120, "stock_mm": 150, "magazine_mm": 190, "tint": "5a5f66" },
   "slots": {
     "muzzle": ["thread.pistol"],
     "underbarrel": ["mount.rail"],

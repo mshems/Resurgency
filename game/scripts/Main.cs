@@ -507,6 +507,7 @@ public partial class Main : Node3D
         if (!Playing) return;
         _sounds.Stun(at, blast.RadiusM);
         _pendingKick += new Vector2(0.03f * near, 0.05f * near);
+        _gunView.Knock(3 * near);
         _nerves.Blast(_client!.Rules!.Body.Suppression, _camera.GlobalPosition.DistanceTo(at), blast.RadiusM);
     }
 
@@ -695,9 +696,9 @@ public partial class Main : Node3D
         if (result.Fired)
         {
             _gunView.Fired(Kit);
-            if (Style.Now is { } style) Effects.Case(this, _gunView.Gun, style);
+            if (Style.Now is { } style) Effects.Case(this, _gunView.Gun, style, Kit.Weapon.Look.Shape == Shape.Pistol, _sounds.CaseLanded);
             var from = Movement.Eye(_player, Kit.Movement, c.Yaw);
-            _sounds.FiredByMe(Kit, from.G(), c.Yaw);
+            _sounds.FiredByMe(Kit, from.G(), c.Yaw, caseShown: Style.Now is not null);
             if (_drawTrails) _trails.Pointing(from.G(), result.Direction.G());
             foreach (var round in Round.Shot(from, result.Direction, Kit)) Launch(round, mine: true, _client!.Me!.Id);
             _client.SendShot(_arms.Held, from, result.Direction, _tickTime);
@@ -801,6 +802,7 @@ public partial class Main : Node3D
         if (round.Passed(_client.Me.Id, Movement.Eye(_player, Kit.Movement, _yaw), stats.NearM) is not { } distance) return;
         var flinch = _nerves.Miss(stats, distance);
         _pendingKick += new Vector2(flinch.X, flinch.Y);
+        _gunView.Knock(1);
     }
 
     void HitWall(WallHit wall, Round round, bool mine)
@@ -920,6 +922,11 @@ public partial class Main : Node3D
         shown.Stride = _before.Stride + Mathf.AngleDifference(_before.Stride, _player.Stride) * t;
         _gunView.Holding = _inHand?.Stats;
         _gunView.Show(Gun, shown, Kit, new(_yaw, _pitch), dt);
+        if (alive)
+        {
+            _camera.Basis *= Basis.FromEuler(_gunView.Nod);
+            _camera.Fov *= 1 + _gunView.Widen;
+        }
         _hud.Shaken = alive ? _nerves.Level : 0;
         _hud.Fog = _thrown.Draw(_camera.GlobalPosition, _now);
         string Kind(bool blast, string key) => Left(blast) is > 0 and var n ? $"{key}  {n} {(blast ? "frag" : "smoke")}     " : "";

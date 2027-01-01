@@ -86,6 +86,7 @@ public partial class Menu : CanvasLayer
         all.AddChild(picture);
         Choice("Look", _looks, picture);
         Choice("Picture quality", _quality, picture);
+        Choice("View motion", _sway, picture);
         foreach (var (_, label) in Style.Offered) _looks.AddItem(label);
         foreach (var label in new[] { "High", "Low, for a higher frame rate" }) _quality.AddItem(label);
         _loadouts.Deploy += id => Deploy?.Invoke(id);
@@ -128,9 +129,15 @@ public partial class Menu : CanvasLayer
         var (look, high) = SavedLook();
         (_looks.Selected, _quality.Selected) = (Array.FindIndex(Style.Offered, o => o.Id == look), high ? 0 : 1);
         foreach (var choice in new[] { _looks, _quality }) choice.ItemSelected += _ => { Save(); LookChanged?.Invoke(Look, High); };
+        foreach (var (name, _) in Sways) _sway.AddItem(name);
+        _sway.Selected = Mathf.Clamp(file.GetValue("picture", "view_motion", 0).AsInt32(), 0, Sways.Length - 1);
+        GunView.Sway = Sways[_sway.Selected].Share;
+        _sway.ItemSelected += i => { GunView.Sway = Sways[i].Share; Save(); };
         Open(false);
     }
 
+    static readonly (string Name, float Share)[] Sways = [("Full", 1), ("Less", 0.4f), ("None", 0)];
+    readonly OptionButton _sway = new();
     readonly OptionButton _looks = new(), _quality = new();
     string Look => Style.Offered[Math.Max(0, _looks.Selected)].Id;
     bool High => _quality.Selected != 1;
@@ -195,6 +202,7 @@ public partial class Menu : CanvasLayer
         file.SetValue("bots", "count", Bots);
         file.SetValue("picture", "look", Look);
         file.SetValue("picture", "high", High);
+        file.SetValue("picture", "view_motion", _sway.Selected);
         file.SetValue("sound", "volume", _volume.Value);
         file.SetValue("bots", "team", Team);
         file.Save(Saved);

@@ -71,11 +71,71 @@ public static class Effects
         t.TweenCallback(Callable.From(bit.QueueFree));
     }
 
-    /// <summary>A spent case thrown out to the right.</summary>
-    public static void Case(Node3D root, Transform3D gun, Style style)
+    static readonly Dictionary<bool, ArrayMesh> Cases = [];
+    static readonly Queue<MeshInstance3D> Lying = [];
+
+    /// <summary>An empty case along Z, open at the front: with a shoulder for a rifle, straight for a pistol.</summary>
+    static ArrayMesh Shell(bool small, Style style)
     {
-        var brass = Paint("brass", () => new() { AlbedoColor = new("c79a4a"), Metallic = 0.7f, Roughness = 0.35f });
-        Fling(root, gun * new Vector3(0.035f, -0.05f, 0), gun.Basis * new Vector3(Any(1.5f, 2.3f), Any(1.1f, 1.8f), Any(0.1f, 0.6f)), new(0.007f, 0.007f, 0.03f), brass, 0.7f);
+        if (Cases.TryGetValue(small, out var done)) return done;
+        var s = new Shapes();
+        float r = small ? 0.0049f : 0.0048f, back = small ? 0.0095f : 0.022f;
+        // Rim, the groove the gun pulls it out by, body, and for a rifle the shoulder and neck.
+        Vector3[] path = [.. new[] { back, back - 0.0011f, back - 0.0014f, back - 0.0026f, back - 0.0032f, small ? -back : -0.011f, small ? -back - 0.0002f : -0.0145f, small ? -back - 0.0004f : -0.0215f }.Select(z => new Vector3(0, 0, z))];
+        s.Tube(Surface.Metal, path, [r, r, r * 0.84f, r * 0.84f, r, r * 0.97f, small ? r * 0.96f : 0.0033f, small ? r * 0.95f : 0.0032f], new("bd9c5e"), 14);
+        s.Rod(Surface.Metal, path[^1] + new Vector3(0, 0, 0.0002f), path[^1] - new Vector3(0, 0, 0.0001f), small ? 0.0042f : 0.0027f, new("1a1712"), 12);
+        return Cases[small] = s.Meshes(style, true).Single();
+    }
+
+    /// <summary>A spent case thrown out to the right. It bounces once or twice and lies there for a while. <paramref name="landed"/> is told where it first meets the ground.</summary>
+    public static void Case(Node3D root, Transform3D gun, Style style, bool small = false, Action<Vector3>? landed = null)
+    {
+        var mesh = Shell(small, style);
+        for (int i = 0; i < mesh.GetSurfaceCount(); i++) mesh.SurfaceSetMaterial(i, Paint("brass", () => new() { VertexColorUseAsAlbedo = true, Metallic = 0.75f, Roughness = 0.32f }));
+        Vector3 at = gun * new Vector3(0.035f, small ? -0.02f : -0.05f, 0), speed = gun.Basis * new Vector3(Any(1.5f, 2.3f), Any(1.1f, 1.8f), Any(0.1f, 0.6f));
+        // It leaves tail first and turns end over end, about one wobbling axis.
+        var axis = (gun.Basis * new Vector3(Any(-0.25f, 0.25f), 1, Any(-0.5f, 0.5f))).Normalized();
+        float spin = Any(16, 30);
+        var bit = new MeshInstance3D { Mesh = mesh, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        root.AddChild(bit);
+        bit.GlobalTransform = new(gun.Basis.Orthonormalized(), at);
+        // Where the ground is, a little way out.
+        var out_ = at + (speed with { Y = 0 }) * 0.6f;
+        var hit = root.GetWorld3D()?.DirectSpaceState?.IntersectRay(PhysicsRayQueryParameters3D.Create(out_, out_ + Vector3.Down * 3, 1));
+        float floor = (hit is { Count: > 0 } ? hit["position"].AsVector3().Y : at.Y - 3) + 0.005f;
+        Lying.Enqueue(bit);
+        if (Lying.Count > 40 && Lying.Dequeue() is { } old && GodotObject.IsInstanceValid(old)) old.QueueFree();
+        float before = 0;
+        var tween = bit.CreateTween();
+        tween.TweenMethod(Callable.From((float now) =>
+        {
+            // The tween may skip ahead, so take small steps.
+            for (float left = now - before; left > 1e-5f; left -= 0.01f)
+            {
+                float dt = Mathf.Min(left, 0.01f);
+                if (spin == 0) break;
+                speed += Vector3.Down * 9.8f * dt;
+                at += speed * dt;
+                bit.GlobalBasis = new Basis(axis, spin * dt) * bit.GlobalBasis;
+                if (at.Y > floor || speed.Y > 0) continue;
+                at.Y = floor;
+                landed?.Invoke(at);
+                landed = null;
+                speed = new(speed.X * 0.45f, -speed.Y * 0.32f, speed.Z * 0.45f);
+                spin *= 0.6f;
+                axis = (axis + new Vector3(Any(-0.8f, 0.8f), 0, Any(-0.8f, 0.8f))).Normalized();
+                if (speed.Y > 0.25f) continue;
+                // Done: flat on its side.
+                spin = 0;
+                var along = bit.GlobalBasis.Z with { Y = 0 };
+                along = along.LengthSquared() > 1e-4f ? along.Normalized() : Vector3.Right;
+                bit.GlobalBasis = new(Vector3.Up.Cross(along), Vector3.Up, along);
+            }
+            before = now;
+            bit.GlobalPosition = at;
+        }), 0f, 2.5f, 2.5f);
+        tween.TweenInterval(5);
+        tween.TweenCallback(Callable.From(bit.QueueFree));
         Drift(root, gun * new Vector3(0, -0.055f, -0.75f), gun * new Vector3(Any(-0.05f, 0.05f), 0.08f, -1.05f), new Color("cfcac0") with { A = 0.16f }, 0.05f, 0.4f, 0.5f, style);
     }
 

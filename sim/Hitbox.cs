@@ -219,7 +219,7 @@ public static class Hitbox
         var grip = new Vector3(0, -0.065f, 0.16f);
         var (palm, hold, turned) = side > 0 ? (grip, 1, 0) : SupportHand(p.Reload, p.Sidearm);
         palm = gun + Vector3.Transform(palm, gunTurn);
-        var bend = new Vector3(side * (side > 0 ? 0.6f : 0.3f), -1, 0.2f);
+        var bend = new Vector3(side * (side > 0 ? 0.6f - 0.25f * raise : 0.3f), -1, 0.2f);
         if (p.Away > 0 || p.Throw > 0)
         {
             var was = palm;
@@ -308,7 +308,7 @@ public static class Hitbox
         public readonly Quaternion Gaze, Chest, Pelvis, Facing;
         readonly Vector3 _feet, _going;
         readonly Stand _stand;
-        readonly float _speed, _bent, _still;
+        readonly float _speed, _bent, _still, _braced;
 
         public Frame(in Pose p, MovementStats m)
         {
@@ -333,7 +333,10 @@ public static class Hitbox
             float wound = Smooth((p.Throw * 2 - 0.4f) / 0.55f), thrown = Smooth((p.Throw * 2 - 1) / 0.45f), done = Smooth((p.Throw * 2 - 1.6f) / 0.4f);
             blade += (0.32f - 0.6f * wound + 0.95f * thrown) * Smooth(p.Throw * 6) * (1 - done);
             var spine = _stand.Spine;
-            float ahead = float.Lerp(MathF.Atan2(-spine.Z, spine.Y) * (0.92f - 0.45f * Smooth(p.Aim)) + 0.1f * Smooth(p.Aim), 0.62f + 0.25f * MathF.Atan2(-spine.Z, spine.Y), bent) + (-0.1f * wound + 0.32f * thrown) * (1 - done), over = spine.X * 0.7f;
+            // Ready to fight, people settle a little lower and lean into the weapon. Sprinting they do not.
+            float ready = (0.35f + 0.65f * Smooth(p.Aim)) * (1 - low) * (1 - bent) * up, high = p.Height - 0.038f * ready;
+            _braced = 0.15f * ready;
+            float ahead = _braced + float.Lerp(MathF.Atan2(-spine.Z, spine.Y) * (0.92f - 0.45f * Smooth(p.Aim)) + 0.1f * Smooth(p.Aim), 0.62f + 0.25f * MathF.Atan2(-spine.Z, spine.Y), bent) + (-0.1f * wound + 0.32f * thrown) * (1 - done), over = spine.X * 0.7f;
             // Leaning round a corner slides the head and chest sideways, matching the camera.
             float lean = p.Lean * m.LeanOffsetM * (1 - Tip), roll = MathF.Atan2(lean * 0.65f, Back);
             // The head follows how the hips rise, sink and sway, so far as the view from it allows.
@@ -352,9 +355,9 @@ public static class Hitbox
             Pelvis = Quaternion.Slerp(Quaternion.Normalize(_stand.Pelvis), tilt, Smooth(Tip));
 
             float drop = Smooth(Tip);
-            Head = new Vector3(lean * 0.87f, p.Height - HeadDown + 0.02f * drop, -0.02f - 0.05f * MathF.Sin(ahead) * up) + bob;
+            Head = new Vector3(lean * 0.87f, high - HeadDown + 0.02f * drop, -0.02f - 0.05f * MathF.Sin(ahead) * up) + bob;
             // Lying down, the neck is behind the head rather than under it.
-            var neck = new Vector3(lean * 0.65f, p.Height - NeckDown, 0.02f + 0.08f * MathF.Sin(ahead) * up);
+            var neck = new Vector3(lean * 0.65f, high - NeckDown, 0.02f + 0.08f * MathF.Sin(ahead) * up);
             Rest = Vector3.Lerp(neck - new Vector3(0, 0.105f, 0), new(0, p.Height - 0.25f, 0.34f), drop);
             Neck = Vector3.Lerp(neck + bob, new(0, p.Height - 0.23f, 0.14f), drop);
             Sway = bob + new Vector3(crawl * 0.035f, MathF.Abs(crawl) * 0.02f, MathF.Cos(p.Stride * 2) * 0.03f * Smooth(Tip) * MathF.Min(1, _speed / m.ProneSpeed));
@@ -397,7 +400,7 @@ public static class Hitbox
             var leg = side > 0 ? _stand.Right : _stand.Left;
             float flat = Smooth(Tip);
             // Bent forward, the weight is between the hips and the head.
-            var under = Hip * float.Lerp(1, 0.55f, _bent) - _stand.Hips;
+            var under = Hip * float.Lerp(1, 0.55f, _bent) - _stand.Hips - new Vector3(0, 0, 0.5f * Back * _braced);
             var foot = under + leg.Ankle + Vector3.Transform(side > 0 ? p.Steps.Right : p.Steps.Left, Quaternion.Conjugate(Facing));
             foot.Y = 0.05f + MathF.Max(0, leg.Ankle.Y) + (side > 0 ? p.Steps.Right : p.Steps.Left).Y;
             var sole = Quaternion.Normalize(leg.Foot);

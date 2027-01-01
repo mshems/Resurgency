@@ -2,7 +2,7 @@ using Godot;
 
 namespace Resurgency.Game;
 
-public enum Surface { Plaster, Concrete, Brick, Planks, Ground, Dirt, Cloth, Metal, Gear, Glass, Glow, Leaf, Garment, Face0, Face1, Face2, Face3,
+public enum Surface { Plaster, Concrete, Brick, Planks, Ground, Dirt, Cloth, Metal, Gear, Glass, Glow, Leaf, Weapon, Garment, Face0, Face1, Face2, Face3,
     // For the district, which paints with photographs.
     Render, Khan, Cement, Panel, Tin, Roller, Board, Flaky, Slats, Heap, Junk, Reed, Trunk, Ware, Front, Sign, Pane, Sail, Frond, Terrain, Earth }
 
@@ -34,7 +34,8 @@ public sealed class Shapes
         middle = Place * middle;
         var key = (surface, _patch > 0 ? Mathf.FloorToInt(middle.X / _patch) : 0, _patch > 0 ? Mathf.FloorToInt(middle.Z / _patch) : 0);
         if (!_lumps.TryGetValue(key, out _to!)) _lumps[key] = _to = new();
-        _paint = tint.SrgbToLinear() with { A = wear };
+        // On weapons alpha says how much of a part is metal, and comes with its color.
+        _paint = tint.SrgbToLinear() with { A = surface == Surface.Weapon ? tint.A : wear };
         _lay = new((turned ? 1 : 0) + (Dyed ? 2 : 0), shift);
     }
 
@@ -288,14 +289,21 @@ public sealed class Shapes
         float way = area > 0 ? 1 : -1;
         Vector2 Out(Vector2 a, Vector2 b) { var d = (b - a).Normalized(); return new Vector2(d.Y, -d.X) * way; }
         var inner = new Vector2[n];
-        for (int i = 0; i < n; i++)
+        int[] tris;
+        // Where points lie close together a wide bevel would fold the face over itself, so it is made narrower until it fits.
+        for (; ; bevel *= 0.6f)
         {
-            Vector2 p = Out(outline[(i + n - 1) % n], outline[i]), q = Out(outline[i], outline[(i + 1) % n]);
-            var mid = (p + q).Normalized();
-            inner[i] = outline[i] - mid * bevel / Mathf.Max(0.5f, mid.Dot(q));
+            for (int i = 0; i < n; i++)
+            {
+                Vector2 p = Out(outline[(i + n - 1) % n], outline[i]), q = Out(outline[i], outline[(i + 1) % n]);
+                var mid = (p + q).Normalized();
+                inner[i] = outline[i] - mid * bevel / Mathf.Max(0.5f, mid.Dot(q));
+            }
+            tris = Geometry2D.TriangulatePolygon(inner);
+            bool folded = Enumerable.Range(0, n).Any(i => (inner[(i + 1) % n] - inner[i]).Dot(outline[(i + 1) % n] - outline[i]) <= 0);
+            if (tris.Length > 0 && !folded || bevel < 0.0002f) break;
         }
         float h = thick / 2;
-        var tris = Geometry2D.TriangulatePolygon(inner);
         foreach (int side in new[] { -1, 1 })
         {
             var ids = inner.Select(p => Dot(new(x + h * side, p.Y, p.X), new(side, 0, 0))).ToArray();

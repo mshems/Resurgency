@@ -20,7 +20,7 @@
   "aim_spread_deg": 0.07,
   "loudness": 1.1,
   "recoil": { "pitch_deg": 0.58, "yaw_deg": 0.38, "kick_back_m": 0.03 },
-  "look": { "guard_mm": 270, "stock_mm": 210, "magazine_mm": 130, "tint": "474b45" },
+  "look": { "make": "belt", "guard_mm": 270, "stock_mm": 210, "magazine_mm": 130, "tint": "474b45" },
   "slots": {
     "sight": ["mount.sight"],
     "underbarrel": ["mount.rail"]
