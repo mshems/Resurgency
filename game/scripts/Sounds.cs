@@ -275,8 +275,8 @@ public partial class Sounds : Node
 
     string QuietName(string sample) => _files.ContainsKey(sample + "_quiet") ? sample + "_quiet" : "light_rifle_quiet";
 
-    /// <summary>The local player's own shot.</summary>
-    public void FiredByMe(Kit kit, Vector3 eye, float yaw)
+    /// <summary>The local player's own shot. With a case that is seen to fall, <see cref="CaseLanded"/> is what makes it ring.</summary>
+    public void FiredByMe(Kit kit, Vector3 eye, float yaw, bool caseShown = false)
     {
         var (sample, db, pitch) = Voiced(kit);
         var s = _mix.Shots;
@@ -286,6 +286,7 @@ public partial class Sounds : Node
             Mine(sample + "_own", s.OwnDb + db, pitch, Loud);
             Echo(s.OwnDb + db + s.TailDb, pitch);
         }
+        if (caseShown) return;
         var side = eye + new Vector3(Mathf.Cos(yaw), 0, -Mathf.Sin(yaw)) * 1.3f;
         Casing(side);
     }
@@ -317,11 +318,15 @@ public partial class Sounds : Node
         Send(sample + "_far", at, db + Hearing.Db(Mathf.Max(far, 0.4f)), s.ReachM, pitch, 2, Loud);
     }
 
-    void Casing(Vector3 from) => _later.Add((_now + 0.38 + _random.NextDouble() * 0.2, () =>
+    /// <summary>A case that nobody sees fall: it rings about when it would land.</summary>
+    void Casing(Vector3 from) => _later.Add((_now + 0.38 + _random.NextDouble() * 0.2, () => CaseLanded(from + Vector3.Down * 1.5f)));
+
+    /// <summary>A spent case met the ground here. Sand swallows most of it.</summary>
+    public void CaseLanded(Vector3 at)
     {
-        var ground = Ground(from + Vector3.Down * 1.3f);
-        At("casing", from + Vector3.Down * 1.5f, ground == "sand" ? -14 : ground == "wood" ? -4 : 0, 1, Soft);
-    }));
+        var ground = Ground(at + Vector3.Up * 0.2f);
+        At("casing", at, ground == "sand" ? -14 : ground == "wood" ? -4 : 0, 1, Soft);
+    }
 
     /// <summary>A round flew from one place to another in this tick: it may have gone past the ear.</summary>
     public void Flew(Round round, Num.Vector3 from)
