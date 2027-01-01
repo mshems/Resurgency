@@ -13,6 +13,7 @@ public partial class GunModel
         Shapes.Show(this, made[0]);
         Shapes.Show(Magazine, made[1]);
         Shapes.Show(_bolt, made[2], shadow: false);
+        if (made.Length > 3) Shapes.Show(Cover, made[3]);
     }
 
     float DressedRifle(WeaponStats w, Color tint, bool optic, Style style)
@@ -29,9 +30,9 @@ public partial class GunModel
         if (Made.TryGetValue(key, out var made)) { Assemble(made); return bore; }
         if (w.Look.Make != Make.Carbine)
         {
-            var (frame, magazine, slide) = (new Shapes(), new Shapes(), new Shapes());
-            new Gunsmith(frame, magazine, slide, front, barrel, guard, stock, mag, fit, optic).Build(w.Look.Make);
-            Assemble(Made[key] = [frame.Meshes(style, true).Single(), magazine.Meshes(style, true).Single(), slide.Meshes(style, true).Single()]);
+            var (frame, magazine, slide, cover) = (new Shapes(), new Shapes(), new Shapes(), new Shapes());
+            new Gunsmith(frame, magazine, slide, cover, front, barrel, guard, stock, mag, fit, optic).Build(w.Look.Make);
+            Assemble(Made[key] = w.Look.Make == Make.Belt ? [frame.Meshes(style, true).Single(), magazine.Meshes(style, true).Single(), slide.Meshes(style, true).Single(), cover.Meshes(style, true).Single()] : [frame.Meshes(style, true).Single(), magazine.Meshes(style, true).Single(), slide.Meshes(style, true).Single()]);
             return bore;
         }
         var s = new Shapes();
@@ -143,18 +144,20 @@ public partial class GunModel
         foreach (int z in new[] { -1, 0, 1 }) s.Tube(Surface.Weapon, [.. path.Select(p => p + new Vector3(0, 0, z * (deep - thick) / 2))], [thick / 2], tint, 8);
     }
 
-    internal static void IronSights(Shapes s, float post)
+    internal static void IronSights(Shapes front, float post, Shapes? rear = null)
     {
+        var s = rear ?? front;
         // Flip-up sights: a ring close to the eye, and a post between ears with its top on the sight line.
         s.Box(Surface.Weapon, new(0, -0.0235f, 0.062f), new(0.027f, 0.009f, 0.026f), DarkSteel, 0.002f);
         Ring(s, new(0, 0, 0.056f), 0.0068f, 0.0017f, 0.0045f, DarkSteel);
         foreach (int side in new[] { -1, 1 })
         {
             s.Plate(Surface.Weapon, [new(0.05f, -0.021f), new(0.051f, -0.007f), new(0.054f, -0.003f), new(0.061f, -0.003f), new(0.066f, -0.021f)], 0.0098f * side, 0.0032f, DarkSteel, 0.0008f);
-            s.Plate(Surface.Weapon, [new(post - 0.008f, -0.022f), new(post - 0.005f, 0.0005f), new(post + 0.004f, 0.0005f), new(post + 0.009f, -0.022f)], 0.0112f * side, 0.0024f, DarkSteel, 0.0007f);
+            front.Plate(Surface.Weapon, [new(post - 0.008f, -0.022f), new(post - 0.005f, 0.0005f), new(post + 0.004f, 0.0005f), new(post + 0.009f, -0.022f)], 0.0112f * side, 0.0024f, DarkSteel, 0.0007f);
             s.Rod(Surface.Weapon, new(0.0115f * side, -0.0225f, 0.067f), new(0.0155f * side, -0.0225f, 0.067f), 0.0042f, Worn.Darkened(0.3f), 12);
         }
         s.Box(Surface.Weapon, new(0, -0.0105f, 0.056f), new(0.006f, 0.0055f, 0.004f), DarkSteel, 0.0008f);
+        s = front;
         s.Box(Surface.Weapon, new(0, -0.0235f, post), new(0.025f, 0.009f, 0.024f), DarkSteel, 0.002f);
         s.Rod(Surface.Weapon, new(0, -0.019f, post), new(0, -0.009f, post), 0.0021f, Steel, 10);
         s.Rod(Surface.Weapon, new(0, -0.009f, post), new(0, 0, post), 0.0011f, Hole, 8);

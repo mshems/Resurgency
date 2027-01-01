@@ -453,8 +453,8 @@ public partial class Gallery(Main game) : Node
         foreach (float at in new[] { 0.1f, 0.18f, 0.25f, 0.3f, 0.36f, 0.42f, 0.5f, 0.55f, 0.58f, 0.63f, 0.7f, 0.8f, 0.9f }) await Take($"3throw{at:0.00}", away: 1, thrown: at);
         foreach (float at in new[] { 0.42f, 0.5f, 0.58f, 0.66f, 0.8f }) await Take($"4toss{at:0.00}", away: 1, thrown: at, toss: true);
         foreach (float at in new[] { 0.9f, 0.7f, 0.5f, 0.3f, 0.15f }) await Take($"5draw{at:0.00}", away: at, rising: true);
-        foreach (float at in new[] { 0.05f, 0.11f, 0.17f, 0.22f, 0.27f, 0.35f, 0.43f, 0.5f, 0.56f, 0.6f, 0.65f, 0.73f, 0.8f, 0.9f }) await Take($"1reload{at:0.00}", reload: at);
-        foreach (float at in new[] { 0.17f, 0.22f, 0.3f, 0.7f, 0.77f, 0.815f, 0.84f, 0.91f }) await Take($"2empty{at:0.00}", reload: at, empty: true);
+        foreach (float at in new[] { 0.05f, 0.11f, 0.14f, 0.17f, 0.22f, 0.27f, 0.35f, 0.43f, 0.5f, 0.56f, 0.6f, 0.65f, 0.69f, 0.73f, 0.77f, 0.8f, 0.9f }) await Take($"1reload{at:0.00}", reload: at);
+        foreach (float at in new[] { 0.17f, 0.22f, 0.3f, 0.7f, 0.77f, 0.815f, 0.84f, 0.87f, 0.91f }) await Take($"2empty{at:0.00}", reload: at, empty: true);
     }
 
     /// <summary>Every long weapon and the pistol side by side, from both sides and from the front.</summary>
