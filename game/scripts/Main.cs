@@ -738,7 +738,7 @@ public partial class Main : Node3D
         {
             if (!p.Alive) continue;
             if (p == _client.Me) { if (Kit is not null) _bodies.Add(new(p.Id, Pose.Of(_player, _arms, _yaw, _pitch) with { Steps = _walker.Now }, Kit)); }
-            else if (p.Track.Ready) _bodies.Add(new(p.Id, p.Track.At(_now), _client.Rules!.KitOrFirst(p.Loadout)));
+            else if (p.Track.Ready) _bodies.Add(new(p.Id, p.Track.At(_now) with { Give = _figures.TryGetValue(p.Id, out var shown) ? shown.Figure.Shown.Give : default }, _client.Rules!.KitOrFirst(p.Loadout)));
         }
     }
 
