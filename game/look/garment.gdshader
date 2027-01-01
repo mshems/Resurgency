@@ -21,8 +21,8 @@ void fragment() {
 	vec3 weave = texture(weave_c, at / 0.3).rgb / textureLod(weave_c, vec2(0.5), 10.0).rgb;
 	vec4 fine = texture(weave_n, at / 0.3), patches = texture(blend, at / 0.9), wide = texture(blend, at.yx / 2.1 + 0.3);
 	vec3 base = COLOR.rgb * f.b * mix(vec3(1.0), weave, 0.8) * mix(0.8, 1.12, patches.r);
-	// Dirt climbs from the boots and gathers on knees and elbows.
-	float dirt = smoothstep(0.75, 0.05, rest.y + COLOR.a) * 0.45 + 0.12 * smoothstep(0.45, 0.8, wide.g);
+	// Dirt climbs from the boots and gathers on knees and elbows. Only a little: bleached to the knee, a leg reads as two pieces.
+	float dirt = smoothstep(0.5, 0.02, rest.y + COLOR.a) * 0.16 + 0.12 * smoothstep(0.45, 0.8, wide.g);
 	ALBEDO = mix(base, dust * mix(0.7, 1.0, patches.g), dirt * mix(0.6, 1.0, wide.r));
 	ROUGHNESS = 0.95;
 	vec2 air = sky_at((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, vec3(0.0));

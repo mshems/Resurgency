@@ -371,15 +371,20 @@ public static class Hitbox
             // Shoulders counter the hips; what is left of that shows even with a weapon up.
             var chest = Vector3.Transform(-Vector3.UnitZ, _stand.Chest);
             float hips = MathF.IEEERemainder(p.Steps.Yaw, MathF.Tau), swing = MathF.Atan2(-chest.X, -chest.Z), dip = Vector3.Transform(Vector3.UnitX, _stand.Chest).Y;
+            // Both hands on a weapon, shoulders cannot swing the way free arms throw them about.
+            swing = 0.26f * MathF.Tanh(swing / 0.26f);
             (Turned, Dipped) = (swing * up, dip * up);
             // A neck only turns so far: the chest stays within reach of where the head looks, except to throw.
             float reach = 0.62f + 0.6f * Smooth(p.Throw * 6) * (1 - done), turned = blade * up + (swing * steady + hips * 0.3f + MathF.Sin(p.Breath * 0.37f + 1) * 0.02f * _still) * up + crawl * 0.2f;
-            var upright = Spin(reach * MathF.Tanh(turned / reach)) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.22f * MathF.Tanh(dip * steady * up / 0.22f));
+            var upright = Spin(reach * MathF.Tanh(turned / reach)) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.1f * MathF.Tanh(dip * steady * up / 0.1f));
             var tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -roll - over) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -float.Lerp(ahead, 77 * MathF.PI / 180, Smooth(Tip)));
             Chest = tilt * upright;
             Ride = Chest * Quaternion.Conjugate(Spin(blade * up));
             Spine = Vector3.Transform(Vector3.UnitY, tilt);
-            Pelvis = Quaternion.Slerp(Quaternion.Normalize(_stand.Pelvis), tilt, Smooth(Tip));
+            // Hips go with the legs: the side whose foot is ahead comes forward with it. Without that, legs swing under a body that takes no part.
+            var ahead_ = Vector3.Transform(-Vector3.UnitZ, Spin(hips));
+            float stride = Vector3.Dot(_stand.Right.Ankle - _stand.Left.Ankle, ahead_), swivel = 0.15f * MathF.Tanh(stride * 0.3f / 0.15f) * up * (1 - p.Steps.Leaping) * (1 - 0.5f * Smooth(p.Aim));
+            Pelvis = Quaternion.Slerp(Spin(swivel) * Quaternion.Normalize(_stand.Pelvis), tilt, Smooth(Tip));
 
             float drop = Smooth(Tip);
             Head = new Vector3(lean * 0.87f, high - HeadDown + 0.02f * drop, -0.02f - 0.05f * MathF.Sin(ahead) * up) + bob;
