@@ -81,6 +81,8 @@ public static class Moves
     static readonly Take[] Tall, Low;
     /// <summary>Jumps. Their phase is the share of the flight that has passed: below 0 before it and above 1 after.</summary>
     static readonly Take[] Jumps;
+    /// <summary>The one on the spot with a rifle in the hands.</summary>
+    static readonly Take Hop;
     static readonly int[] TakeOf;
     /// <summary>For each frame, whether its take starts over when it ends.</summary>
     static readonly bool[] Round;
@@ -115,6 +117,7 @@ public static class Moves
         int lows = 2 + tallLoops;
         Tall = [Ready, .. Takes[2..lows], .. Takes[loops..(count - low - jumps)], .. Takes[(count + loops)..^(low + jumps)]];
         Jumps = [.. Takes[(count - low - jumps)..(count - low)], .. Takes[^(low + jumps)..^low]];
+        Hop = Takes[count - low - 1];
         Low = [Kneel, .. Takes[lows..loops], .. Takes[(count - low)..count], .. Takes[^low..]];
 
         Known = new float[Frames.Length * Traits];
@@ -152,6 +155,7 @@ public static class Moves
     /// <summary>The jump that starts most like this: going this way, with feet as they are in this frame.</summary>
     public static Take Jump(int feet, Vector2 going)
     {
+        if (going.Length() < 1.3f) return Hop;
         var best = Jumps[0];
         float least = float.PositiveInfinity;
         foreach (var jump in Jumps)
