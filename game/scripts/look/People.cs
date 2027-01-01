@@ -92,22 +92,11 @@ public static class People
 
     static readonly Color Gloves = new("6a624f");
 
-    /// <summary>A shirt tucked in under a belt hangs over it a little.</summary>
-    static Vector3 Loose(Vector3 p)
-    {
-        if (p.Y < Model.Raised(0.94f) || p.Y > Model.Raised(1.13f) || Mathf.Abs(p.X) > 0.24f) return p;
-        float over = Mathf.SmoothStep(Model.Raised(0.945f), Model.Raised(0.985f), p.Y) * (1 - Mathf.SmoothStep(Model.Raised(1), Model.Raised(1.13f), p.Y));
-        var out_ = new Vector3(p.X, 0, p.Z).Normalized();
-        // Not the same all the way round.
-        float fold = 0.8f + 0.2f * Mathf.Sin(Mathf.Atan2(p.X, p.Z) * 7);
-        return p + out_ * (0.026f * over * fold) + Vector3.Down * (0.018f * over);
-    }
-
     static void Body(Shapes s, Outfit o, Transform3D[] rest)
     {
         var head = rest[0].Origin;
-        s.Ready(Surface.Garment, Model.Of("clothes"), o.Shirt, p => p.Y > Model.Raised(0.925f) || Mathf.Abs(p.X) > 0.24f, 0, Loose);
-        s.Ready(Surface.Garment, Model.Of("clothes"), o.Trousers, p => p.Y < Model.Raised(0.97f) && Mathf.Abs(p.X) < 0.25f);
+        s.Ready(Surface.Garment, Model.Of("jacket"), o.Shirt);
+        s.Ready(Surface.Garment, Model.Of("trousers"), o.Trousers);
         var skin = Surface.Face0 + o.Face;
         // Out in the sun all day.
         Color tone = o.Face == 1 ? new("f0e6dc") : new("d2bba6");
@@ -134,12 +123,12 @@ public static class People
     }
 
     /// <summary>A strap pulled tight round the clothes at a height in the box's own space, lying on them wherever they bulge.</summary>
-    static void Belt(Shapes s, Surface f, float y, float wide, Color c, float thick = 0.004f, float reach = 0.2f)
+    static void Belt(Shapes s, Surface f, float y, float wide, Color c, float thick = 0.004f, float reach = 0.2f, float near_ = 0.05f)
     {
         const int n = 28;
         var back = s.Place.AffineInverse();
         float limb = Mathf.Abs(s.Place.Origin.X) > 0.05f ? Mathf.Sign(s.Place.Origin.X) : 0;
-        var near = Model.Of("clothes").At.Where(p => limb * p.X >= 0).Select(p => back * p).Where(p => Mathf.Abs(p.Y - y) < 0.05f + wide / 2 && new Vector2(p.X, p.Z).Length() < reach && Mathf.Abs(p.X) < reach).ToArray();
+        var near = Model.Of("jacket").At.Concat(Model.Of("trousers").At).Where(p => limb * p.X >= 0).Select(p => back * p).Where(p => Mathf.Abs(p.Y - y) < near_ + wide / 2 && new Vector2(p.X, p.Z).Length() < reach && Mathf.Abs(p.X) < reach).ToArray();
         var middle = near.Aggregate(Vector3.Zero, (a, b) => a + b) / near.Length;
         var far = new float[n];
         for (int i = 0; i < n; i++)
@@ -181,10 +170,12 @@ public static class People
             case 1: if (o.Foe) Rig(s, o, worn); else Carrier(s, o, worn); break;
             case 2:
                 // The band that ties front and back together.
-                if (worn && !o.Foe) for (int i = 0; i < 2; i++) Belt(s, F, 0.165f - i * 0.066f, 0.06f, gear.Darkened(0.06f + 0.05f * i), 0.012f);
+                // It hangs from the plates and goes with the chest as much as with the belly.
+                s.Follow = _ => (2, 1, 0.55f);
+                if (worn && !o.Foe) for (int i = 0; i < 2; i++) Belt(s, F, 0.168f - i * 0.06f, 0.064f, gear.Darkened(0.06f + 0.05f * i), 0.011f, 0.2f, 0.02f);
                 break;
             case 3:
-                Belt(s, F, 0.166f, 0.046f, o.Foe ? new("4a3a2a") : dark.Lightened(0.06f), 0.007f);
+                Belt(s, F, 0.166f, 0.046f, o.Foe ? new("4a3a2a") : dark.Lightened(0.06f), 0.006f, 0.2f, 0.015f);
                 s.Box(G, new(0, 0.166f, -0.138f), new(0.052f, 0.038f, 0.012f), new("5b564a"), 0.004f);
                 if (o.Foe) { Pouch(s, new(-0.168f, 0.12f, 0.01f), new(0.05f, 0.12f, 0.1f), gear); break; }
                 Pouch(s, new(-0.172f, 0.115f, -0.02f), new(0.052f, 0.13f, 0.11f), gear.Darkened(0.06f));
