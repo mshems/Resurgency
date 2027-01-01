@@ -169,6 +169,26 @@ public static class Moves
     /// <summary>Whether this frame is part of somebody going on and on the same way.</summary>
     public static bool IsSteady(int frame) => Round[frame] && frame >= Kneel.End;
 
+    // tools/make_moves.py keeps the loops of a gait together: ahead, ahead to the left and right, left, right, back, back to the left and right. Sprinting has only the first three.
+    const int EachGait = 8, SprintsFrom = 2 + 2 * EachGait, Sprints = 3;
+    static readonly int[] Ways = [0, 1, 3, 6, 5, 7, 4, 2];
+
+    /// <summary>The same point of a stride in the loop recorded going this way, in eighths of a turn to the left. Seen from hips that are turned aside, two neighbours look alike.</summary>
+    public static int Going(int frame, int eighth)
+    {
+        int take = TakeOf[frame], way = Ways[eighth];
+        if (!IsSteady(frame) || take >= Takes.Length / 2) return frame;
+        bool sprint = take >= SprintsFrom && take < SprintsFrom + Sprints;
+        if (sprint && way >= Sprints) return frame;
+        int first = sprint ? SprintsFrom : take < SprintsFrom ? take - (take - 2) % EachGait : SprintsFrom + Sprints;
+        var to = Takes[first + way];
+        if (first + way == take) return frame;
+        int best = to.From;
+        for (int i = to.From; i < to.End; i++)
+            if (MathF.Abs(MathF.IEEERemainder(Frames[i].Phase - Frames[frame].Phase, 1)) < MathF.Abs(MathF.IEEERemainder(Frames[best].Phase - Frames[frame].Phase, 1))) best = i;
+        return best;
+    }
+
     /// <summary>The body part way between two frames.</summary>
     public static Stand At(float frame)
     {
