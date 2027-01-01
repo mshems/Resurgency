@@ -62,10 +62,10 @@ public struct Steps
         (float Frame, float Share) Was(float frame)
         {
             foreach (var (f, share) in (ReadOnlySpan<(float, float)>)[(from.Third, from.ThirdShare), (from.Second, from.SecondShare), (from.First, 1)])
-                if (f > 0 && frame >= f - 0.01f && frame - f < 8 && Moves.Of((int)f) == Moves.Of((int)frame)) return (f, share);
+                if (f > 0 && Moves.Between(f, frame) is >= -0.01f and < 8) return (f, share);
             return (0, 0);
         }
-        float Between(float frame) => Was(frame).Frame is > 0 and var was ? float.Lerp(was, frame, t) : frame;
+        float Between(float frame) => Was(frame).Frame is > 0 and var was ? Moves.On(was, Moves.Between(was, frame)!.Value * t) : frame;
         mixed.First = Between(to.First);
         if (to.Second > 0) (mixed.Second, mixed.SecondShare) = (Between(to.Second), float.Lerp(Was(to.Second).Share, to.SecondShare, t));
         if (to.Third > 0) (mixed.Third, mixed.ThirdShare) = (Between(to.Third), float.Lerp(Was(to.Third).Share, to.ThirdShare, t));
@@ -121,7 +121,7 @@ public sealed class Walker
         if (_stuck > 0.2f) wanted = going;
         bool moving = speed > 0.35f || wanted.LengthSquared() > 0.1f;
         TurnHips(p, going, wanted, moving, dt);
-        Play(speed, dt);
+        Play(speed, p.Grounded ? 0 : _air, dt);
         Fly(p, m, going, dt);
         _look -= dt;
         bool free = _steps.Second <= 0 || _steps.SecondShare >= 1 || _steps.Third <= 0;
@@ -200,12 +200,19 @@ public sealed class Walker
     }
 
     /// <summary>Time passes in every recording that still shows.</summary>
-    void Play(float speed, float dt)
+    /// <param name="air">How long there has been no ground under the feet.</param>
+    void Play(float speed, float air, float dt)
     {
         float On(float frame)
         {
             if (frame <= 0) return 0;
             var by = dt * Steps.Quicker(speed, Moves.Frames[(int)frame].Going.Length());
+            if (air > 0.05f && !Moves.IsJump((int)frame))
+            {
+                // Over a gap at a run, the stride stretches out and waits for the ground with one leg ahead.
+                static bool Down(float at) { ref var f = ref Moves.Frames[(int)at]; return f.RightDown > 0.5f || f.LeftDown > 0.5f; }
+                if (!Down(frame)) { if (Moves.After(frame, dt * 1.6f) is not { } later || Down(later)) return frame; by *= 0.55f; }
+            }
             if (Moves.After(frame, by) is { } next) return next;
             _look = 0;
             return frame;
@@ -229,6 +236,7 @@ public sealed class Walker
         {
             // Steps and kerbs are not worth a jump.
             bool free = _steps.Second <= 0 || _steps.SecondShare >= 1 || _steps.Third <= 0;
+            if (going.Length() > 2.5f) { _look = 0.03f; return; }
             if (!free || p.Velocity.Y < 1 && _air < 0.12f || p.Height < Between(m)) return;
             float now = Top;
             var (s, c) = MathF.SinCos(_hips);
@@ -265,8 +273,10 @@ public sealed class Walker
         (traits[24], traits[25]) = (gain.X, gain.Y);
         float spin = _spin;
         Moves.Ahead(traits, t => (Vector2.Lerp(want, have, MathF.Exp(-t * 7)), spin * MathF.Exp(-t * 5)));
+        // Someone already going as they want to, straight on, keeps to one stride over and over.
+        float steady = moving ? Math.Clamp(1.5f - (wanted - going).Length() * 1.5f, 0, 1) * Math.Clamp(1.5f - MathF.Abs(_spin), 0, 1) : 0;
         bool ended = Moves.After(now, 0.12f) is null || Moves.IsLow((int)now) != low;
-        var (frame, off, stay) = Moves.Find((int)now, traits, low);
+        var (frame, off, stay) = Moves.Find((int)now, traits, low, steady);
         if (Moves.Of(frame) == take && MathF.Abs(frame - now) < 7) return;
         if (!ended && off > stay * 0.82f - 0.05f) return;
         Show(frame + 0.001f);
@@ -302,6 +312,8 @@ public sealed class Walker
             return;
         }
         if (!foot.Held) (foot.Held, foot.Put) = (true, ball with { Y = 0 });
+        // Going down on a knee and getting up, feet slip to where they will be.
+        if (speed < 0.3f && p.Height < m.StandHeight - 0.02f && p.Height > m.CrouchHeight + 0.01f) foot.Put = Vector3.Lerp(foot.Put, bare with { Y = 0 }, 1 - MathF.Exp(-13 * dt));
         var off = (foot.Put - bare) with { Y = 0 };
         const float most = 0.4f;
         if (off.Length() > most)

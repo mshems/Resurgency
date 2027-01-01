@@ -29,7 +29,7 @@ public struct Spring(float speed, float damping)
 public partial class GunView : Node3D
 {
     static readonly Color Glove = new("a48a66");
-    static readonly Vector3 Hip = new(0.13f, -0.125f, -0.39f), Sights = new(0, 0, -0.31f), Through = new(0, 0, -0.26f), ShortHip = new(0.1f, -0.12f, -0.46f), ShortSights = new(0, 0, -0.44f);
+    static readonly Vector3 Hip = new(0.13f, -0.125f, -0.39f), Sights = new(0, 0, -0.31f), ShortHip = new(0.1f, -0.12f, -0.46f), ShortSights = new(0, 0, -0.44f);
     const float HipCant = -0.045f;
     const float UpperArm = 0.3f, LowerArm = 0.27f;
     readonly Node3D _gun = new();
@@ -102,6 +102,7 @@ public partial class GunView : Node3D
                 MaterialOverride = new StandardMaterial3D { AlbedoColor = i % 3 == 2 ? Glove : cloth.Darkened(0.3f), Roughness = 0.9f },
             });
         }
+        _model.SeeThrough(_arms);
     }
 
     /// <summary>How much the view moves with the body, 0 to 1. For people who get sick from it.</summary>
@@ -240,12 +241,15 @@ public partial class GunView : Node3D
         Basis = Basis.FromEuler(Nod).Inverse() * Basis.FromEuler(new(g.FreeAim.Y + g.Sway.Y, g.FreeAim.X + g.Sway.X, 0));
 
         float away = Ease(g.Away);
+        // The eye comes close enough for the glass to fill most of the view, whatever the zoom.
+        var through = new Vector3(0, 0, -GunModel.Eyepiece - 0.038f * w.Zoom);
+        bool scoped = _model.Scoped;
         // Put away, a gun tips forward and drops. Drawn, it comes up from the side with the muzzle high.
         var (gone, goneTurn) = _rising ? (new Vector3(0.05f, -0.3f, 0.1f), new Vector3(small ? -0.9f : 0.75f, 0.35f, 0.7f)) : (new Vector3(-0.02f, -0.3f, 0.08f), new Vector3(-0.7f, 0.3f, -0.35f));
         // Sprinting, a rifle is carried across the chest with its muzzle up and its side to the eye.
         var (carry, carryTurn) = small ? (new Vector3(-0.03f, -0.01f, 0.03f), new Vector3(0.45f, 0.3f, 0.12f)) : (new Vector3(-0.03f, -0.045f, 0.02f), new Vector3(0.34f, 0.72f, 0.42f));
-        _gun.Position = (small ? ShortHip : Hip).Lerp(small ? ShortSights : _model.Scoped ? Through : Sights, aim) + bob + breath + _weight.At * loose
-            + new Vector3(_lag.At.X * loose * 0.6f, -_lag.At.Y * loose * 0.6f, _back.At.Z * (1 - aim * 0.3f) + _climb.At.Z * loose)
+        _gun.Position = (small ? ShortHip : Hip).Lerp(small ? ShortSights : _model.Scoped ? through : Sights, aim) + bob + breath + _weight.At * loose
+            + new Vector3(_lag.At.X * loose * 0.6f, -_lag.At.Y * loose * 0.6f, _back.At.Z * (1 - aim * (scoped ? 0.72f : 0.3f)) + _climb.At.Z * loose)
             + carry * low + gone * away
             + new Vector3(0.015f * p.Lean * loose, -0.02f * Mathf.Abs(p.Lean) * loose, 0)
             + new Vector3(0, -0.06f, 0.16f) * g.Blocked
@@ -260,9 +264,10 @@ public partial class GunView : Node3D
             // Turning about the sight line moves nothing off the target, so some of this stays when aimed.
             _lag.At.X * (0.25f + loose) * 1.5f + _twist.At.Z * (0.3f + 0.7f * loose) - (0.014f * across + 0.09f * p.Lean) * loose + 0.13f * late * pace * low + turned.Z + carryTurn.Z * low
                 + 0.11f * half + 0.014f * beat * pace * loose + goneTurn.Z * away + HipCant * (1 - aim) * (1 - low));
-        Focus(aim, dt);
+        Focus(scoped ? 0 : aim, dt);
 
-        _model.Aimed = g.Aim > 0.8f;
+        _model.Aimed = g.Aim > 0.6f;
+        _model.Look(Mathf.Clamp((g.Aim - 0.6f) / 0.4f, 0, 1), new Vector2(-_lag.At.X - _twist.At.Y * 2 + _weight.At.X * 3, _lag.At.Y + _twist.At.X * 3 + _weight.At.Y * 3 + _back.At.Z * 3) * 2.2f);
         MoveHands(reload, aim, _lower);
         _reach = Mathf.MoveToward(_reach, _held is null ? 0 : 1, dt / 0.35f);
         _swing = Mathf.Max(0, _swing - dt / 0.3f);
