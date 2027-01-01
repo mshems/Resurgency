@@ -57,6 +57,7 @@ SOUNDS = {
         [layer("planks", "metal7.aif"), layer("hits", "bfh1_metal_hit_02.ogg", 0.6)]]),
     "impact_flesh": (0.35, [[layer("blows", f"qubodupImpactMeat0{n}.flac", 1.0, p, high=4000), layer("mixed", "hit_04.ogg", 0.6, p)] for n, p in ((1, 0.8), (2, 0.9), (1, 0.95), (2, 1.05))]),
     "casing": (0.45, [[layer("hits", f, 1.0, p, low=1500)] for f, p in (("bfh1_metal_falling_03.ogg", 1.2), ("bfh1_metal_falling_05.ogg", 1.2), ("bfh1_metal_falling_04.ogg", 1.35), ("bfh1_metal_hit_01.ogg", 1.1), ("bfh1_metal_falling_05.ogg", 1.4))]),
+    "palm": (0.30, [[layer("blows", f"qubodupImpactMeat0{n}.flac", 1.0, p, low=150, high=3500), with_(sand(i), gain=0.35, high=6000)] for n, p, i in ((1, 1.3, 0), (2, 1.35, 1), (1, 1.45, 3), (2, 1.2, 4))]),
     "clink": (0.35, [[layer("metal", f"clink{n}.wav")] for n in ("1_0", "2", "3")]),
     "pin": (0.40, [[layer("mixed", f"key_open_0{n}.ogg")] for n in (1, 2)]),
     "dry": (0.14, [[layer("clicks", "equipment_clicks3.wav", start=s - 0.01, length=0.14)] for s in (0.21, 0.88)]),

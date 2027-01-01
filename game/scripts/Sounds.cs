@@ -21,7 +21,7 @@ public partial class Sounds : Node
     }
 
     /// <summary>What was last heard from one person.</summary>
-    sealed class Person { public float Reload, Height; public bool Alive = true; public double Echoed; }
+    sealed class Person { public float Reload, Height, Vault, Top = float.NaN; public bool Alive = true; public double Echoed; }
 
     readonly Dictionary<string, AudioStream[]> _files = [];
     readonly Dictionary<string, int> _last = [];
@@ -389,13 +389,19 @@ public partial class Sounds : Node
     Person Of(int who) => _people.TryGetValue(who, out var p) ? p : _people[who] = new();
 
     /// <summary>Call every frame for everyone else: steps, reloads and falls.</summary>
-    public void Other(int who, in Pose pose, bool alive, bool stepped)
+    public void Other(int who, in Pose pose, bool alive, bool stepped, MovementStats movement)
     {
         var p = Of(who);
         var at = pose.Position.G();
         if (p.Alive && !alive) At("fall", at + Vector3.Up * 0.2f);
         p.Alive = alive;
-        if (!alive) { p.Reload = 0; return; }
+        if (!alive) { p.Reload = p.Vault = 0; p.Top = float.NaN; return; }
+        Over(p.Vault, pose.Vault, pose.VaultAt.G(), at, mine: false);
+        // Coming down from a jump or a ledge is as loud as for oneself. How far they fell is surer than their speed, which news of them may miss.
+        float hard = movement.LandingMinFallSpeed * movement.LandingMinFallSpeed / (2 * movement.Gravity);
+        if (pose.Grounded && p.Top - at.Y > hard) Land(at, mine: false);
+        p.Top = pose.Grounded || pose.Vault > 0 ? float.NaN : float.IsNaN(p.Top) ? at.Y : Mathf.Max(p.Top, at.Y);
+        p.Vault = pose.Vault;
         if (stepped) Step(at, new Vector2(pose.Velocity.X, pose.Velocity.Z).Length(), pose.Sprinting, mine: false);
         var hands = at + Vector3.Up * (pose.Height * 0.75f);
         if (p.Reload < 0.2f && pose.Reload is >= 0.2f and < 0.6f) At("magout", hands);
@@ -417,16 +423,38 @@ public partial class Sounds : Node
         else At("gear", feet + Vector3.Up, force + 4, 1, Soft);
     }
 
+    /// <summary>Both feet coming down hard.</summary>
+    void Land(Vector3 feet, bool mine)
+    {
+        Step(feet, 7, true, mine);
+        Step(feet, 6, false, mine);
+    }
+
+    /// <summary>Going over a low wall: gear swings as the legs leave the ground, a hand comes down on top, and the feet land beyond it.</summary>
+    /// <param name="was">How far over it was last time, and now: 0 is not at all.</param>
+    void Over(float was, float now, Vector3 wall, Vector3 feet, bool mine)
+    {
+        const float hand = 0.15f, clear = 0.5f, lands = 0.9f;
+        bool Passed(float at) => was < at && now >= at;
+        void Rustle(float db) { if (mine) Mine("gear", _mix.Level("gear").Db + db, 1, Soft); else At("gear", feet + Vector3.Up, db, 1, Soft); }
+        if (Passed(hand))
+        {
+            if (mine) Play("palm"); else At("palm", wall, 0, 1, Soft);
+            Rustle(4);
+        }
+        if (Passed(clear)) Rustle(2);
+        // The last stretch may pass between two looks.
+        if (Passed(lands) || was > hand && was < lands && now == 0) { Step(feet, 5, true, mine); Step(feet, 4, false, mine); }
+    }
+
     /// <summary>Call every tick for the local player: steps, landings, stances and the weapon coming up.</summary>
     public void Me(in PlayerState before, in PlayerState now, in GunState gun)
     {
         var feet = now.Position.G();
         if (now.LandingPenalty == 1 && before.LandingPenalty < 1)
-        {
-            Step(feet, 7, true, mine: true);
-            Step(feet, 6, false, mine: true);
-        }
+            Land(feet, mine: true);
         else if (now.Grounded && now.Speed > 0.5f && Figure.StepBetween(before.Stride, now.Stride)) Step(feet, now.Speed, now.Sprinting, mine: true);
+        Over(before.Vault, now.Vault, now.VaultAt.G(), feet, mine: true);
         var me = Of(-1);
         // Halfway through standing up or getting down.
         if (Mathf.Abs(now.Height - me.Height) > 0.3f)
