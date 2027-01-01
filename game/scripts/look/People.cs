@@ -18,12 +18,12 @@ public static class People
     {
         parts = Hitbox.Parts(new Pose { Height = m.StandHeight, Grounded = true }, m);
         var rest = new Transform3D[parts.Length + 2];
-        for (int i = 0; i < 4; i++) rest[i] = new(Basis.Identity, new[] { new Vector3(0, 1.6275f, -0.02f), new(0, 1.3125f, 0), new(0, 0.98f, 0), new(0, 0.77f, 0) }[i]);
+        for (int i = 0; i < 4; i++) rest[i] = new(Basis.Identity, new[] { new Vector3(0, 1.6275f, -0.02f), new(0, 1.3125f, 0), new(0, 1.0175f, 0), new(0, 0.8475f, 0) }[i]);
         for (int k = 0; k < 2; k++)
         {
             float side = k == 0 ? 1 : -1;
             Vector3 shoulder = new(0.215f * side, 1.4175f, 0), elbow = shoulder + new Vector3(0.09f * side, -0.262f, 0.02f).Normalized() * 0.28f, wrist = elbow + new Vector3(0.045f * side, -0.26f, -0.08f).Normalized() * 0.28f;
-            Vector3 hip = new(0.095f * side, 0.86f, 0), knee = new(0.1f * side, 0.466f, -0.006f), ankle = new(0.105f * side, 0.075f, 0.012f), cap = shoulder.Lerp(elbow, 0.42f);
+            Vector3 hip = new(0.095f * side, 0.91f, 0), knee = new(0.1f * side, 0.491f, -0.006f), ankle = new(0.105f * side, 0.072f, 0.012f), cap = shoulder.Lerp(elbow, 0.42f);
             foreach (var (n, a, b) in new[] { (4 + k * 3, shoulder, cap), (5 + k * 3, cap, elbow), (6 + k * 3, elbow, wrist), (10 + k * 3, hip, knee), (11 + k * 3, knee, ankle) })
             {
                 var q = Limb.Along(a.N(), b.N(), System.Numerics.Vector3.UnitX);
@@ -88,8 +88,8 @@ public static class People
     /// <summary>A shirt tucked in under a belt hangs over it a little.</summary>
     static Vector3 Loose(Vector3 p)
     {
-        if (p.Y is < 0.94f or > 1.13f || Mathf.Abs(p.X) > 0.24f) return p;
-        float over = Mathf.SmoothStep(0.945f, 0.985f, p.Y) * (1 - Mathf.SmoothStep(1, 1.13f, p.Y));
+        if (p.Y < Model.Raised(0.94f) || p.Y > Model.Raised(1.13f) || Mathf.Abs(p.X) > 0.24f) return p;
+        float over = Mathf.SmoothStep(Model.Raised(0.945f), Model.Raised(0.985f), p.Y) * (1 - Mathf.SmoothStep(Model.Raised(1), Model.Raised(1.13f), p.Y));
         var out_ = new Vector3(p.X, 0, p.Z).Normalized();
         // Not the same all the way round.
         float fold = 0.8f + 0.2f * Mathf.Sin(Mathf.Atan2(p.X, p.Z) * 7);
@@ -99,8 +99,8 @@ public static class People
     static void Body(Shapes s, Outfit o, Transform3D[] rest)
     {
         var head = rest[0].Origin;
-        s.Ready(Surface.Garment, Model.Of("clothes"), o.Shirt, p => p.Y > 0.925f || Mathf.Abs(p.X) > 0.24f, 0, Loose);
-        s.Ready(Surface.Garment, Model.Of("clothes"), o.Trousers, p => p.Y < 0.97f && Mathf.Abs(p.X) < 0.25f);
+        s.Ready(Surface.Garment, Model.Of("clothes"), o.Shirt, p => p.Y > Model.Raised(0.925f) || Mathf.Abs(p.X) > 0.24f, 0, Loose);
+        s.Ready(Surface.Garment, Model.Of("clothes"), o.Trousers, p => p.Y < Model.Raised(0.97f) && Mathf.Abs(p.X) < 0.25f);
         var skin = Surface.Face0 + o.Face;
         // Out in the sun all day.
         Color tone = o.Face == 1 ? new("f0e6dc") : new("d2bba6");
