@@ -388,6 +388,8 @@ public static class Hitbox
         public readonly Vector3 Plant;
         readonly Vector3 _wall, _way, _side;
         readonly float _before, _after, _phase;
+        /// <summary>Where the hips are but for being hit, which moves no feet.</summary>
+        readonly Vector3 _stands;
         readonly Stand _stand;
         readonly float _speed, _bent, _still, _braced;
 
@@ -487,18 +489,22 @@ public static class Hitbox
             Neck += new Vector3(crawl * 0.03f, 0, 0);
             Hip = Neck - Spine * Back;
             if (Hip.Y < 0.12f) Hip = Hip with { Y = 0.12f };
+            _stands = Hip;
             var snap = Quaternion.Identity;
             if (p.Give != default)
             {
                 var give = Vector3.Transform(p.Give, Quaternion.Conjugate(Facing)) * up;
-                (Neck, Head, Rest) = (Neck + give, Head + give * 0.8f, Rest + give);
+                // The whole body is shoved, hips and all, and folds over where it hurts: nobody bends backward from a round.
+                var fold = new Vector3(0, 0, 0.55f * MathF.Min(0, give.Y));
+                (Neck, Head, Rest) = (Neck + give + fold, Head + give * 0.9f + fold * 1.15f, Rest + give + fold);
+                Hip += give with { Y = 0 } * 0.8f;
                 Spine = Vector3.Normalize(Neck - Hip);
                 // A back bends but does not stretch: knocked down, the hips go down too, onto the knees.
                 Hip = Neck - Spine * Back;
                 // The struck side is turned away, and the chest folds with it.
-                Chest = Quaternion.CreateFromAxisAngle(Vector3.UnitX, give.Z * 3) * Spin(-give.X * 4) * Chest;
+                Chest = Quaternion.CreateFromAxisAngle(Vector3.UnitX, give.Z * 0.8f + give.Y * 1.5f) * Spin(-give.X * 4) * Chest;
                 // A head is heavy and the neck is not ready for it: it goes further than the chest does, and drops with a blow that folds the body.
-                snap = Quaternion.CreateFromAxisAngle(Vector3.UnitX, give.Z * 2.2f + give.Y * 1.6f) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -give.X * 2.2f);
+                snap = Quaternion.CreateFromAxisAngle(Vector3.UnitX, give.Z * 1.2f + give.Y * 1.8f) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -give.X * 2.2f);
             }
             // Eyes go down to the magazine well during a reload, and the cheek to the stock when aiming. Otherwise the head keeps level while the shoulders turn under it.
             float cheek = Smooth(p.Aim) * (p.Sidearm ? 0.3f : 1) * up;
@@ -575,7 +581,7 @@ public static class Hitbox
             var leg = side > 0 ? _stand.Right : _stand.Left;
             float flat = Smooth(Tip);
             // Bent forward, the weight is between the hips and the head.
-            var under = Hip * float.Lerp(1, 0.55f + 0.2f * (1 - _still), _bent) - _stand.Hips - new Vector3(0, 0, 0.5f * Back * _braced);
+            var under = _stands * float.Lerp(1, 0.55f + 0.2f * (1 - _still), _bent) - _stand.Hips - new Vector3(0, 0, 0.5f * Back * _braced);
             var foot = under + leg.Ankle + Vector3.Transform(side > 0 ? p.Steps.Right : p.Steps.Left, Quaternion.Conjugate(Facing));
             foot.Y = 0.05f + MathF.Max(0, leg.Ankle.Y) + (side > 0 ? p.Steps.Right : p.Steps.Left).Y;
             var sole = Quaternion.Normalize(leg.Foot);

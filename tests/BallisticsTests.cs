@@ -402,6 +402,21 @@ public class BallisticsTests
         foreach (int thigh in new[] { 10, 13 }) Assert.InRange(Between(Along(thigh), Along(thigh + 1)), 0, 35);
     }
 
+    /// <summary>A hit shoves the hips along with the chest and folds the body forward, while the feet stay where they stand.</summary>
+    [Fact]
+    public void AHitFoldsTheBodyOverItsFeet()
+    {
+        var m = Rifleman.Movement;
+        var calm = new Pose { Height = m.StandHeight, Grounded = true, Aim = 1 };
+        var hurt = calm with { Give = new(0, -0.1f, 0.15f) };
+        var (was, now) = (Hitbox.Parts(calm, m), Hitbox.Parts(hurt, m));
+        foreach (int boot in new[] { 12, 15 }) Assert.InRange(Vector3.Distance(was[boot].Centre, now[boot].Centre), 0, 0.01f);
+        Assert.InRange(now[3].Centre.Z - was[3].Centre.Z, 0.08f, 0.2f);
+        // Shot from the front, the hips go back further than the head does.
+        Assert.True(now[3].Centre.Z - was[3].Centre.Z > now[0].Centre.Z - was[0].Centre.Z);
+        Assert.True(now[0].Centre.Y < was[0].Centre.Y - 0.05f);
+    }
+
     /// <summary>In the air the legs follow a recorded jump, or hold a long stride at a run, and they are back in the stance soon after landing.</summary>
     [Theory, InlineData(0), InlineData(1)]
     public void JumpsFollowARecordingAndLand(float forward)
