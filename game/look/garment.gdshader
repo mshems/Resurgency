@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://look/air.gdshaderinc"
 // Clothes: dyed by the vertex color, with folds and wear from one picture and a weave laid on by where a point is at rest.
 uniform sampler2D folds : filter_linear_mipmap_anisotropic;      // red and green tilt the surface, blue is how much dye is left
 uniform sampler2D weave_c : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -24,6 +25,9 @@ void fragment() {
 	float dirt = smoothstep(0.75, 0.05, rest.y + COLOR.a) * 0.45 + 0.12 * smoothstep(0.45, 0.8, wide.g);
 	ALBEDO = mix(base, dust * mix(0.7, 1.0, patches.g), dirt * mix(0.6, 1.0, wide.r));
 	ROUGHNESS = 0.95;
+	vec2 air = sky_at((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, vec3(0.0));
+	AO = air.x;
+	EMISSION = ALBEDO * sun_bounce * air.y;
 	SPECULAR = 0.2;
 	// The picture's own directions on the surface, worked out here so the mesh needs none.
 	vec3 px = dFdx(VERTEX), py = dFdy(VERTEX), n = normalize(NORMAL);

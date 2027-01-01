@@ -28,3 +28,26 @@ common/physics_ticks_per_second=60
 renderer/rendering_method="forward_plus"
 renderer/rendering_method.mobile="gl_compatibility"
 anti_aliasing/quality/msaa_3d=2
+
+[shader_globals]
+
+sky_light={
+"type": "sampler3D",
+"value": ""
+}
+sky_from={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+sky_size={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+sun_bounce={
+"type": "color",
+"value": Color(0, 0, 0, 1)
+}
+wind={
+"type": "vec4",
+"value": Vector4(0.8, 0.6, 0, 0)
+}

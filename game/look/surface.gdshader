@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://look/air.gdshaderinc"
 // One shader for every surface. Textures are laid on by position, so boxes of any size need no unwrapping.
 // Vertex color is the tint (its alpha is wear, 0 to 1); UV.x = 1 turns the texture on its side; UV.y shifts it.
 uniform sampler2D main_c : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -21,9 +22,11 @@ uniform float shine = 0.0;          // makes the surface smoother than its textu
 uniform float metal = 0.0;
 varying vec3 place;
 varying vec3 facing;
+varying vec3 tinted;
 varying mat3 spin;                  // from where the texture was laid on to the world
 
 void vertex() {
+	tinted = UV.x > 1.5 ? COLOR.rgb * INSTANCE_CUSTOM.rgb : COLOR.rgb;
 	place = local ? VERTEX : (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	facing = local ? NORMAL : normalize(mat3(MODEL_MATRIX) * NORMAL);
 	spin = local ? mat3(MODEL_MATRIX) : mat3(1.0);
@@ -43,11 +46,11 @@ void fragment() {
 	else if (a.x > a.z) { uv = vec2(place.z, -place.y); t = vec3(0, 0, 1); b = vec3(0, -1, 0); }
 	else { uv = vec2(place.x, -place.y); t = vec3(1, 0, 0); b = vec3(0, -1, 0); }
 	vec2 flat_uv = uv;
-	if (UV.x > 0.5) { uv = uv.yx; vec3 s = t; t = b; b = s; }
+	if (mod(UV.x + 0.25, 2.0) > 0.75) { uv = uv.yx; vec3 s = t; t = b; b = s; }
 	uv += UV.y * vec2(3.7, 7.3);
 	vec4 c = texture(main_c, uv / tile), m = texture(main_n, uv / tile);
 	vec3 average = textureLod(main_c, vec2(0.5), 10.0).rgb;
-	vec3 base = dyed ? COLOR.rgb * mix(vec3(1.0), c.rgb / average, detail) : mix(average, c.rgb, detail) * COLOR.rgb;
+	vec3 base = dyed ? tinted * mix(vec3(1.0), c.rgb / average, detail) : mix(average, c.rgb, detail) * tinted;
 	vec4 patches = texture(blend, flat_uv / 7.0), close = texture(blend, flat_uv / 2.3 + 0.37);
 	float rough = m.b, shade = mix(1.0, m.a, detail);
 	vec2 tilt = (m.rg * 2.0 - 1.0) * relief;
@@ -74,7 +77,9 @@ void fragment() {
 	if (!FRONT_FACING) world = -world;
 	NORMAL = normalize((VIEW_MATRIX * vec4(spin * world, 0.0)).xyz);
 	ALBEDO = base * mix(1.0, shade, 0.5);
-	AO = shade;
+	vec2 air = sky_at((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, normalize(spin * n));
+	AO = shade * air.x;
+	EMISSION = base * sun_bounce * air.y;
 	ROUGHNESS = clamp(rough - shine, 0.08, 1.0);
 	METALLIC = metal;
 	SPECULAR = 0.4;

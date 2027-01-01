@@ -115,7 +115,7 @@ def shell(x0, z0, x1, z1, y=0, floors=2, doors=None, color=None, roof=True, stai
             box(a, top, c, d, top + parapet, e, "parapet", "concrete", color)
         rooftop(x0, z0, x1, z1, top, clear=lanes[-1] if roof and flights else None)
     ROOMS.append((x0, z0, x1, z1, y, floors, high, use, lanes))
-    furnish(x0 + t, z0 + t, x1 - t, z1 - t, y, floors, high, use, lanes, doors, [i for i in inner])
+    furnish(x0 + t, z0 + t, x1 - t, z1 - t, y, floors, high, use, lanes, doors, [i for i in inner], fronts or {})
     return lanes
 
 def rooftop(x0, z0, x1, z1, top, clear=None):
@@ -132,7 +132,7 @@ def overlaps(a, b, pad=0.0): return a[0] < b[2] + pad and a[2] > b[0] - pad and 
 # Room that missions need: points, supplies and where people arrive.
 KEEP = [(-37, 58, -24, 72), (-42, 68, -38, 72), (-54, -47, -47, -32), (-47, -38, -43, -34), (30, -52, 38, -44), (30, -35, 34, -31.5), (40, -38, 44, -34), (9.5, -112, 18.5, -101)]
 
-def furnish(x0, z0, x1, z1, y, floors, high, use, lanes, doors, inner):
+def furnish(x0, z0, x1, z1, y, floors, high, use, lanes, doors, inner, fronts={}):
     kinds = {
         "home": [("table", 1.5, 0.8, 0.76), ("bed", 1.0, 2.0, 0.5), ("cupboard", 1.3, 0.5, 1.9), ("sofa", 2.0, 0.85, 0.8), ("cupboard", 1.1, 0.5, 1.9)],
         "hotel": [("bed", 1.5, 2.0, 0.5), ("cupboard", 1.2, 0.55, 1.9), ("table", 1.1, 0.7, 0.76), ("sofa", 2.0, 0.85, 0.8)],
@@ -142,8 +142,18 @@ def furnish(x0, z0, x1, z1, y, floors, high, use, lanes, doors, inner):
         "none": [],
     }[use]
     if not kinds: return
+    L = random.Random(int(x0 * 7 + z0 * 13))
     for f in range(floors):
         b = y + f * high; placed = []
+        # Rugs and bare bulbs, which nobody can bump into.
+        for _ in range(2 if use in ("home", "hotel") else 0):
+            w, d = L.choice([(1.5, 2.3), (1.8, 2.8), (1.2, 1.8)]); px, pz = L.uniform(x0 + 1.8, x1 - 1.8), L.uniform(z0 + 1.8, z1 - 1.8)
+            me = (px - w / 2, pz - d / 2, px + w / 2, pz + d / 2)
+            if any(overlaps(me, l, 0.6) for l in lanes) or any(g == f and overlaps(me, (a, at - 0.1, e, at + 0.3) if axis == "x" else (at - 0.1, a, at + 0.3, e)) for axis, at, a, e, g, ops in inner): continue
+            prop("rug", px, b, pz, L.choice([0, 0, 90, 8, -6]), 1, [w, d], L.choice(["8f4034", "3f5f70", "7a5a34", "6b3a4a"]))
+        for i in range(2 if (x1 - x0) * (z1 - z0) > 230 else 1):
+            px, pz = x0 + (x1 - x0) * (0.3 + 0.42 * i + L.uniform(-0.05, 0.05)), z0 + (z1 - z0) * L.uniform(0.55, 0.75)
+            if L.random() < 0.8: prop("bulb", px, b + high - 0.22, pz)
         for _ in range(int((x1 - x0) * (z1 - z0) / (16 if use != "store" else 22)) + 1):
             for _ in range(14):
                 kind, w, d, h = R.choice(kinds)
@@ -160,11 +170,11 @@ def furnish(x0, z0, x1, z1, y, floors, high, use, lanes, doors, inner):
                 if any(overlaps(me, l, 1.5) for l in lanes) or any(overlaps(me, p, 1.1) for p in placed): continue
                 # Keep doorways and inner walls clear.
                 bad = any(overlaps(me, k) for k in KEEP) and R.random() < 0.9 or any(overlaps(me, (k[0] + 1, k[1] + 1, k[2] - 1, k[3] - 1)) for k in KEEP)
-                for side, ds in doors.items():
+                for side, g, ds in [(s, 0, d) for s, d in doors.items()] + [(s, g, d) for (s, g), d in fronts.items()]:
                     for o in ds:
                         m, wd = o[0], o[1]
                         zone = {"n": (m - wd, z0, m + wd, z0 + 1.8), "s": (m - wd, z1 - 1.8, m + wd, z1), "w": (x0, m - wd, x0 + 1.8, m + wd), "e": (x1 - 1.8, m - wd, x1, m + wd)}[side]
-                        bad |= f == 0 and overlaps(me, zone)
+                        bad |= f == g and overlaps(me, zone)
                 for axis, at, a, e, g, ops in inner:
                     if g != f: continue
                     bad |= overlaps(me, (a, at - 0.1, e, at + 0.3) if axis == "x" else (at - 0.1, a, at + 0.3, e))
@@ -244,7 +254,7 @@ STEPS = [(8, 20), (-67.5, -62.5), (49.5, 54.5)]        # where stairs cut into t
 RUN = 20 * 0.34
 
 box(W, -3.6, BANK_S, E, 0, S, "ground")
-box(W, -3.6, BANK_N, E, BED, BANK_S, "bed")
+box(W, -3.6, BANK_N, E, BED, BANK_S, "canalbed")
 box(W, -3.6, LIP, E, 0, BANK_N, "ground")
 x = W
 for a, b in sorted(STEPS):

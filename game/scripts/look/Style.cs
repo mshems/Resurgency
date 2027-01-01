@@ -15,7 +15,10 @@ public sealed record Hour
     public required string Horizon { get; init; }
     public required string GroundHorizon { get; init; }
     public required string Ground { get; init; }
-    public float SkyCurve { get; init; } = 0.15f;
+    public required string Hills { get; init; }
+    /// <summary>How brightly haze shines round the sun, and how much thin cloud there is.</summary>
+    public float SunGlow { get; init; } = 1;
+    public float Cloud { get; init; } = 0.34f;
     public float Exposure { get; init; } = 1;
     public required string Fog { get; init; }
     public required float FogDensity { get; init; }
@@ -30,6 +33,8 @@ public sealed record Hour
     public float Bounce { get; init; } = 0.9f;
     public float Glow { get; init; } = 0.35f;
     public float Bloom { get; init; } = 0.02f;
+    /// <summary>How strong sunlight is once it has come off walls and streets, on maps that know where it goes.</summary>
+    public float Bounced { get; init; } = 0.34f;
     /// <summary>What settles on level surfaces.</summary>
     public string Dust { get; init; } = "a88f6a";
     /// <summary>What smoke and dust are multiplied by, because they are drawn without lighting.</summary>
@@ -51,12 +56,12 @@ public sealed class Style
     {
         ["day"] = new()
         {
-            Height = 33, Sun = "ffe2ba", SunPower = 3, Top = "4f86b4", Horizon = "dcd3bd", GroundHorizon = "d9c19a", Ground = "8a7455",
+            Height = 33, Sun = "ffe2ba", SunPower = 3, Top = "4f86b4", Horizon = "dcd3bd", GroundHorizon = "d9c19a", Ground = "8a7455", Hills = "8d7c66",
             Fog = "cfc3ab", FogDensity = 0.004f, Haze = "e6dcc8", HazeDensity = 0.007f, Air = new(0.98f, 0.93f, 0.85f),
         },
         ["dusk"] = new()
         {
-            Height = 14, Turn = 62, Sun = "ffa582", SunPower = 0.3f, Top = "20386a", Horizon = "a8808a", GroundHorizon = "5b5f78", Ground = "20283a", SkyCurve = 0.12f, Exposure = 1.55f,
+            Height = 14, Turn = 62, Sun = "ffa582", SunPower = 0.3f, Top = "20386a", Horizon = "a8808a", GroundHorizon = "5b5f78", Ground = "20283a", Hills = "2c2f48", SunGlow = 0.8f, Cloud = 0.55f, Exposure = 1.55f,
             Fog = "4f5f86", FogDensity = 0.008f, FogSky = 0.15f, FogSun = 0.05f, Saturation = 1.1f, Contrast = 1.1f, Haze = "b9bccb", HazeDensity = 0.022f, HazeForward = 0.3f,
             Bounce = 1, Glow = 0.7f, Bloom = 0.05f, Dust = "8f7d66", Air = new(0.3f, 0.29f, 0.36f), Lamps = true,
         },
@@ -87,12 +92,18 @@ public sealed class Style
     readonly Dictionary<(Surface, bool, bool), Material> _paints = [];
     static readonly Dictionary<string, ImageTexture> Pictures = [];
 
+    /// <summary>The file itself while developing, and what was packed from it in a build.</summary>
+    public static Image Plain(string name)
+    {
+        var path = $"res://look/{name}.webp";
+        return OS.HasFeature("editor") ? Image.LoadFromFile(ProjectSettings.GlobalizePath(path)) : GD.Load<Texture2D>(path).GetImage();
+    }
+
     public static ImageTexture Picture(string name)
     {
         if (Pictures.TryGetValue(name, out var done)) return done;
-        // The file itself while developing, and what was packed from it in a build. Mipmaps are made here, whatever the import settings say.
-        var path = $"res://look/{name}.webp";
-        var image = OS.HasFeature("editor") ? Image.LoadFromFile(ProjectSettings.GlobalizePath(path)) : GD.Load<Texture2D>(path).GetImage();
+        // Mipmaps are made here, whatever the import settings say.
+        var image = Plain(name);
         image.GenerateMipmaps();
         return Pictures[name] = ImageTexture.CreateFromImage(image);
     }
@@ -106,9 +117,53 @@ public sealed class Style
             Surface.Glow => new StandardMaterial3D { VertexColorUseAsAlbedo = true, AlbedoColor = Lamps ? new Color(1, 1, 1) * 3.2f : Colors.White, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded },
             Surface.Leaf => new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 0.75f, CullMode = BaseMaterial3D.CullModeEnum.Disabled, BacklightEnabled = true, Backlight = new("3a4a18") },
             Surface.Garment => Garment(),
+            >= Surface.Render => Town(surface),
             >= Surface.Face0 => new StandardMaterial3D { AlbedoTexture = Picture($"face{surface - Surface.Face0}"), VertexColorUseAsAlbedo = true, Roughness = 0.62f, MetallicSpecular = 0.35f },
             _ => Shaded(surface, moves, boned),
         };
+    }
+
+    /// <summary>The district's surfaces, which come from photographs.</summary>
+    ShaderMaterial Town(Surface surface)
+    {
+        ShaderMaterial Made(string shader, params (string Key, string Name)[] pictures)
+        {
+            var m = new ShaderMaterial { Shader = GD.Load<Shader>($"res://look/{shader}.gdshader") };
+            foreach (var (key, name) in pictures.Append(("blend", "blend"))) m.SetShaderParameter(key, Picture(name));
+            m.SetShaderParameter("dust", new Color(Hour.Dust));
+            return m;
+        }
+        switch (surface)
+        {
+            case Surface.Terrain or Surface.Earth:
+                var ground = Made("terrain", ("grime", "grime"), ("road_c", "asphalt_c"), ("road_n", "asphalt_n"), ("flag_c", "flags_c"), ("flag_n", "flags_n"), ("sett_c", "cobble_c"), ("sett_n", "cobble_n"), ("sand_c", "sand_c"), ("sand_n", "sand_n"), ("grit_c", "gravel_c"), ("grit_n", "gravel_n"), ("tile_c", "tiles_c"));
+                return ground;
+            case Surface.Front: return Made("front", ("main_c", "fronts_c"), ("main_n", "fronts_n"));
+            case Surface.Sign: return Made("front", ("main_c", "signs_c"), ("main_n", "signs_n"));
+            case Surface.Pane: var pane = Made("pane"); pane.SetShaderParameter("lamps", Lamps ? 1f : 0f); return pane;
+            case Surface.Sail or Surface.Frond: var sail = Made("sail", ("weave_c", "cloth_c"), ("weave_n", "cloth_n")); sail.SetShaderParameter("leaf", surface == Surface.Frond); return sail;
+        }
+        // Layers, metres each covers, whether it stands in the weather, whether the tint gives the color, relief, shine, metal, dust.
+        var (names, tiles, wall, dyed, relief, shine, metal, dusty) = surface switch
+        {
+            Surface.Render => (new[] { "stucco", "cement", "oldbrick" }, new Vector3(2.6f, 3.4f, 1.9f), true, true, 0.55f, 0f, 0f, 0.6f),
+            Surface.Khan => (["stone", "cement"], new(2.6f, 3.1f, 1), true, true, 1.05f, 0, 0, 0.55f),
+            Surface.Cement => (["slab"], new(3.1f, 1, 1), true, true, 1, 0, 0, 0.55f),
+            Surface.Panel => (["paintmetal", "rust"], new(1.9f, 0.9f, 1), false, true, 0.5f, 0.1f, 0.2f, 0.45f),
+            Surface.Tin => (["corrugated"], new(1.9f, 1, 1), false, false, 1.2f, 0.05f, 0.25f, 0.4f),
+            Surface.Roller => (["rollshutter"], new(1.4f, 1, 1), false, true, 1.2f, 0.05f, 0.1f, 0.35f),
+            Surface.Board => (["boards"], new(1.3f, 1, 1), false, true, 1, 0, 0, 0.45f),
+            Surface.Flaky => (["flaky"], new(1.5f, 1, 1), false, true, 1, 0, 0, 0.3f),
+            Surface.Slats => (["crate"], new(1.15f, 1, 1), false, true, 1, 0, 0, 0.4f),
+            Surface.Heap => (["rubble"], new(1.0f, 1, 1), true, true, 1.2f, 0, 0, 1),
+            Surface.Junk => (["scrap"], new(2.2f, 1, 1), true, false, 1.3f, 0, 0, 0.5f),
+            Surface.Reed => (["reed"], new(1.6f, 1, 1), false, true, 1.2f, 0, 0, 0.3f),
+            Surface.Trunk => (["bark"], new(0.9f, 1, 1), false, true, 0.8f, 0, 0, 0.3f),
+            _ => (new[] { "paintmetal" }, new Vector3(0.7f, 1, 1), false, true, 0.25f, 0.15f, 0f, 0.35f),
+        };
+        var m = Made("town", [("grime", "grime"), .. names.SelectMany((n, i) => new[] { (new[] { "main", "mid", "deep" }[i] + "_c", n + "_c"), (new[] { "main", "mid", "deep" }[i] + "_n", n + "_n") })]);
+        foreach (var (key, value) in new (string, Variant)[] { ("layers", names.Length), ("tiles", tiles), ("wall", wall), ("dyed", dyed), ("relief", relief), ("shine", shine), ("metal", metal), ("dusty", dusty) }) m.SetShaderParameter(key, value);
+        return m;
     }
 
     ShaderMaterial Garment()
@@ -153,6 +208,9 @@ public sealed class Style
         return m;
     }
 
+    /// <summary>The air now in use, whose exposure follows the eye from bright streets into dim rooms.</summary>
+    public static Env? Air3D { get; private set; }
+
     /// <summary>The sun, sky and air, as one node that can be taken away again.</summary>
     public Node3D Light()
     {
@@ -166,10 +224,11 @@ public sealed class Style
             LightAngularDistance = 0,
             DirectionalShadowMode = High ? DirectionalLight3D.ShadowMode.Parallel4Splits : DirectionalLight3D.ShadowMode.Parallel2Splits, ShadowBias = 0.05f, ShadowNormalBias = 2.4f,
         });
-        var sky = new ProceduralSkyMaterial
-        {
-            SunAngleMax = 8, SunCurve = 0.1f, SkyTopColor = new(h.Top), SkyHorizonColor = new(h.Horizon), GroundHorizonColor = new(h.GroundHorizon), GroundBottomColor = new(h.Ground), SkyCurve = h.SkyCurve,
-        };
+        var sky = new ShaderMaterial { Shader = GD.Load<Shader>("res://look/sky.gdshader") };
+        foreach (var (key, color) in new[] { ("top", h.Top), ("horizon", h.Horizon), ("low", h.GroundHorizon), ("sun", h.Sun), ("hill", h.Hills) }) sky.SetShaderParameter(key, new Color(color));
+        sky.SetShaderParameter("blend", Picture("blend"));
+        sky.SetShaderParameter("glow", h.SunGlow);
+        sky.SetShaderParameter("cloud", h.Cloud);
         var env = new Env
         {
             BackgroundMode = Env.BGMode.Sky, Sky = new Sky { SkyMaterial = sky, RadianceSize = Sky.RadianceSizeEnum.Size128 },
@@ -185,6 +244,7 @@ public sealed class Style
             if (!h.Lamps) env.VolumetricFogSkyAffect = 0.25f;
             (env.SsilEnabled, env.SsilIntensity, env.SsilRadius) = (true, h.Bounce, 4);
         }
+        Air3D = env;
         root.AddChild(new WorldEnvironment { Environment = env });
         return root;
     }

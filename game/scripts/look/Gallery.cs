@@ -51,6 +51,20 @@ public partial class Gallery(Main game) : Node
         new("harbor_crane", new(-10.5f, 1.6f, 10.8f), new(3, 3.2f, -4), 0, [new(new(-4.4f, 0, 5), 0.6f, false, 1, Stance.Crouch), new(new(8.4f, 0, -1.5f), 2, true, 1)], 70),
         new("harbor_lorry", new(7.6f, 1.6f, 36.5f), new(15, 1, 41.5f), 0, [], 60),
         new("harbor_shed", new(-30.5f, 1.6f, 28.4f), new(-14, 1.5f, 15), 0, [new(new(-23, 0, 21), 2, true, 1)], 65),
+        new("district_start", new(-17.2f, 1.6f, 103.5f), new(-15.5f, 2.9f, 60), 0, [new(new(-15.9f, 0, 98.6f), 0.15f, false, 0.4f, Stance.Stand, 1, 2.5f), new(new(-19.6f, 0, 95.5f), -0.2f, false, 1, Stance.Crouch), new(new(-16.8f, 0, 74.3f), Mathf.Pi, true, 1)], 68),
+        new("district_square", new(19.4f, 1.6f, 49.8f), new(-3, 4.6f, 27), 0, [new(new(14.4f, 0, 43.4f), 0.7f, false, 1, Stance.Stand, 1, 2), new(new(-0.5f, 0, 37.2f), -2.3f, true, 1)], 70),
+        new("district_souk", new(-62.6f, 1.6f, 83), new(-63.1f, 1.7f, 40), 0, [new(new(-63.5f, 0, 77.4f), 0.1f, false, 1, Stance.Stand, 1, 2), new(new(-62.3f, 0, 57), Mathf.Pi, true, 1)], 70),
+        new("district_hotel", new(-27, 1.6f, 61.5f), new(-37, 1.3f, 70), 0, [new(new(-33.5f, 0, 66.2f), 0.9f, false, 1)], 75),
+        new("district_roof", new(-31, 11.2f, 58.5f), new(6, 1, 18), 0, [new(new(-27, 9.6f, 57.5f), -0.9f, false, 1, Stance.Crouch)], 70),
+        new("district_khan", new(-9.5f, 1.6f, -31.5f), new(-19, 2.9f, -47), 0, [new(new(-13.4f, 0, -36.9f), 0.6f, false, 1, Stance.Crouch), new(new(-20, 3.4f, -49.6f), Mathf.Pi - 0.5f, true, 1)], 75),
+        new("district_canal", new(-38, -1, -13.4f), new(14, 0.4f, -15), 0, [new(new(-33.5f, -2.6f, -13), -1.5f, false, 1), new(new(-2, -2.6f, -13.5f), 1.6f, true, 1)], 70),
+        new("district_fuel", new(27.5f, 1.6f, 70.5f), new(10, 2.2f, 86), 0, [new(new(21.8f, 0, 75.2f), 0.8f, false, 1, Stance.Crouch), new(new(9.5f, 0, 81.5f), -2.4f, true, 1)], 70),
+        new("district_governor", new(13, 5.2f, -76.2f), new(14.5f, 8, -101), 0, [new(new(16.2f, 3.6f, -81.3f), 0.1f, false, 1, Stance.Crouch), new(new(9, 3.78f, -96.8f), Mathf.Pi, true, 1)], 72),
+        new("district_steps", new(13.5f, 5.2f, -64.5f), new(4, 1.5f, 10), 0, [new(new(11, 3.6f, -63.4f), Mathf.Pi, false, 1)], 72),
+        new("district_depot", new(54.5f, 1.6f, 76.5f), new(74, 2.2f, 94), 0, [new(new(59.5f, 0, 79.4f), -2.4f, false, 1)], 74),
+        new("district_flats", new(36.5f, 4.8f, 29), new(18, 1.2f, 25.5f), 0, [new(new(30.2f, 3.2f, 28.8f), 1.5f, false, 1, Stance.Crouch)], 74),
+        new("district_gardens", new(70.5f, 1.6f, 30), new(84, 2, 12), 0, [], 72),
+        new("district_air", new(-66, 48, 118), new(2, 0, 8), 0, [], 62, false),
     ];
 
     public override async void _Ready()
@@ -406,7 +420,7 @@ public partial class Gallery(Main game) : Node
         {
             if (only == "" && scene.Name is "crowd" or "walk" or "sprint" or "jog" or "strafe" or "sneak" or "turning" or "retreat" or "falling" or "fallen" or "reloading" or "prone") continue;
             if (only != "" && !only.Split(',').Contains(scene.Name)) continue;
-            var map = scene.Name == "depot" ? "match.depot" : scene.Name.StartsWith("harbor") ? "match.harbor_skirmish" : "match.market";
+            var map = scene.Name == "depot" ? "match.depot" : scene.Name.StartsWith("harbor") ? "match.harbor_skirmish" : scene.Name.StartsWith("district") ? "match.district" : "match.market";
             if (map != shown) { game.ShowPlace(Rules.Build(rules.Store, shown = map).Map); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
             foreach (var old in place.GetChildren()) old.QueueFree();
             int id = 1;
