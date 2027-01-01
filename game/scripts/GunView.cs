@@ -681,17 +681,17 @@ public partial class GunView : Node3D
         // Thrown up, it shivers against its stop.
         _model.Lifted = 1.8f * lift + 0.07f * Mathf.Sin((r - 0.15f) * 260) * Mathf.Exp(-(r - 0.15f) * 60) * (r > 0.15f ? 1 : 0);
         var rest = turn;
-        var (latch, tray, fetch) = (_model.Latch + new Vector3(0, 0.014f, 0), new Vector3(-0.04f, -0.046f, -0.03f), _model.Well + Fetch[r]);
+        var (latch, tray, fetch) = (_model.Latch + new Vector3(-0.03f, 0.006f, 0.012f), new Vector3(-0.04f, -0.046f, -0.03f), _model.Well + Fetch[r]);
         float toLatch = Between(r, 0.02f, 0.09f), toBox = Between(r, 0.113f, 0.19f), toTray = Between(r, 0.625f, 0.68f), toCover = Between(r, 0.69f, 0.735f), home = Between(r, 0.8f, 0.93f);
         left = left.Lerp(latch, toLatch) + new Vector3(-0.03f, 0.03f, 0) * Mathf.Sin(toLatch * Mathf.Pi);
         left = left.Lerp(fetch, toBox).Lerp(tray, toTray) + new Vector3(-0.015f, 0.03f, 0) * Mathf.Sin(toTray * Mathf.Pi);
         // It is pulled down by its middle, which is nearer than its far end.
-        left = left.Lerp(_model.Cover.Transform * new Vector3(0, -0.02f, 0.035f), toCover) + new Vector3(-0.02f, 0.02f, 0.02f) * Mathf.Sin(toCover * Mathf.Pi);
+        left = left.Lerp(_model.Cover.Transform * new Vector3(-0.022f, -0.02f, 0.035f), toCover) + new Vector3(-0.02f, 0.02f, 0.02f) * Mathf.Sin(toCover * Mathf.Pi);
         left = left.Lerp(_model.Guard, home) + new Vector3(-0.03f, -0.02f, 0) * Mathf.Sin(home * Mathf.Pi);
         turn = rest.Slerp(OnTop, toLatch).Slerp(AtMagazine, toBox).Slerp(AtPouch, Between(r, 0.23f, 0.32f)).Slerp(AtMagazine, Between(r, 0.375f, 0.48f))
             .Slerp(OnTop, toTray).Slerp(rest, home);
-        // Over the top of the gun, the elbow comes up and out so that the hand can lie flat.
-        _elbow = Mathf.Max(toLatch * (1 - toBox), toTray * (1 - home));
+        // Over the gun the elbow comes out a little, but stays low: any higher and the forearm lies across the view.
+        _elbow = 0.3f * Mathf.Max(toLatch * (1 - toBox), toTray * (1 - home));
         float taken = During(r, 0.17f, 0.2f, 0.6f, 0.625f);
         close = taken;
         _pinch = During(r, 0.625f, 0.645f, 0.68f, 0.7f);
@@ -701,7 +701,7 @@ public partial class GunView : Node3D
     }
 
     static readonly Quaternion OnWall = Facing(new(0.3f, 0.05f, -0.95f), new(0, -1, 0));
-    static readonly Quaternion OnTop = Facing(new(0.7f, 0.25f, -0.65f), new(0.35f, -0.9f, 0.2f));
+    static readonly Quaternion OnTop = Facing(new(0.36f, 0.3f, -0.88f), new(0.72f, -0.66f, 0.1f));
     // A belt-fed gun through a reload: held level enough to see into the feed, rolled over for the box, and knocked down by the cover.
     static readonly Track BeltMoves = new((0, default), (0.07f, new(-0.03f, 0.04f, -0.02f)), (0.125f, new(-0.03f, 0.036f, -0.02f)), (0.14f, new(-0.03f, 0.046f, -0.022f)), (0.18f, new(-0.04f, 0.05f, -0.04f)), (0.23f, new(-0.05f, 0.06f, -0.06f)), (0.58f, new(-0.05f, 0.064f, -0.06f)), (0.605f, new(-0.05f, 0.076f, -0.06f)),
         (0.66f, new(-0.032f, 0.042f, -0.024f)), (0.765f, new(-0.03f, 0.04f, -0.02f)), (0.785f, new(-0.03f, 0.022f, -0.02f)), (0.82f, new(-0.028f, 0.036f, -0.02f)), (0.88f, new(-0.02f, 0.026f, -0.014f)), (0.95f, new(0.002f, -0.006f, 0.003f)), (1, default));
