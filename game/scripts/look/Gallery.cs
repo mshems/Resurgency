@@ -310,6 +310,7 @@ public partial class Gallery(Main game) : Node
         {
             "follow" => [(0.8f, new()), (2.6f, new() { Forward = 1, Aim = true }), (4.6f, new() { Forward = 1 }), (5.5f, new()), (7.2f, new() { Forward = 1, Sprint = true }), (8.4f, new() { Aim = true }), (10, new() { Forward = -1, Aim = true }), (11, new())],
             "followturn" => [(0.5f, new()), (1.6f, new() { Forward = 1 }), (2.5f, new() { Right = 1 }), (3.4f, new() { Forward = -1 }), (4.3f, new() { Right = -1 }), (5.4f, new() { Forward = 1, Sprint = true }), (6.4f, new() { Forward = 1, Sprint = true, Yaw = 1.6f }), (7, new() { Yaw = 1.6f, Aim = true }), (8, new() { Forward = 1, Yaw = 1.6f, Aim = true }), (9, new() { Yaw = -0.5f, Aim = true }), (10, new() { Forward = 1, Yaw = -0.5f })],
+            "followback" => [(0.5f, new()), (3, new() { Forward = -1 }), (5.5f, new() { Forward = -1, Aim = true }), (7.5f, new() { Forward = -1, Right = 1 }), (8.5f, new())],
             "followside" => [(0.6f, new() { Aim = true }), (2.6f, new() { Right = 1, Aim = true }), (4.8f, new() { Right = -1, Aim = true }), (5.8f, new() { Right = 1 }), (6.8f, new() { Right = -1 }), (7.8f, new() { Forward = 1, Right = 1 }), (8.8f, new() { Forward = -1 }), (10, new() { Aim = true })],
             "followlow" => [(0.8f, new() { Aim = true }), (1.8f, new() { Stance = Stance.Crouch, Aim = true }), (4.4f, new() { Forward = 1, Stance = Stance.Crouch }), (6, new() { Right = -1, Stance = Stance.Crouch }), (7.6f, new() { Forward = -1, Stance = Stance.Crouch }), (8.4f, new() { Stance = Stance.Crouch, Aim = true }), (10, new() { Forward = 1 })],
             "followprone" => [(0.6f, new() { Aim = true }), (2.6f, new() { Stance = Stance.Prone, Aim = true }), (5.2f, new() { Stance = Stance.Prone, Forward = 1 }), (6.2f, new() { Stance = Stance.Prone, Right = 1 }), (7.2f, new() { Stance = Stance.Prone, Aim = true }), (8.8f, new() { Stance = Stance.Crouch }), (10, new() { Forward = 1 }), (10.1f, new() { Forward = 1, Jump = true }), (11.3f, new() { Forward = 1 }), (12, new()), (12.1f, new() { Jump = true }), (13.2f, new())],
@@ -321,6 +322,17 @@ public partial class Gallery(Main game) : Node
         var (state, arms, walker, pose) = (PlayerState.Spawn(OS.GetCmdlineUserArgs().Contains("--bare") ? new(200, 0, 210) : new(1.8f, 0, 26), m), Arms.Fresh(kit), new Walker(), default(Pose));
         var at = state.Position.G();
         float yaw = 0;
+        // With --glb FILE, the library's own figure goes along behind, playing its own clips untouched: what the movement should look like.
+        Node3D? twin = null;
+        AnimationPlayer? plays = null;
+        if (OS.GetCmdlineUserArgs().SkipWhile(a => a != "--glb").Skip(1).FirstOrDefault() is { } glb)
+        {
+            var (doc, read) = (new GltfDocument(), new GltfState());
+            doc.AppendFromFile(glb, read);
+            place.AddChild(twin = (Node3D)doc.GenerateScene(read));
+            plays = (AnimationPlayer)twin.FindChild("AnimationPlayer", true, false);
+            foreach (var name in plays.GetAnimationList()) if (name.Contains("Loop")) plays.GetAnimation(name).LoopMode = Animation.LoopModeEnum.Linear;
+        }
         for (float t = 0; t < acts[^1].Until; t += dt)
         {
             var c = acts.First(a => t < a.Until).Does;
@@ -334,6 +346,13 @@ public partial class Gallery(Main game) : Node
                 walker.Step(ref pose, state.Wish, m, dt / 2);
             }
             figure.Show(pose, true, kit, dt);
+            if (twin is not null && plays is not null)
+            {
+                twin.Transform = new(new Basis(Vector3.Up, yaw + Mathf.Pi), state.Position.G() + new Basis(Vector3.Up, yaw) * new Vector3(-1.5f, 0, 0.3f));
+                float pace = state.Velocity.Length();
+                string clip = state.Height < 1.4f ? pace > 0.4f ? "Crouch_Fwd_Loop" : "Crouch_Idle_Loop" : pace > 5.2f ? "Sprint_Loop" : pace > 2.8f ? "Jog_Fwd_Loop" : pace > 0.4f ? "Walk_Loop" : "Idle_Loop";
+                if (plays.CurrentAnimation != clip) plays.Play(clip, 0.2);
+            }
             at = (at + state.Velocity.G() * dt * 0.9f).Lerp(state.Position.G(), 1 - Mathf.Exp(-dt * 7));
             (eye.Position, eye.Fov) = (at + new Vector3(shot == "followside" ? 0.6f : 2.6f, 1.25f, shot == "followside" ? -2.9f : -1.3f), 50);
             eye.LookAt(at + new Vector3(0, shot == "followprone" ? 0.6f : 0.88f, 0));
