@@ -29,7 +29,9 @@ public struct Spring(float speed, float damping)
 public partial class GunView : Node3D
 {
     static readonly Color Glove = new("a48a66");
-    static readonly Vector3 Hip = new(0.1f, -0.082f, -0.27f), Sights = new(0, 0, -0.31f), ShortHip = new(0.085f, -0.085f, -0.38f), ShortSights = new(0, 0, -0.44f);
+    /// <summary>How much larger the gun and hands are drawn across the view than they measure, as through a longer lens. Their depth is left alone, so the sights stay true.</summary>
+    const float Presence = 1.22f;
+    static readonly Vector3 Hip = new(0.088f, -0.075f, -0.31f), Sights = new(0, 0, -0.31f), ShortHip = new(0.1f, -0.08f, -0.38f), ShortSights = new(0, 0, -0.44f);
     const float HipCant = -0.045f;
     const float UpperArm = 0.3f, LowerArm = 0.27f;
     readonly Node3D _gun = new();
@@ -284,7 +286,7 @@ public partial class GunView : Node3D
         Nod = nod * Sway;
         // Free aim and sway turn the whole gun around the eye, which is where rounds are aimed from.
         // The view's own nodding is taken out again, so the sights stay on what will be hit.
-        Basis = Basis.FromEuler(Nod).Inverse() * Basis.FromEuler(new(g.FreeAim.Y + g.Sway.Y, g.FreeAim.X + g.Sway.X, 0));
+        Basis = Basis.FromEuler(Nod).Inverse() * Basis.FromEuler(new(g.FreeAim.Y + g.Sway.Y, g.FreeAim.X + g.Sway.X, 0)) * Basis.FromScale(new(Presence, Presence, 1));
 
         float away = Ease(g.Away);
         // A pistol follows its holster both ways; a long gun comes up off its sling with the hand already on the grip.
