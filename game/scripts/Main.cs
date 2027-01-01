@@ -157,6 +157,7 @@ public partial class Main : Node3D
         if (args.Contains("--duel")) AddChild(new Duel(this));
         if (args.Contains("--soundtour") || args.Contains("--soundcheck")) AddChild(new SoundTour(this, args.Contains("--soundcheck")));
         if (args.Contains("--assault")) AddChild(new CoOp(this));
+        if (Array.IndexOf(args, "--bake") is >= 0 and var bake) { SkyLight.Bake(Rules.Build(ConfigStore.Load(ConfigFolder), "match." + args[bake + 1]).Map!, args[bake + 1]); GetTree().Quit(); return; }
         if (args.Contains("--gallery")) AddChild(new Gallery(this));
         if (args.Contains("--menushot")) AddChild(new MenuShot());
         if (Value("--netcheck") is { Length: > 0 } role) AddChild(new NetCheck(this, role));

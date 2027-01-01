@@ -51,6 +51,20 @@ public partial class Gallery(Main game) : Node
         new("harbor_crane", new(-10.5f, 1.6f, 10.8f), new(3, 3.2f, -4), 0, [new(new(-4.4f, 0, 5), 0.6f, false, 1, Stance.Crouch), new(new(8.4f, 0, -1.5f), 2, true, 1)], 70),
         new("harbor_lorry", new(7.6f, 1.6f, 36.5f), new(15, 1, 41.5f), 0, [], 60),
         new("harbor_shed", new(-30.5f, 1.6f, 28.4f), new(-14, 1.5f, 15), 0, [new(new(-23, 0, 21), 2, true, 1)], 65),
+        new("district_start", new(-17.2f, 1.6f, 103.5f), new(-15.5f, 2.9f, 60), 0, [new(new(-15.9f, 0, 98.6f), 0.15f, false, 0.4f, Stance.Stand, 1, 2.5f), new(new(-19.6f, 0, 95.5f), -0.2f, false, 1, Stance.Crouch), new(new(-16.8f, 0, 74.3f), Mathf.Pi, true, 1)], 68),
+        new("district_square", new(19.4f, 1.6f, 49.8f), new(-3, 4.6f, 27), 0, [new(new(14.4f, 0, 43.4f), 0.7f, false, 1, Stance.Stand, 1, 2), new(new(-0.5f, 0, 37.2f), -2.3f, true, 1)], 70),
+        new("district_souk", new(-62.6f, 1.6f, 83), new(-63.1f, 1.7f, 40), 0, [new(new(-63.5f, 0, 77.4f), 0.1f, false, 1, Stance.Stand, 1, 2), new(new(-62.3f, 0, 57), Mathf.Pi, true, 1)], 70),
+        new("district_hotel", new(-27, 1.6f, 61.5f), new(-37, 1.3f, 70), 0, [new(new(-33.5f, 0, 66.2f), 0.9f, false, 1)], 75),
+        new("district_roof", new(-31, 11.2f, 58.5f), new(6, 1, 18), 0, [new(new(-27, 9.6f, 57.5f), -0.9f, false, 1, Stance.Crouch)], 70),
+        new("district_khan", new(-9.5f, 1.6f, -31.5f), new(-19, 2.9f, -47), 0, [new(new(-13.4f, 0, -36.9f), 0.6f, false, 1, Stance.Crouch), new(new(-20, 3.4f, -49.6f), Mathf.Pi - 0.5f, true, 1)], 75),
+        new("district_canal", new(-38, -1, -13.4f), new(14, 0.4f, -15), 0, [new(new(-33.5f, -2.6f, -13), -1.5f, false, 1), new(new(-2, -2.6f, -13.5f), 1.6f, true, 1)], 70),
+        new("district_fuel", new(27.5f, 1.6f, 70.5f), new(10, 2.2f, 86), 0, [new(new(21.8f, 0, 75.2f), 0.8f, false, 1, Stance.Crouch), new(new(9.5f, 0, 81.5f), -2.4f, true, 1)], 70),
+        new("district_governor", new(13, 5.2f, -76.2f), new(14.5f, 8, -101), 0, [new(new(16.2f, 3.6f, -81.3f), 0.1f, false, 1, Stance.Crouch), new(new(9, 3.78f, -96.8f), Mathf.Pi, true, 1)], 72),
+        new("district_steps", new(13.5f, 5.2f, -64.5f), new(4, 1.5f, 10), 0, [new(new(11, 3.6f, -63.4f), Mathf.Pi, false, 1)], 72),
+        new("district_depot", new(54.5f, 1.6f, 76.5f), new(74, 2.2f, 94), 0, [new(new(59.5f, 0, 79.4f), -2.4f, false, 1)], 74),
+        new("district_flats", new(36.5f, 4.8f, 29), new(18, 1.2f, 25.5f), 0, [new(new(30.2f, 3.2f, 28.8f), 1.5f, false, 1, Stance.Crouch)], 74),
+        new("district_gardens", new(70.5f, 1.6f, 30), new(84, 2, 12), 0, [], 72),
+        new("district_air", new(-66, 48, 118), new(2, 0, 8), 0, [], 62, false),
     ];
 
     public override async void _Ready()
@@ -94,6 +108,39 @@ public partial class Gallery(Main game) : Node
             eye.LookAt(look);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             time += GetProcessDeltaTime();
+        }
+    }
+
+    /// <summary>Slow camera moves through the district, one for each number after --flight, for --write-movie.</summary>
+    async Task Flight(Camera3D eye, Node3D place, Kit kit, Rules rules, int shot)
+    {
+        game.ShowPlace(Rules.Build(rules.Store, "match.district").Map);
+        foreach (var child in eye.GetChildren()) ((Node3D)child).Visible = false;
+        var (from, to, look, last, fov) = new (Vector3, Vector3, Vector3, Vector3, float)[]
+        {
+            (new(-58, 30, 100), new(-44, 19, 78), new(0, 4, 20), new(-1, 7, 24), 60),                   // over the roofs toward the tower
+            (new(-17.4f, 1.5f, 104), new(-17.6f, 1.7f, 92), new(-15.5f, 3.4f, 60), new(-16, 3, 55), 66),  // up the boulevard
+            (new(-62.9f, 1.6f, 84), new(-63.2f, 1.6f, 70), new(-63, 1.7f, 40), new(-63, 1.7f, 30), 70),   // through the covered market
+            (new(20, 1.1f, 48), new(11, 1.9f, 45.5f), new(-3, 6, 27), new(-3, 4, 28), 68),                // the square
+            (new(-9, 1.5f, -31), new(-12.5f, 1.7f, -34.5f), new(-19, 3, -47), new(-20, 3.4f, -48), 74),    // the khan
+            (new(54.5f, 1.5f, 76.5f), new(60, 1.9f, 78.5f), new(74, 2.4f, 94), new(78, 2, 90), 72),        // the bus depot
+            (new(-44, -1.3f, -13), new(-31, -0.9f, -14), new(14, 0.4f, -15), new(14, 0.8f, -14), 68),      // the canal
+            (new(13.5f, 5, -75.5f), new(13.8f, 5.6f, -82.5f), new(14, 7, -101), new(14, 7.4f, -101), 68), // the governor's house
+        }[shot];
+        int id = 1;
+        foreach (var p in Scenes.First(s => s.Name == new[] { "district_roof", "district_start", "district_souk", "district_square", "district_khan", "district_depot", "district_canal", "district_governor" }[shot]).People)
+        {
+            var figure = new Figure(id++, kit, p.Foe ? 2 : 0);
+            place.AddChild(figure);
+            figure.Show(new Pose { Position = p.At.N(), Yaw = p.Facing, Height = p.Stance == Stance.Crouch ? kit.Movement.CrouchHeight : kit.Movement.StandHeight, Aim = p.Aim, Grounded = true }, true, kit, 0.016f);
+        }
+        eye.Fov = fov;
+        for (double time = 0; time < 4.5; time += GetProcessDeltaTime())
+        {
+            float t = (float)time / 4.5f; t = t * 0.85f + 0.15f * (t * t * (3 - 2 * t));
+            eye.Position = from.Lerp(to, t);
+            eye.LookAt(look.Lerp(last, t));
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         }
     }
 
@@ -476,6 +523,7 @@ public partial class Gallery(Main game) : Node
         var gun = new GunView();
         eye.AddChild(gun);
         gun.Rebuild(kit, Figure.Cloth(1));
+        if (Array.IndexOf(args, "--flight") is >= 0 and var flight) { await Flight(eye, place, kit, rules, int.Parse(args[flight + 1])); return; }
         if (args.Contains("--tour")) { await Tour(eye, place, kit, rules); return; }
         if (Array.IndexOf(args, "--moves") is >= 0 and var shot) { await Moves(eye, place, gun, kit, rules, args[shot + 1]); return; }
         if (args.Contains("--guns")) { gun.Visible = false; await Guns(eye, place, rules, folder); return; }
@@ -484,7 +532,7 @@ public partial class Gallery(Main game) : Node
         {
             if (only == "" && scene.Name is "crowd" or "walk" or "sprint" or "jog" or "strafe" or "sneak" or "turning" or "retreat" or "falling" or "fallen" or "reloading" or "prone") continue;
             if (only != "" && !only.Split(',').Contains(scene.Name)) continue;
-            var map = scene.Name == "depot" ? "match.depot" : scene.Name.StartsWith("harbor") ? "match.harbor_skirmish" : "match.market";
+            var map = scene.Name == "depot" ? "match.depot" : scene.Name.StartsWith("harbor") ? "match.harbor_skirmish" : scene.Name.StartsWith("district") ? "match.district" : "match.market";
             if (map != shown) { game.ShowPlace(Rules.Build(rules.Store, shown = map).Map); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
             foreach (var old in place.GetChildren()) old.QueueFree();
             int id = 1;

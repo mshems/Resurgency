@@ -2,7 +2,9 @@ using Godot;
 
 namespace Resurgency.Game;
 
-public enum Surface { Plaster, Concrete, Brick, Planks, Ground, Dirt, Cloth, Metal, Gear, Glass, Glow, Leaf, Weapon, Garment, Face0, Face1, Face2, Face3 }
+public enum Surface { Plaster, Concrete, Brick, Planks, Ground, Dirt, Cloth, Metal, Gear, Glass, Glow, Leaf, Weapon, Garment, Face0, Face1, Face2, Face3,
+    // For the district, which paints with photographs.
+    Render, Khan, Cement, Panel, Tin, Roller, Board, Flaky, Slats, Heap, Junk, Reed, Trunk, Ware, Front, Sign, Pane, Sail, Frond, Terrain, Earth }
 
 /// <summary>
 /// Collects triangles for many simple shapes and turns them into a few meshes, one for each surface and patch of the map.
@@ -19,6 +21,8 @@ public sealed class Shapes
 
     /// <summary>Moves everything added after it is set.</summary>
     public Transform3D Place = Transform3D.Identity;
+    /// <summary>For a model that is set down many times: what is added next takes the color each copy is given.</summary>
+    public bool Dyed;
     /// <summary>For people: says which two bones a point follows, and the share of the second.</summary>
     public Func<Vector3, (int First, int Second, float Share)>? Follow;
 
@@ -32,7 +36,7 @@ public sealed class Shapes
         if (!_lumps.TryGetValue(key, out _to!)) _lumps[key] = _to = new();
         // On weapons alpha says how much of a part is metal, and comes with its color.
         _paint = tint.SrgbToLinear() with { A = surface == Surface.Weapon ? tint.A : wear };
-        _lay = new(turned ? 1 : 0, shift);
+        _lay = new((turned ? 1 : 0) + (Dyed ? 2 : 0), shift);
     }
 
     int Dot(Vector3 at, Vector3 facing)
@@ -128,6 +132,68 @@ public sealed class Shapes
         for (int i = 0; i < 8; i++) Tri(ids[i, 0], ids[i, 1], ids[i, 2]);
     }
 
+    /// <summary>A flat piece from a corner, with how worn each corner is: at a, a + u, a + u + v and a + v.</summary>
+    public void Face(Surface s, Vector3 a, Vector3 u, Vector3 v, Vector3 facing, Color tint, Vector4 wear)
+    {
+        Use(s, a + (u + v) / 2, tint, 0, false, 0);
+        int P(Vector3 at, float w) { _paint.A = w; return Dot(at, facing); }
+        Quad(P(a, wear.X), P(a + u, wear.Y), P(a + u + v, wear.Z), P(a + v, wear.W));
+    }
+
+    /// <summary>A flat piece that shows part of a picture. The picture's upper edge is at a + v.</summary>
+    public void Card(Surface s, Vector3 a, Vector3 u, Vector3 v, Vector3 facing, Rect2 part, Color tint, float wear = 0)
+    {
+        Use(s, a + (u + v) / 2, tint, wear, false, 0);
+        int P(float x, float y) { _lay = new(part.Position.X + part.Size.X * x, part.Position.Y + part.Size.Y * (1 - y)); return Dot(a + u * x + v * y, facing); }
+        Quad(P(0, 0), P(1, 0), P(1, 1), P(0, 1));
+    }
+
+    /// <summary>One narrow leaf, from its foot to its tip, with half its width to each side. Free says how much its tip moves in the wind.</summary>
+    public void Leaf(Vector3 foot, Vector3 tip, Vector3 side, Vector3 facing, Color tint, float free)
+    {
+        Use(Surface.Frond, foot, tint, free * 0.5f, false, 0);
+        var mid = foot.Lerp(tip, 0.4f);
+        int a = Dot(foot, facing), b = Dot(mid + side, facing), c = Dot(mid - side, facing);
+        _paint.A = free;
+        int d = Dot(tip, facing);
+        Tri(a, b, c); Tri(b, d, c);
+    }
+
+    /// <summary>A curved surface through rows of points. A row or column given twice makes a crease.</summary>
+    public void Skin(Surface s, Vector3[][] rows, Color tint, Vector3 middle, float wear = 0, Func<int, int, Color>? color = null)
+    {
+        Use(s, rows[rows.Length / 2][rows[0].Length / 2], tint, wear, false, 0);
+        int n = rows.Length, m = rows[0].Length;
+        var ids = new int[n, m];
+        for (int i = 0; i < n; i++)
+            for (int k = 0; k < m; k++)
+            {
+                var p = rows[i][k];
+                // Looks along each direction for a neighbour that is not in the same spot, on this side of a crease.
+                Vector3 Along(Func<int, Vector3?> at)
+                {
+                    Vector3? a = at(-1), b = at(1);
+                    bool same0 = a is { } x && x.DistanceSquaredTo(p) < 1e-8f, same1 = b is { } y && y.DistanceSquaredTo(p) < 1e-8f;
+                    return (same1 || b is null ? p : b.Value) - (same0 || a is null ? p : a.Value);
+                }
+                var d = Along(o => i + o >= 0 && i + o < n ? rows[i + o][k] : null).Cross(Along(o => k + o >= 0 && k + o < m ? rows[i][k + o] : null));
+                if (d.LengthSquared() < 1e-12f) d = p - middle;
+                if (d.Dot(p - middle) < 0) d = -d;
+                if (color is not null) _paint = color(i, k).SrgbToLinear() with { A = wear };
+                ids[i, k] = Dot(p, d.Normalized());
+            }
+        for (int i = 0; i + 1 < n; i++) for (int k = 0; k + 1 < m; k++) Quad(ids[i, k], ids[i + 1, k], ids[i + 1, k + 1], ids[i, k + 1]);
+    }
+
+    /// <summary>A grid of points that each say what they are made of.</summary>
+    public void Grid(Surface s, int nx, int nz, Func<int, int, (Vector3 At, Vector3 Facing, Color Mix, Vector2 Lay)> point, Func<int, int, bool> keep)
+    {
+        Use(s, point(nx / 2, nz / 2).At, Colors.White, 0, false, 0);
+        var ids = new int[nx + 1, nz + 1];
+        for (int i = 0; i <= nx; i++) for (int k = 0; k <= nz; k++) { var (at, facing, mix, lay) = point(i, k); _paint = mix; _lay = lay; ids[i, k] = Dot(at, facing); }
+        for (int i = 0; i < nx; i++) for (int k = 0; k < nz; k++) if (keep(i, k)) Quad(ids[i, k], ids[i, k + 1], ids[i + 1, k + 1], ids[i + 1, k]);
+    }
+
     /// <summary>A box given by two corners.</summary>
     public void Block(Surface s, Vector3 min, Vector3 max, Color tint, float bevel = 0.01f, float wear = 0, bool turned = false, float shift = 0) =>
         Box(s, (min + max) / 2, max - min, tint, bevel, wear, turned, shift);
@@ -152,7 +218,11 @@ public sealed class Shapes
         var rings = new int[points.Count, around + 1];
         for (int i = 0; i < points.Count; i++)
         {
-            var way = (points[Math.Min(i + 1, points.Count - 1)] - points[Math.Max(i - 1, 0)]).Normalized();
+            // Points may repeat, for a sharp step in width, so look past any in the same spot.
+            int before = i, after = i;
+            while (before > 0 && points[before].DistanceSquaredTo(points[i]) < 1e-9f) before--;
+            while (after < points.Count - 1 && points[after].DistanceSquaredTo(points[i]) < 1e-9f) after++;
+            var way = (points[after] - points[before]).Normalized();
             if (Mathf.Abs(way.Dot(up)) > 0.95f) up = Vector3.Forward;
             var x = up.Cross(way).Normalized();
             var y = way.Cross(x);
@@ -319,6 +389,27 @@ public sealed class Shapes
             }
         for (int i = 0; i + 1 < fine.Count; i++)
             for (int k = 0; k < around; k++) Quad(ids[i, k], ids[i, k + 1], ids[i + 1, k + 1], ids[i + 1, k]);
+    }
+
+    public bool Has(Surface surface) => _lumps.Keys.Any(k => k.Item1 == surface);
+    public int Triangles => _lumps.Values.Sum(l => l.Order.Count) / 3;
+
+    /// <summary>Adds everything another holds, moved, with the color a copy is given worked in.</summary>
+    public void Copy(Shapes other, Transform3D at, Color paint)
+    {
+        var turn = at.Basis.Inverse().Transposed();
+        foreach (var ((surface, _, _), l) in other._lumps)
+        {
+            Use(surface, at.Origin, Colors.White, 0, false, 0);
+            int first = _to.At.Count;
+            for (int i = 0; i < l.At.Count; i++)
+            {
+                var c = l.Paint[i]; var lay = l.Lay[i];
+                if (surface is not (Surface.Front or Surface.Sign) && lay.X >= 1.5f) { c = new(c.R * paint.R, c.G * paint.G, c.B * paint.B, c.A); lay.X -= 2; }
+                _to.At.Add(at * l.At[i]); _to.Out.Add((turn * l.Out[i]).Normalized()); _to.Paint.Add(c); _to.Lay.Add(lay);
+            }
+            foreach (int i in l.Order) _to.Order.Add(first + i);
+        }
     }
 
     internal const ulong AtRest = ((ulong)Mesh.ArrayCustomFormat.RgbFloat << (int)Mesh.ArrayFormat.FormatCustom0Shift) | ((ulong)Mesh.ArrayCustomFormat.RgbFloat << (int)Mesh.ArrayFormat.FormatCustom1Shift);

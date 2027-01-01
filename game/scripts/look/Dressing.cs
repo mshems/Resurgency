@@ -31,7 +31,13 @@ public sealed class Dressing
 
     Dressing(Node3D root, Style style) => (_root, _style) = (root, style);
 
-    public static void Build(Node3D root, MapStats map, Style style) => new Dressing(root, style).Run(map);
+    public static void Build(Node3D root, MapStats map, Style style)
+    {
+        // A map whose boxes say what they are is drawn from that.
+        if (map.Boxes.Any(b => b.Look != "")) { District.Build(root, map, style); return; }
+        SkyLight.Use(null, style);
+        new Dressing(root, style).Run(map);
+    }
 
     void Run(MapStats map)
     {
