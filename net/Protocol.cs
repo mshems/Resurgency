@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Reflection;
 using LiteNetLib.Utils;
 using Resurgency.Sim;
 
@@ -8,6 +9,8 @@ namespace Resurgency.Net;
 public static class Protocol
 {
     public const int Version = 31;
+    /// <summary>The version of the game people see, from Directory.Build.props. Version above only says which copies can play together.</summary>
+    public static readonly string Release = typeof(Protocol).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
     /// <summary>Ids from here on belong to bots.</summary>
     public const byte FirstBot = 100;
     public const string Magic = "RSG";
