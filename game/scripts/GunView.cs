@@ -152,6 +152,14 @@ public partial class GunView : Node3D
         _flashLeft = kit.Weapon.Loudness < 0.6f ? 0 : 0.03f;
     }
 
+    /// <summary>The trigger was pulled on nothing: the hammer falls and the hands twitch.</summary>
+    public void Clicked()
+    {
+        _twist.Push(new(-0.006f, 0.002f, 0.008f));
+        _back.Push(new(0, 0, -0.002f));
+        _bolt = Mathf.Max(_bolt, 0.25f);
+    }
+
     /// <summary>Clears motion left over from the last life.</summary>
     public void Settle(in PlayerState p)
     {
@@ -392,7 +400,6 @@ public partial class GunView : Node3D
         // An empty gun holds its bolt back until it is released.
         bool held = _empty && reload is > 0 and < 0.82f;
         float rack = _model.Belted && _empty ? During(reload, 0.8f, 0.83f, 0.835f, 0.87f) : 0;
-        _model.Bolt = 0.045f * (_model.Belted ? Mathf.Max(_bolt, rack) : held ? 1 : _bolt);
         if (reload <= 0) _model.Lifted = 0;
 
         var left = _model.Guard;
@@ -418,6 +425,16 @@ public partial class GunView : Node3D
                 left = left.Lerp(_model.Guard, back) + new Vector3(-0.02f, -0.02f, 0) * Mathf.Sin(back * Mathf.Pi);
                 turn = turn.Slerp(AtBolt, over).Slerp(rest, back);
                 open = During(reload, 0.7f, 0.75f, 0.88f, 0.95f);
+                if (_small)
+                {
+                    // A pistol's slide is taken over the top, drawn back the last of its way and let go.
+                    float pulled = During(reload, 0.775f, 0.812f, 0.82f, 0.845f);
+                    left = _model.Well + Fetch[reload];
+                    left = left.Lerp(_model.Handle + new Vector3(0.004f, 0.016f, 0.03f), over) + new Vector3(0, 0.03f, 0.02f) * Mathf.Sin(over * Mathf.Pi) + new Vector3(0, 0, 0.022f) * pulled;
+                    left = left.Lerp(_model.Guard, back) + new Vector3(-0.03f, -0.01f, 0.02f) * Mathf.Sin(back * Mathf.Pi);
+                    turn = turn.Slerp(OverSlide, over * (1 - back)).Slerp(rest, back);
+                    (open, rack, _elbow) = (0, pulled, 0.35f * over * (1 - back));
+                }
             }
             else
             {
@@ -427,6 +444,7 @@ public partial class GunView : Node3D
                 open = During(reload, 0.7f, 0.74f, 0.79f, 0.85f);
             }
             float taken = _empty ? During(reload, 0.335f, 0.365f, 0.6f, 0.625f) : During(reload, 0.09f, 0.12f, 0.32f, 0.335f) + During(reload, 0.35f, 0.37f, 0.6f, 0.625f);
+            if (_small && _empty) taken = Mathf.Max(taken, During(reload, 0.745f, 0.775f, 0.82f, 0.85f));
             close = Mathf.Max(close * Mathf.Max(1 - Between(reload, 0.015f, 0.05f), Between(reload, _empty ? 0.9f : 0.78f, _empty ? 0.97f : 0.86f)), taken);
             open = Mathf.Max(open, Between(reload, 0.015f, 0.04f) * (1 - taken) * (1 - Between(reload, 0.65f, 0.72f)));
             // The magazine is in the hand from the moment it is out until it is home. One from an empty gun is left to fall.
@@ -438,6 +456,7 @@ public partial class GunView : Node3D
             _model.Magazine.Visible = !_empty || reload is < 0.2f or > 0.34f;
         }
         else _model.Magazine.Visible = true;
+        _model.Bolt = _model.Belted ? 0.045f * Mathf.Max(_bolt, rack) : 0.045f * (held ? 1 : _bolt) + 0.006f * rack;
         var at = _gun.Transform;
         var (right, rightTurn) = (at * _model.Grip, at.Basis.GetRotationQuaternion());
         // An empty belt-fed gun is cocked by the right hand while the left holds it up.
@@ -508,6 +527,7 @@ public partial class GunView : Node3D
         _model.Magazine.Visible = true;
     }
 
+    static readonly Quaternion OverSlide = Facing(new(0.9f, -0.25f, -0.3f), new(0.2f, -0.9f, 0.35f));
     static readonly Quaternion OnTop = Facing(new(0.7f, 0.25f, -0.65f), new(0.35f, -0.9f, 0.2f));
     // A belt-fed gun through a reload: held level enough to see into the feed, rolled over for the box, and knocked down by the cover.
     static readonly Track BeltMoves = new((0, default), (0.07f, new(-0.03f, 0.04f, -0.02f)), (0.125f, new(-0.03f, 0.036f, -0.02f)), (0.14f, new(-0.03f, 0.046f, -0.022f)), (0.18f, new(-0.04f, 0.05f, -0.04f)), (0.23f, new(-0.05f, 0.06f, -0.06f)), (0.58f, new(-0.05f, 0.064f, -0.06f)), (0.605f, new(-0.05f, 0.076f, -0.06f)),

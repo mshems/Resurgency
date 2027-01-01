@@ -683,7 +683,7 @@ public partial class Main : Node3D
         _sounds.Me(_before, _player, _arms.InHand);
         if (_arms.Held != _shownWeapon) { ShowWeapon(); _sounds.Play("draw"); }
         _pendingKick += new Vector2(result.ViewKick.X, result.ViewKick.Y);
-        if (result.DryFired) _sounds.Play("dry");
+        if (result.DryFired) { _sounds.Play("dry"); _gunView.Clicked(); }
         var ready = _arms.Ready > 0 ? _kit.Grenades[_arms.Ready - 1] : null;
         if (ready is not null && _inHand is null) _sounds.Play("pin");
         _inHand = ready;
