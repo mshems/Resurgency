@@ -249,12 +249,16 @@ public partial class GunView : Node3D
         var bob = new Vector3(beat * (0.011f + 0.022f * low), -(fall * 0.5f + 0.5f) * (0.011f + 0.02f * low), late * late * 0.014f * low) * pace * loose;
         // Never still: slow breaths with smaller drifts on top that do not line up.
         var breath = new Vector3(Mathf.Sin(_time * 0.9f) * 0.0012f + Mathf.Sin(_time * 0.37f + 1) * 0.001f, Mathf.Sin(_time * 1.7f) * 0.0022f + Mathf.Sin(_time * 0.53f) * 0.0008f, 0) * loose;
+        // Sprinting, the arms pump: the weapon swings across the body with each pair of steps, out and back as it goes, and drops hard on every footfall.
+        float run = low * Mathf.Min(pace, 1.3f), swing = Mathf.Sin(p.Stride - 0.5f), reachOut = Mathf.Cos(p.Stride - 0.5f), strike = Mathf.Pow(0.5f + 0.5f * Mathf.Cos(p.Stride * 2 - 0.35f), 2.2f);
+        bob += new Vector3(swing * 0.03f, 0.01f - strike * 0.034f, reachOut * 0.03f) * run;
+        var pump = new Vector3(0.035f - strike * 0.1f, swing * 0.13f, swing * 0.15f) * run;
         // Lying down, the weapon rests lower on the elbows, and crawling drags it from one elbow to the other.
         float prone = Mathf.Clamp((m.CrouchHeight - p.Height) / Mathf.Max(0.01f, m.CrouchHeight - m.ProneHeight), 0, 1) * (1 - low);
         _crawl = Mathf.Lerp(_crawl, p.Grounded ? prone * Mathf.Clamp(p.Speed / Mathf.Max(0.1f, m.ProneSpeed), 0, 1) : 0, 1 - Mathf.Exp(-dt * 8));
         float reach = Mathf.Sin(p.Stride), plant = Mathf.Abs(Mathf.Cos(p.Stride)), crawl = _crawl * (1 - aim * 0.75f);
         bob += new Vector3(reach * 0.034f, -plant * 0.02f - 0.012f, plant * 0.02f) * crawl + new Vector3(-0.006f, -0.014f, 0.012f) * prone * loose;
-        var drag = new Vector3(-0.05f * plant, 0.09f * reach, 0.2f * reach) * crawl + new Vector3(0, 0, -0.07f) * prone * loose;
+        var drag = new Vector3(-0.05f * plant, 0.09f * reach, 0.2f * reach) * crawl + new Vector3(0, 0, -0.07f) * prone * loose + pump;
         float across = _across = Mathf.Lerp(_across, going.X, 1 - Mathf.Exp(-dt * 9));
 
         float reload = g.Reload;
