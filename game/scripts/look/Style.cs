@@ -61,7 +61,7 @@ public sealed class Style
         },
         ["dusk"] = new()
         {
-            Height = 14, Turn = 62, Sun = "ffa582", SunPower = 0.3f, Top = "20386a", Horizon = "a8808a", GroundHorizon = "5b5f78", Ground = "20283a", Hills = "2c2f48", SunGlow = 0.8f, Cloud = 0.55f, Exposure = 1.55f,
+            Height = 14, Turn = 62, Sun = "ffa582", SunPower = 0.3f, Top = "1b3360", Horizon = "8a7f88", GroundHorizon = "5b5f78", Ground = "20283a", Hills = "2c2f48", SunGlow = 0.9f, Cloud = 0.3f, Exposure = 1.55f,
             Fog = "4f5f86", FogDensity = 0.008f, FogSky = 0.15f, FogSun = 0.05f, Saturation = 1.1f, Contrast = 1.1f, Haze = "b9bccb", HazeDensity = 0.022f, HazeForward = 0.3f,
             Bounce = 1, Glow = 0.7f, Bloom = 0.05f, Dust = "8f7d66", Air = new(0.3f, 0.29f, 0.36f), Lamps = true,
         },

@@ -322,7 +322,7 @@ public static class Props
         var r = new Random(seed);
         float tall = 6.3f, lean = R(r, 0.1f, 0.55f);
         var path = Enumerable.Range(0, 23).Select(i => { float t = i / 22f; return new Vector3(lean * t * t, tall * t, lean * 0.3f * Mathf.Sin(t * 3)); }).ToArray();
-        s.Tube(Surface.Trunk, path, [.. path.Select((_, i) => (i == 0 ? 0.25f : 0.155f) + 0.022f * (i % 2) - i * 0.0012f + (i > 19 ? 0.05f : 0))], new("a08a6c"), 12);
+        s.Tube(Surface.Trunk, path, [.. path.Select((_, i) => (i == 0 ? 0.25f : 0.155f) + 0.022f * (i % 2) - i * 0.0012f + (i > 19 ? 0.05f : 0))], new("85745c"), 12);
         var top = path[^1];
         for (int k = 0; k < 24; k++)
         {
@@ -611,7 +611,7 @@ public static class Props
         }
         s.Block(Surface.Cloth, new(-w / 2 + 0.03f, 0.28f, -l / 2 + 0.05f), new(w / 2 - 0.03f, 0.46f, l / 2 - 0.05f), new("c9bda6"), 0.04f);
         s.Dyed = true;
-        s.Sheet(Surface.Sail, new(-w / 2 - 0.02f, 0.47f, -l * 0.2f), new(w + 0.04f, 0, 0), new(0, 0, l * 0.66f), 16, 16, (u, v) => 0.03f * Mathf.Sin(u * 9 + v * 7 + seed) * Mathf.Sin(v * 11) - 0.2f * Mathf.Pow(Mathf.Abs(u - 0.5f) * 2, 12) + 0.015f, (_, _) => Colors.White);
+        s.Sheet(Surface.Sail, new(-w / 2 - 0.02f, 0.5f, -l * 0.2f), new(w + 0.04f, 0, 0), new(0, 0, l * 0.66f), 16, 16, (u, v) => 0.03f * Mathf.Sin(u * 9 + v * 7 + seed) * Mathf.Sin(v * 11) - 0.2f * Mathf.Pow(Mathf.Abs(u - 0.5f) * 2, 12) + 0.015f, (_, _) => Colors.White);
         s.Dyed = false;
         s.Blob(Surface.Cloth, new(0.05f, 0.52f, -l / 2 + 0.3f), new(w * 0.32f, 0.08f, 0.2f), new("d5ccba"), 0.35f, 14, 8, Yaw(0.15f));
         s.Place = Transform3D.Identity;

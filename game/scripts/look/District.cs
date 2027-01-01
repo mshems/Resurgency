@@ -44,32 +44,24 @@ public sealed class District
 
     void Run()
     {
-        ulong from = Time.GetTicksMsec();
-        void Took(string what) { GD.Print($"DISTRICT {what} {Time.GetTicksMsec() - from} ms"); from = Time.GetTicksMsec(); }
         Survey();
         Streets();
-        Took("ground");
         foreach (var b in _map.Boxes) Dress(b);
         foreach (var p in _map.Props) Dress(p);
         KhanArches();
-        Took("boxes");
         Scatter();
         Beyond();
-        Took("rest");
         _s.AddTo(_root, _style);
         _ground.AddTo(_root, _style, shadow: false);
-        Took("meshes");
         _stamps.AddTo(_root);
         var above = new Node3D();
         above.AddToGroup(Course.Roof);
         _root.AddChild(above);
         _roof.AddTo(above, _style);
-        Took("stamps");
         Hide();
         Lamps();
         SkyLight.Use(_map, _style);
         _root.AddChild(new Weather(_style, _map));
-        Took("light");
     }
 
     // ---- What is where ----
