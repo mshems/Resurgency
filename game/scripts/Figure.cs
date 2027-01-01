@@ -141,8 +141,11 @@ public partial class Figure : Node3D
             if (_bones is not null) _bones.Position = fallen[3].Origin;
             for (int i = 0; i < fallen.Length; i++)
             {
-                if (_bones is not null) _bones.SetBonePose(i, fallen[i] with { Origin = fallen[i].Origin - _bones.Position });
-                if (_bones is not null && i == 1) _bones.SetBonePose(People.Pack, fallen[i] with { Origin = fallen[i].Origin - _bones.Position });
+                if (_bones is not null)
+                {
+                    _bones.SetBonePose(i, fallen[i] with { Origin = fallen[i].Origin - _bones.Position });
+                    if (i == 1) _bones.SetBonePose(People.Pack, fallen[i] with { Origin = fallen[i].Origin - _bones.Position });
+                }
                 else { _parts[i].Transform = fallen[i]; if (_vests[i] is { } vest) vest.Transform = i == 0 ? fallen[i].TranslatedLocal(new(0, 0.036f, 0.012f)) : fallen[i]; }
             }
             // Hands go limp with the forearms.

@@ -10,12 +10,15 @@ timeout 120 godot --headless --path game --fixed-fps 60 -- --soundcheck >"$logs/
 timeout 400 godot --headless --path game --fixed-fps 60 -- --assault --match depot --then market >"$logs/coop" 2>&1 & coop=$!
 timeout 400 godot --headless --path game --fixed-fps 60 -- --assault --match market_skirmish --bots 32 --seconds 200 >"$logs/skirmish" 2>&1 & skirmish=$!
 dotnet server/bin/Debug/net10.0/resurgency-server.dll --config game/config --port $port --password check --no-dummies --bad-line 50,2 >"$logs/server" 2>&1 & server=$!
+# People as they are drawn on a real screen, going down. The other runs draw plain blocks.
+timeout 200 godot --headless --path game --fixed-fps 30 -- --gallery --look day --low --bare --moves falls1 >"$logs/falls" 2>&1 & falls=$!
 sleep 1
 join() { timeout 70 godot --headless --path game -- --connect 127.0.0.1:$port --password check --name "$1" --netcheck "$1" >"$logs/$1" 2>&1; }
 join runner & runner=$!
 join hunter & hunter=$!
 wait $course || failed=1
 wait $sound || failed=1
+wait $falls || failed=1
 wait $runner || failed=1
 wait $hunter || failed=1
 wait $coop || failed=1
