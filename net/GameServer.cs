@@ -150,7 +150,7 @@ public sealed partial class GameServer : IDisposable
             var r = request.Data;
             if (r.GetString(8) != Magic) { request.RejectForce(); return; }
             var version = r.GetInt();
-            if (version != Protocol.Version) { Refuse($"This server runs version {Protocol.Version} and you have {version}. Use the same build."); return; }
+            if (version != Protocol.Version) { Refuse($"This server runs version {Protocol.Release}, which your copy cannot join. Use the same build. (Network version {Protocol.Version}, yours is {version}.)"); return; }
             if (r.GetString(100) != _options.Password) { Refuse("Wrong password."); return; }
             var name = Clean(r.GetString(100));
             var loadout = r.GetString(Pick.MaxLength);

@@ -9,6 +9,7 @@ string Option(string name, string fallback)
     return i >= 0 && i + 1 < args.Length ? args[i + 1] : Environment.GetEnvironmentVariable("RESURGENCY_" + name.TrimStart('-').Replace('-', '_').ToUpperInvariant()) ?? fallback;
 }
 
+if (args.Contains("--version")) { Console.WriteLine(Protocol.Release); return 0; }
 if (args.Contains("--help"))
 {
     Console.WriteLine("""
@@ -22,6 +23,7 @@ if (args.Contains("--help"))
           --team 4             people on the players' side in co-op: bots fill the places friends do not take
           --report             say every ten seconds how busy the server is
           --config folder      settings; the default is the config folder beside this program
+          --version            say which version this is, and stop
           --no-dummies         leave out the practice targets
           --bad-line 50,2      for testing: add 50 ms each way and lose 2% of packets
         """);
@@ -45,7 +47,7 @@ try
     });
     using var line = bad is null ? null : new BadLine(server.Port, (int)bad[0], (int)(bad[0] / 5), bad[1] / 100, new(System.Net.IPAddress.Any, port));
     if (line is not null) Log($"Bad line for testing: {bad![0]} ms each way, {bad[1]}% loss");
-    Log($"Resurgency server, version {Protocol.Version}: {server.Rules.Match.Name}, UDP port {port}, {(password == "" ? "no password" : "password set")}");
+    Log($"Resurgency server, version {Protocol.Release} (network {Protocol.Version}): {server.Rules.Match.Name}, UDP port {port}, {(password == "" ? "no password" : "password set")}");
 
     var stop = false;
     using var interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, c => { c.Cancel = true; stop = true; });
