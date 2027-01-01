@@ -47,6 +47,7 @@ public sealed class MovementStats
     [Limits(0.1, 1)] public required float HullHalfWidth { get; init; }
     [Limits(1, 2.5)] public required float StandHeight { get; init; }
     [Limits(0.6, 2)] public required float CrouchHeight { get; init; }
+    [Limits(0.6, 2)] public required float CrouchWalkHeight { get; init; }
     [Limits(0.3, 1)] public required float ProneHeight { get; init; }
     [Limits(0, 0.5)] public required float EyeBelowTop { get; init; }
     [Limits(0.02, 3)] public required float CrouchTimeS { get; init; }
