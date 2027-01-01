@@ -85,10 +85,21 @@ public static class People
 
     static readonly Color Gloves = new("6a624f");
 
+    /// <summary>A shirt tucked in under a belt hangs over it a little.</summary>
+    static Vector3 Loose(Vector3 p)
+    {
+        if (p.Y is < 0.94f or > 1.13f || Mathf.Abs(p.X) > 0.24f) return p;
+        float over = Mathf.SmoothStep(0.945f, 0.985f, p.Y) * (1 - Mathf.SmoothStep(1, 1.13f, p.Y));
+        var out_ = new Vector3(p.X, 0, p.Z).Normalized();
+        // Not the same all the way round.
+        float fold = 0.8f + 0.2f * Mathf.Sin(Mathf.Atan2(p.X, p.Z) * 7);
+        return p + out_ * (0.026f * over * fold) + Vector3.Down * (0.018f * over);
+    }
+
     static void Body(Shapes s, Outfit o, Transform3D[] rest)
     {
         var head = rest[0].Origin;
-        s.Ready(Surface.Garment, Model.Of("clothes"), o.Shirt, p => p.Y > 0.925f || Mathf.Abs(p.X) > 0.24f);
+        s.Ready(Surface.Garment, Model.Of("clothes"), o.Shirt, p => p.Y > 0.925f || Mathf.Abs(p.X) > 0.24f, 0, Loose);
         s.Ready(Surface.Garment, Model.Of("clothes"), o.Trousers, p => p.Y < 0.97f && Mathf.Abs(p.X) < 0.25f);
         var skin = Surface.Face0 + o.Face;
         // Out in the sun all day.

@@ -86,6 +86,7 @@ public partial class Menu : CanvasLayer
         all.AddChild(picture);
         Choice("Look", _looks, picture);
         Choice("Picture quality", _quality, picture);
+        Choice("View motion", _sway, picture);
         foreach (var (_, label) in Style.Offered) _looks.AddItem(label);
         foreach (var label in new[] { "High", "Low, for a higher frame rate" }) _quality.AddItem(label);
         _loadouts.Deploy += id => Deploy?.Invoke(id);
