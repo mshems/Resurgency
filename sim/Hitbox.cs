@@ -472,10 +472,7 @@ public static class Hitbox
             Chest = tilt * upright;
             Ride = Chest * Quaternion.Conjugate(Spin(blade * up));
             Spine = Vector3.Transform(Vector3.UnitY, tilt);
-            // Hips go with the legs: the side whose foot is ahead comes forward with it. Without that, legs swing under a body that takes no part.
-            var ahead_ = Vector3.Transform(-Vector3.UnitZ, Spin(hips));
-            float stride = Vector3.Dot(_stand.Right.Ankle - _stand.Left.Ankle, ahead_), swivel = 0.15f * MathF.Tanh(stride * 0.3f / 0.15f) * up * (1 - p.Steps.Leaping) * (1 - 0.5f * Smooth(p.Aim));
-            Pelvis = Quaternion.Slerp(Spin(swivel) * Quaternion.Normalize(_stand.Pelvis), tilt, Smooth(Tip));
+            Pelvis = Quaternion.Slerp(Quaternion.Normalize(_stand.Pelvis), tilt, Smooth(Tip));
 
             // The side whose knee comes up rolls off the ground.
             if (Crawl > 0) Pelvis = Quaternion.Normalize(Pelvis * Spin(0.3f * MathF.Cos(p.Stride) * Crawl));

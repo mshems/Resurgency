@@ -137,12 +137,12 @@ public static class Moves
     }
 
     /// <summary>
-    /// The view keeps the head higher than most recorded people carried theirs, so how low they went on the whole only counts in part. How far each step lifts and drops them is kept:
+    /// The view keeps the head higher than most recorded people carried theirs, so how low they went on the whole only counts in part. Much of how far each step lifts and drops them is kept:
     /// without it a body glides along on top of its legs. People going low are measured from <see cref="Lowness"/>.
     /// </summary>
     static void Settle()
     {
-        const float most = 0.07f, kept = 0.8f;
+        const float most = 0.07f, bounce = 0.045f;
         const int half = (int)(Rate / 2);
         var high = Array.ConvertAll(Frames, f => f.Hips.Y);
         foreach (var take in Takes)
@@ -152,7 +152,10 @@ public static class Moves
             {
                 // A loop is one stride long. In anything else, a stride is about a second.
                 int from = Loops(take) ? take.From : Math.Max(take.From, i - half), to = Loops(take) ? take.End : Math.Min(take.End, i + half + 1);
-                float mean = jump ? high[i] : high.AsSpan(from..to).ToArray().Average(), level = low ? -Lowness : mean > 0 ? mean : -most * MathF.Tanh(-mean / most);
+                var near = high[from..to];
+                float mean = jump ? high[i] : near.Average(), level = low ? -Lowness : mean > 0 ? mean : -most * MathF.Tanh(-mean / most);
+                // On screen, all that real people rise and fall looks like bounding.
+                float kept = Math.Min(0.8f, bounce / MathF.Max(near.Max() - near.Min(), 0.01f));
                 Frames[i].Hips.Y = level + kept * (high[i] - mean);
             }
         }
