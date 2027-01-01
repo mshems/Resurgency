@@ -9,17 +9,35 @@ public sealed class MapBox
     public required float[] To { get; init; }
     public required string Material { get; init; }
     public string Color { get; init; } = "";
+    /// <summary>What it is, such as "stairs" or "car", for maps that say so. Only the picture depends on it.</summary>
+    public string Look { get; init; } = "";
 
     public Vector3 Min => Vector3.Min(new(From), new(To));
     public Vector3 Max => Vector3.Max(new(From), new(To));
+}
+
+/// <summary>Something that is only there to be looked at, such as a wire or a palm.</summary>
+public sealed class MapProp
+{
+    public required string Kind { get; init; }
+    public required float[] At { get; init; }
+    /// <summary>For things that reach from one place to another.</summary>
+    public float[] To { get; init; } = [];
+    /// <summary>Degrees around the upright axis. At 0 its front faces south, toward positive z.</summary>
+    public float Turn { get; init; }
+    public float Size { get; init; } = 1;
+    public string Color { get; init; } = "";
 }
 
 public sealed class MapStats
 {
     public required string Name { get; init; }
     public required MapBox[] Boxes { get; init; }
+    public MapProp[] Props { get; init; } = [];
+    /// <summary>How high people can walk. Above the usual 1.6 m the map has upper floors, and bots use them where stairs lead up.</summary>
+    public float WalkTo { get; init; } = 1.6f;
 
-    public MapStats With(IEnumerable<MapBox> more) => new() { Name = Name, Boxes = [.. Boxes, .. more] };
+    public MapStats With(IEnumerable<MapBox> more) => new() { Name = Name, Boxes = [.. Boxes, .. more], Props = Props, WalkTo = WalkTo };
 
     public BoxWorld World()
     {
@@ -29,20 +47,27 @@ public sealed class MapStats
     }
 }
 
-/// <summary>Where a person can walk on a map, as a grid, and the shortest way between two places.</summary>
+/// <summary>Where a person can walk on a map, as a grid, and the shortest way between two places. A square can have several floors above each other.</summary>
 public sealed class NavGrid
 {
     public const float Cell = 0.5f;
-    const float Highest = 1.6f;
+    /// <summary>Places further above each other than this are on different floors.</summary>
+    const float Storey = 1.8f;
     static readonly (int X, int Z, float Cost)[] Ways =
         [(1, 0, 1), (-1, 0, 1), (0, 1, 1), (0, -1, 1), (1, 1, 1.414f), (1, -1, 1.414f), (-1, 1, 1.414f), (-1, -1, 1.414f)];
 
     readonly int _wide, _deep;
     readonly Vector2 _corner;
-    readonly float[] _height;       // floor height, NaN where nobody can stand
+    readonly float _highest;
+    readonly bool _tall;
+    // Places to stand are numbered square by square, lowest floor first. Those of square s are _first[s] up to _first[s + 1].
+    readonly int[] _first;
+    readonly int[] _square;
+    readonly float[] _height;
     readonly bool[] _near;          // next to something solid, so a poor place to walk in the open but a good one to hide
     readonly float _step;
-    readonly int[] _region;         // cells with the same number can reach each other
+    readonly int[] _region;         // places with the same number can reach each other
+    readonly int _main;             // the largest of them
     // Working space for Path, kept between searches. One grid must not be searched from two threads at once.
     readonly float[] _cost;
     readonly int[] _back, _reached, _done;
@@ -57,64 +82,109 @@ public sealed class NavGrid
         _wide = (int)MathF.Ceiling((max.X - min.X) / Cell);
         _deep = (int)MathF.Ceiling((max.Z - min.Z) / Cell);
         _step = m.StepHeight + 0.02f;
-        _height = new float[_wide * _deep];
-        _near = new bool[_height.Length];
-        for (int i = 0; i < _height.Length; i++)
+        _highest = map.WalkTo;
+        _tall = _highest > 1.7f;
+        _first = new int[_wide * _deep + 1];
+        List<float> heights = [];
+        List<int> squares = [];
+        List<float> floors = [];
+        // Right at the edge of a stair the next one is already in the way, which is no reason not to stand there.
+        var clear = _tall ? 0.002f : 0.05f;
+        for (int i = 0; i < _wide * _deep; i++)
         {
+            _first[i] = heights.Count;
             var at = Flat(i);
-            var floor = world.Ray(new(at.X, Highest, at.Y), new(at.X, -3, at.Y));
-            // A little wider than a body, so nobody scrapes along walls.
-            _height[i] = floor.Hit && world.Fits(floor.Point + new Vector3(0, m.StepHeight, 0), m.HullHalfWidth + 0.06f, m.StandHeight - m.StepHeight)
-                && world.Fits(floor.Point + new Vector3(0, 0.02f, 0), 0.05f, 1) ? floor.Point.Y : float.NaN;
+            // A hair to one side, so as not to fall through the seam where two steps meet.
+            if (_tall) at += new Vector2(0.0037f, 0.0023f);
+            floors.Clear();
+            // Down through the floors. A ray that starts inside a box leaves it without noticing, so each one finds the next top below.
+            for (var from = _highest; from > -3;)
+            {
+                var floor = world.Ray(new(at.X, from, at.Y), new(at.X, -3, at.Y));
+                if (!floor.Hit) break;
+                // A little wider than a body, so nobody scrapes along walls.
+                if (world.Fits(floor.Point + new Vector3(0, m.StepHeight, 0), m.HullHalfWidth + 0.06f, m.StandHeight - m.StepHeight) && world.Fits(floor.Point + new Vector3(0, 0.02f, 0), clear, 1))
+                    floors.Add(floor.Point.Y);
+                if (!_tall) break;
+                from = floor.Point.Y - 0.05f;
+            }
+            for (int k = floors.Count - 1; k >= 0; k--) { heights.Add(floors[k]); squares.Add(i); }
         }
-        for (int i = 0; i < _height.Length; i++) _near[i] = Walkable(i) && Ways.Any(w => Next(i, w.X, w.Z) is not (>= 0 and var n) || !Walkable(n));
-        (_region, _cost, _back, _reached, _done) = (new int[_height.Length], new float[_height.Length], new int[_height.Length], new int[_height.Length], new int[_height.Length]);
+        _first[^1] = heights.Count;
+        (_height, _square) = ([.. heights], [.. squares]);
+        int count = _height.Length;
+        _near = new bool[count];
+        for (int i = 0; i < count; i++) _near[i] = Ways.Any(w => !SameFloor(i, w.X, w.Z));
+        (_region, _cost, _back, _reached, _done) = (new int[count], new float[count], new int[count], new int[count], new int[count]);
         var spread = new Stack<int>();
-        for (int i = 0, regions = 0; i < _height.Length; i++)
+        int most = 0;
+        for (int i = 0, regions = 0; i < count; i++)
         {
-            if (!Walkable(i) || _region[i] != 0) continue;
+            if (_region[i] != 0) continue;
             _region[i] = ++regions;
             spread.Push(i);
+            int size = 0;
             while (spread.TryPop(out var at))
+            {
+                size++;
                 foreach (var (dx, dz, _) in Ways)
                     if (Joined(at, dx, dz, out var next) && _region[next] == 0) { _region[next] = regions; spread.Push(next); }
+            }
+            if (size > most) (most, _main) = (size, regions);
         }
     }
 
-    public int Count => _height.Count(h => !float.IsNaN(h));
-    bool Walkable(int i) => !float.IsNaN(_height[i]);
-    Vector2 Flat(int i) => _corner + new Vector2(i % _wide + 0.5f, i / _wide + 0.5f) * Cell;
-    Vector3 Place(int i) { var f = Flat(i); return new(f.X, _height[i], f.Y); }
+    public int Count => _height.Length;
+    Vector2 Flat(int square) => _corner + new Vector2(square % _wide + 0.5f, square / _wide + 0.5f) * Cell;
+    Vector2 FlatOf(int place) => Flat(_square[place]);
+    Vector3 Place(int i) { var f = FlatOf(i); return new(f.X, _height[i], f.Y); }
 
-    int Next(int i, int dx, int dz)
+    int Beside(int i, int dx, int dz)
     {
-        int x = i % _wide + dx, z = i / _wide + dz;
+        int x = _square[i] % _wide + dx, z = _square[i] / _wide + dz;
         return x < 0 || z < 0 || x >= _wide || z >= _deep ? -1 : z * _wide + x;
     }
 
-    /// <summary>The walkable cell closest to a place, or -1 when there is none within about 2 m.</summary>
+    bool SameFloor(int i, int dx, int dz)
+    {
+        var s = Beside(i, dx, dz);
+        if (s < 0) return false;
+        for (int n = _first[s]; n < _first[s + 1]; n++) if (MathF.Abs(_height[n] - _height[i]) < Storey) return true;
+        return false;
+    }
+
+    /// <summary>The place one step away that a person can walk to without climbing, or -1.</summary>
+    int Next(int i, int dx, int dz)
+    {
+        var s = Beside(i, dx, dz);
+        if (s < 0) return -1;
+        for (int n = _first[s]; n < _first[s + 1]; n++) if (MathF.Abs(_height[n] - _height[i]) <= _step) return n;
+        return -1;
+    }
+
+    /// <summary>The place to stand closest to a point, or -1 when there is none within about 2 m.</summary>
     int Closest(Vector3 at)
     {
         int cx = (int)MathF.Floor((at.X - _corner.X) / Cell), cz = (int)MathF.Floor((at.Z - _corner.Y) / Cell), best = -1;
         var nearest = float.MaxValue;
-        for (int z = cz - 4; z <= cz + 4; z++)
-            for (int x = cx - 4; x <= cx + 4; x++)
-            {
-                if (x < 0 || z < 0 || x >= _wide || z >= _deep || !Walkable(z * _wide + x)) continue;
-                var far = Vector3.DistanceSquared(Place(z * _wide + x), at);
-                if (far < nearest) (nearest, best) = (far, z * _wide + x);
-            }
+        for (int z = Math.Max(0, cz - 4); z <= Math.Min(_deep - 1, cz + 4); z++)
+            for (int x = Math.Max(0, cx - 4); x <= Math.Min(_wide - 1, cx + 4); x++)
+                for (int n = _first[z * _wide + x]; n < _first[z * _wide + x + 1]; n++)
+                {
+                    var way = Place(n) - at;
+                    // On a map with floors, being on the wrong one is worse than being a few steps away.
+                    if (_tall) way.Y *= 3;
+                    if (way.LengthSquared() < nearest) (nearest, best) = (way.LengthSquared(), n);
+                }
         return best;
     }
 
     bool Joined(int a, int dx, int dz, out int b)
     {
         b = Next(a, dx, dz);
-        if (b < 0 || !Walkable(b) || MathF.Abs(_height[a] - _height[b]) > _step) return false;
-        if (dx == 0 || dz == 0) return true;
+        if (b < 0) return false;
         // No cutting corners.
-        int p = Next(a, dx, 0), q = Next(a, 0, dz);
-        return Walkable(p) && Walkable(q) && MathF.Abs(_height[a] - _height[p]) <= _step && MathF.Abs(_height[a] - _height[q]) <= _step;
+        return dx == 0 || dz == 0 || Next(a, dx, 0) >= 0 && Next(a, 0, dz) >= 0;
     }
 
     /// <summary>Corner points from one place to another, or null when there is no way.</summary>
@@ -130,6 +200,9 @@ public sealed class NavGrid
         open.Clear();
         (cost[start], _reached[start], back[start]) = (0, _search, -1);
         open.Enqueue(start, 0);
+        var end = FlatOf(goal);
+        // Across a whole district a way that is nearly the shortest is found many times sooner.
+        var hurry = Vector2.Distance(FlatOf(start), end) > 45 ? 1.3f : 1;
         while (open.TryDequeue(out var at, out _))
         {
             if (at == goal) break;
@@ -142,7 +215,7 @@ public sealed class NavGrid
                 if (watched is not null && watched(Place(next))) total += far * 4;
                 if (_reached[next] == _search && cost[next] <= total) continue;
                 (cost[next], back[next], _reached[next]) = (total, at, _search);
-                open.Enqueue(next, total + Vector2.Distance(Flat(next), Flat(goal)) / Cell);
+                open.Enqueue(next, total + Vector2.Distance(FlatOf(next), end) / Cell * hurry);
             }
         }
         if (_reached[goal] != _search) return null;
@@ -171,19 +244,18 @@ public sealed class NavGrid
 
     bool Straight(int a, int b)
     {
-        Vector2 from = Flat(a), to = Flat(b);
+        Vector2 from = FlatOf(a), to = FlatOf(b);
         var steps = (int)MathF.Ceiling(Vector2.Distance(from, to) / (Cell * 0.4f));
         var last = a;
         for (int i = 1; i <= steps; i++)
         {
             var at = (Vector2.Lerp(from, to, i / (float)steps) - _corner) / Cell;
-            var cell = (int)at.Y * _wide + (int)at.X;
-            if (cell == last) continue;
-            int dx = cell % _wide - last % _wide, dz = cell / _wide - last / _wide;
-            if (!Joined(last, dx, dz, out _)) return false;
-            last = cell;
+            int dx = (int)at.X - _square[last] % _wide, dz = (int)at.Y - _square[last] / _wide;
+            if (dx == 0 && dz == 0) continue;
+            if (!Joined(last, dx, dz, out var next)) return false;
+            last = next;
         }
-        return true;
+        return last == b;
     }
 
     /// <summary>A few random places to stand within a distance, nearest first. Can be limited to spots beside something solid.</summary>
@@ -196,8 +268,13 @@ public sealed class NavGrid
             var far = MathF.Sqrt(random.NextSingle()) * radius;
             var p = (new Vector2(at.X + MathF.Cos(angle) * far, at.Z + MathF.Sin(angle) * far) - _corner) / Cell;
             if (p.X < 0 || p.Y < 0 || p.X >= _wide || p.Y >= _deep) continue;
-            var cell = (int)p.Y * _wide + (int)p.X;
-            if (Walkable(cell) && _height[cell] < Highest - 0.05f && (!besideCover || _near[cell])) found.Add(Place(cell));
+            var s = (int)p.Y * _wide + (int)p.X;
+            int floors = _first[s + 1] - _first[s];
+            if (floors == 0) continue;
+            var n = _first[s] + (floors > 1 ? random.Next(floors) : 0);
+            // A floor up or down is still around here, and places nobody can walk to are not.
+            if (_tall && (MathF.Abs(_height[n] - at.Y) > 4.5f || _region[n] != _main)) continue;
+            if (_height[n] < _highest - 0.05f && (!besideCover || _near[n])) found.Add(Place(n));
         }
         found.Sort((a, b) => Vector3.DistanceSquared(a, at).CompareTo(Vector3.DistanceSquared(b, at)));
         return found;
