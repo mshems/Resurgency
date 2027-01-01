@@ -30,6 +30,16 @@ public sealed class MovementStats
 
     [Limits(1, 40)] public required float Gravity { get; init; }
     [Limits(0, 2)] public required float JumpHeight { get; init; }
+    /// <summary>The tallest wall or crate that jumping at it gets someone over or onto. At or below the step height, nobody vaults.</summary>
+    [Limits(0, 1.6)] public required float VaultMaxHeight { get; init; }
+    /// <summary>A wall thinner than this is vaulted over; anything deeper is climbed onto.</summary>
+    [Limits(0, 2)] public required float VaultMaxDepth { get; init; }
+    /// <summary>How close the wall has to be.</summary>
+    [Limits(0.05, 2)] public required float VaultReachM { get; init; }
+    /// <summary>The furthest down the far side may be from the top of the wall.</summary>
+    [Limits(0, 4)] public required float VaultMaxDrop { get; init; }
+    [Limits(0.2, 3)] public required float VaultTimeS { get; init; }
+    [Limits(0, 1)] public required float VaultStaminaCost { get; init; }
     [Limits(0, 1)] public required float LandingSpeedLoss { get; init; }
     [Limits(0.01, 3)] public required float LandingRecoverS { get; init; }
     [Limits(0, 20)] public required float LandingMinFallSpeed { get; init; }

@@ -31,6 +31,9 @@ public struct PlayerState
     public float FallSpeed;           // downward speed just before the last airborne move
     public float ExtraSway, SlowAim;  // from being shot at: 0 when calm, 1 for twice the sway or aiming time
     public bool Grounded, Sprinting, Winded, JumpHeld;
+    public float Vault;               // 0, or how far over a wall: up to 1
+    public Vector3 VaultFrom, VaultTo; // where it started and where it lands
+    public Vector3 VaultAt;           // where the hand goes, on top of the wall by its near edge
 
     public static PlayerState Spawn(Vector3 at, MovementStats m) =>
         new() { Position = at, Height = m.StandHeight, Stamina = 1 };
@@ -63,6 +66,7 @@ public static class Movement
     public static void Step(ref PlayerState s, in Command c, MovementStats m, float carriedKg, IWorld world, float dt)
     {
         var load = Load(m, carriedKg);
+        if (s.Vault > 0) { GoOver(ref s, c, m, world, dt); return; }
         ChangeStance(ref s, c, m, world, dt);
         CheckGround(ref s, m, world);
 
@@ -98,6 +102,12 @@ public static class Movement
         UseStamina(ref s, m, load, dt);
         s.Velocity = new(flat.X, s.Grounded ? 0 : s.Velocity.Y, flat.Z);
 
+        if (c.Jump && !s.JumpHeld && s.Grounded && standing && forward >= 0 && s.Stamina >= m.VaultStaminaCost && Vault(ref s, c, m, world))
+        {
+            s.JumpHeld = true;
+            GoOver(ref s, c, m, world, dt);
+            return;
+        }
         if (c.Jump && !s.JumpHeld && s.Grounded && standing && s.Stamina >= m.JumpStaminaCost)
         {
             s.Velocity.Y = MathF.Sqrt(2 * m.Gravity * m.JumpHeight);
@@ -117,6 +127,101 @@ public static class Movement
         }
         MoveLean(ref s, c, m, world, dt);
         if (s.Grounded) s.Stride = (s.Stride + StrideRate(s.Speed, Ahead(s.Velocity, c.Yaw)) * dt) % MathF.Tau;
+    }
+
+    /// <summary>Looks for a low wall close ahead with room over it and somewhere to come down, and starts over it.</summary>
+    static bool Vault(ref PlayerState s, in Command c, MovementStats m, IWorld world)
+    {
+        if (m.VaultMaxHeight <= m.StepHeight) return false;
+        var ahead = Forward(c.Yaw);
+        float half = m.HullHalfWidth, folded = m.CrouchHeight - 0.25f;
+        // Something upright in the way, above what feet step onto.
+        var face = world.SweepBox(s.Position + new Vector3(0, m.StepHeight + 0.02f, 0), half, 0.1f, ahead * m.VaultReachM);
+        if (!face.Hit || MathF.Abs(face.Normal.Y) > 0.3f || Vector3.Dot(face.Normal, ahead) > -0.7f) return false;
+        float near = face.Travel.Length() + half;
+        // Its top, a hand's width in from the edge.
+        var over = s.Position + ahead * (near + 0.1f) + new Vector3(0, m.VaultMaxHeight + 0.05f, 0);
+        if (!world.Fits(over, 0.08f, 0.1f)) return false;
+        var top = world.SweepBox(over, 0.08f, 0.1f, new(0, -m.VaultMaxHeight, 0));
+        if (!top.Hit || top.Normal.Y < 0.9f) return false;
+        float high = over.Y + top.Travel.Y, rise = high - s.Position.Y;
+        if (rise <= m.StepHeight || rise > m.VaultMaxHeight + 0.02f) return false;
+        // Room to pass over it folded up, and the first place beyond it to come down.
+        Vector3? onto = null, land = null;
+        for (float far = near + half + 0.05f; far <= near + half + 0.05f + m.VaultMaxDepth && land is null; far += 0.15f)
+        {
+            var above = s.Position + ahead * far + new Vector3(0, rise + 0.05f, 0);
+            if (!world.Fits(above, half, folded)) break;
+            var down = world.SweepBox(above, half, folded, new(0, -0.05f - m.VaultMaxDrop, 0));
+            if (!down.Hit) { if (onto is not null) break; continue; }
+            if (!Walkable(down.Normal, m)) continue;
+            var ground = above + down.Travel;
+            if (ground.Y < high - m.StepHeight)
+            {
+                land = ground;
+                // A step clear of the wall, where there is room for one: hips follow the head over and need somewhere to come down.
+                var further = world.SweepBox(above + ahead * 0.4f, half, folded, new(0, -0.05f - m.VaultMaxDrop, 0));
+                if (world.Fits(above + ahead * 0.4f, half, folded) && further.Hit && Walkable(further.Normal, m) && MathF.Abs(further.Travel.Y - down.Travel.Y) < m.StepHeight) land = above + ahead * 0.4f + further.Travel;
+            }
+            else onto ??= ground;
+        }
+        if (!world.Fits(s.Position + ahead * near + new Vector3(0, rise + 0.05f, 0), half, folded)) return false;
+        if ((land ?? onto) is not { } to) return false;
+        (s.VaultFrom, s.VaultTo, s.VaultAt) = (s.Position, to, s.Position + ahead * (near + 0.1f) + new Vector3(0, rise, 0));
+        s.Vault = 1e-4f;
+        s.Stamina -= m.VaultStaminaCost;
+        s.RegenWait = m.StaminaRegenDelayS;
+        return true;
+    }
+
+    /// <summary>How far the feet stay below the top of a wall on the way over it: the legs fold up and swing over beside the hand.</summary>
+    public const float VaultTuck = 0.24f;
+
+    /// <summary>
+    /// Where someone is, this far through going over a wall. Half the time goes on getting up to it, with the head over the hand at the half,
+    /// and half on coming down beyond it, so anyone who knows how far along it is knows what the body is doing.
+    /// </summary>
+    public static Vector3 VaultPath(Vector3 from, Vector3 to, Vector3 at, float share)
+    {
+        var flat = (to - from) with { Y = 0 };
+        float all = MathF.Max(flat.Length(), 0.01f), peak = MathF.Max(at.Y - VaultTuck, MathF.Max(from.Y, to.Y));
+        float crest = Math.Clamp(Vector3.Dot(at - from, flat) / all, 0.1f * all, 0.9f * all);
+        // One smooth run through the three places, never going back.
+        float first = crest * 2, second = (all - crest) * 2, through = MathF.Min(all, 3 * MathF.Min(first, second));
+        float t = Math.Clamp(share, 0, 1) * 2, gone;
+        if (t < 1) gone = Hermite(0, first * 0.8f, crest, through, t);
+        else gone = Hermite(crest, through, all, second * 0.8f, t - 1);
+        // The hips trail the head over, so the body stays up until they are clear.
+        float y = t < 1.45f ? float.Lerp(from.Y, peak, Ease(t / 0.85f)) : float.Lerp(peak, to.Y, Ease((t - 1.45f) / 0.55f));
+        return from + flat * (gone / all) + new Vector3(0, y - from.Y, 0);
+    }
+
+    /// <summary>From one place to another over half the time, arriving at a given speed (in distance over the whole time).</summary>
+    static float Hermite(float a, float leave, float b, float arrive, float t)
+    {
+        float t2 = t * t, t3 = t2 * t;
+        return (2 * t3 - 3 * t2 + 1) * a + (t3 - 2 * t2 + t) * leave / 2 + (-2 * t3 + 3 * t2) * b + (t3 - t2) * arrive / 2;
+    }
+
+    static float Ease(float t) { t = Math.Clamp(t, 0, 1); return t * t * (3 - 2 * t); }
+
+    /// <summary>Over a wall there is no steering and no stopping. The body folds up to clear it and unfolds to land.</summary>
+    static void GoOver(ref PlayerState s, in Command c, MovementStats m, IWorld world, float dt)
+    {
+        float share = MathF.Min(1, s.Vault + dt / m.VaultTimeS);
+        ChangeStance(ref s, c with { Stance = share < 0.55f ? Stance.Crouch : c.Stance }, m, world, dt);
+        var to = VaultPath(s.VaultFrom, s.VaultTo, s.VaultAt, share);
+        s.Velocity = (to - s.Position) / dt;
+        s.Position = to;
+        (s.Grounded, s.Sprinting, s.FallSpeed, s.Wish, s.JumpHeld) = (false, false, 0, s.Velocity with { Y = 0 }, c.Jump);
+        s.SprintBlend = Approach(s.SprintBlend, 0, dt / MathF.Max(m.SprintRampS, 0.001f));
+        s.Lean = Approach(s.Lean, 0, dt / m.LeanTimeS);
+        s.Vault = share;
+        if (share < 1) return;
+        // Down on the far side, going on at a walk.
+        var way = (s.VaultTo - s.VaultFrom) with { Y = 0 };
+        (s.Vault, s.Grounded, s.LandingPenalty) = (0, true, MathF.Max(s.LandingPenalty, 0.5f));
+        s.Velocity = Vector3.Normalize(way) * MathF.Min(m.RunSpeed * 0.6f, way.Length() / m.VaultTimeS);
     }
 
     /// <summary>How fast the walk cycle turns, radians a second. Steps get longer with speed.</summary>

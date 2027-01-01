@@ -17,6 +17,9 @@ public struct Pose
     public Vector3 Give;              // only ever set for drawing: how far a knock or a change of pace has thrown the chest, a few centimetres
     public int Grenade;               // which one is being thrown, from 1
     public bool Sprinting, Grounded;
+    public float Vault;               // 0, or how far over a wall: the head is over the hand at a half
+    public Vector3 VaultAt;           // where the hand goes, on top of the wall
+    public float VaultRise, VaultDrop; // how far the top of the wall is above the ground before it and beyond it
     public bool Sidearm;              // holding the short weapon
     public Steps Steps;               // which recorded movement the legs and back follow
 
@@ -24,6 +27,7 @@ public struct Pose
 
     public static Pose Of(in PlayerState p, in GunState g, float yaw, float pitch) => new()
     {
+        Vault = p.Vault, VaultAt = p.Vault > 0 ? p.VaultAt : default, VaultRise = p.Vault > 0 ? p.VaultAt.Y - p.VaultFrom.Y : 0, VaultDrop = p.Vault > 0 ? p.VaultAt.Y - p.VaultTo.Y : 0,
         Position = p.Position, Velocity = p.Velocity, Yaw = yaw, Pitch = pitch, Height = p.Height, Lean = p.Lean,
         Aim = g.Aim, Lowered = g.Lowered, Away = g.Away, Reload = g.Reload, Stride = p.Stride, Sprinting = p.Sprinting, Grounded = p.Grounded,
     };
@@ -39,6 +43,7 @@ public struct Pose
         pose.Lean = float.Lerp(a.Lean, b.Lean, t);
         pose.Aim = float.Lerp(a.Aim, b.Aim, t);
         pose.Lowered = float.Lerp(a.Lowered, b.Lowered, t);
+        if (a.Vault > 0 && b.Vault > a.Vault) (pose.Vault, pose.VaultAt, pose.VaultRise, pose.VaultDrop) = (float.Lerp(a.Vault, b.Vault, t), b.VaultAt, b.VaultRise, b.VaultDrop);
         if (a.Sidearm == b.Sidearm) pose.Away = float.Lerp(a.Away, b.Away, t);
         if (a.Throw > 0 && b.Throw > a.Throw) pose.Throw = float.Lerp(a.Throw, b.Throw, t);
         // A reload that starts or ends between two updates has nothing to blend with.
@@ -252,6 +257,12 @@ public static class Hitbox
             hold *= 1 - prop;
             bend = Vector3.Lerp(bend, new(-1, 0.1f, 0.5f), prop);
         }
+        if (side < 0 && body.Grip > 0)
+        {
+            palm = Vector3.Lerp(palm, body.Plant, body.Grip);
+            hold *= 1 - body.Grip;
+            bend = Vector3.Lerp(bend, new(-1, -0.2f, 0.6f), body.Grip);
+        }
         palm.Y = MathF.Max(palm.Y, 0.06f);
         var wrist = side > 0 ? WristR : WristL;
         var turn = turned > 0 ? gunTurn * Quaternion.Slerp(Quaternion.Identity, AtMagazine, turned) : gunTurn;
@@ -337,6 +348,12 @@ public static class Hitbox
         /// <summary>How the chest is turned from standing still: what it does to whatever it carries.</summary>
         public readonly Quaternion Ride;
         readonly Vector3 _feet, _going;
+        /// <summary>Going over a wall: how much of the body is given to it, and how much of the left hand's weight is on top of the wall.</summary>
+        public readonly float Over, Grip;
+        /// <summary>Where that hand goes.</summary>
+        public readonly Vector3 Plant;
+        readonly Vector3 _wall, _way, _side;
+        readonly float _before, _after, _phase;
         readonly Stand _stand;
         readonly float _speed, _bent, _still, _braced;
 
@@ -375,6 +392,23 @@ public static class Hitbox
             float ahead = _braced - push.Z + float.Lerp(bow * (0.92f - 0.45f * Smooth(p.Aim)) + 0.04f * Smooth(p.Aim), float.Lerp(0.5f, 0.98f + 0.2f * bow, move), bent) + (-0.1f * wound + 0.32f * thrown) * (1 - done), over = 0.16f * MathF.Tanh(spine.X * 0.7f / 0.16f) * (0.35f + 0.65f * move) + push.X;
             // Leaning round a corner slides the head and chest sideways, matching the camera.
             float lean = p.Lean * m.LeanOffsetM * (1 - Tip), roll = MathF.Atan2(lean * 0.65f, Back);
+            if (p.Vault > 0)
+            {
+                // Over a wall, the body folds over the hand on top of it and rolls onto that arm, and the legs swing over beside it.
+                _phase = p.Vault * 2 - 1;
+                Over = Smooth(p.Vault / 0.14f) * (1 - Smooth((p.Vault - 0.8f) / 0.2f));
+                Grip = Over * Smooth((_phase + 0.8f) / 0.3f) * (1 - Smooth((_phase - 0.25f) / 0.3f));
+                var back = Quaternion.Conjugate(Facing);
+                var way = p.Velocity with { Y = 0 };
+                _wall = Vector3.Transform(p.VaultAt - p.Position, back);
+                _way = way.LengthSquared() > 0.01f ? Vector3.Transform(Vector3.Normalize(way), back) : -Vector3.UnitZ;
+                _side = new(-_way.Z, 0, _way.X);
+                (_before, _after) = (_wall.Y - p.VaultRise, _wall.Y - p.VaultDrop);
+                Plant = _wall - _side * 0.2f + new Vector3(0, 0.03f, 0);
+                // Coming down, the feet reach for the ground and the body sits back over them.
+                ahead += 0.3f * Over - 0.4f * Over * Smooth((_phase + 0.1f) / 0.45f) * Smooth(p.VaultDrop / 0.5f);
+                roll -= 0.22f * Grip;
+            }
             // The head follows how the hips rise, sink and sway, so far as the view from it allows.
             var bob = new Vector3(_stand.Hips.X * 0.7f, float.Lerp(_stand.Hips.Y > 0 ? _stand.Hips.Y : -0.07f * MathF.Tanh(-_stand.Hips.Y / 0.07f), Math.Clamp(_stand.Hips.Y + 0.11f, -0.05f, 0.05f) * 0.7f * move, bent), _stand.Hips.Z * 0.5f) * up + new Vector3(MathF.Sin(p.Breath * 0.37f) * 0.006f + MathF.Tanh(1.8f * MathF.Sin(p.Breath * 0.083f + 0.7f)) * 0.022f, MathF.Sin(p.Breath) * 0.007f, 0) * _still;
             // Nobody on watch stares straight ahead: the head goes from one thing to the next and rests there, and the shoulders follow a little. With the weapon up, eyes stay on the sights.
@@ -448,6 +482,35 @@ public static class Hitbox
             return stand;
         }
 
+        /// <summary>
+        /// Where an ankle is on the way over a wall. The left hand is on top and the legs pass to the right of it: the right knee comes up and that leg swings over first,
+        /// the left pushes off the ground, folds and follows, and they come down one after the other.
+        /// </summary>
+        Vector3 OverWall(int side)
+        {
+            var (way, right) = (_way, _side);
+            Vector3 By(Vector3 from, float along, float across, float high) => (from + way * along + right * across) with { Y = high };
+            // Coming down off a wall the feet reach ahead for the ground; climbing onto something, they stay under the body.
+            float top = _wall.Y, reach = Smooth((top - _after) / 0.5f);
+            ReadOnlySpan<(float At, Vector3 Where)> keys = side > 0
+                ? [
+                    (-1, By(default, 0.1f, 0.1f, _before + 0.05f)), (-0.55f, By(default, 0, 0.18f, float.Lerp(_before, top, 0.55f))), (-0.28f, By(_wall, -0.34f, 0.32f, top + 0.1f)), (-0.05f, By(_wall, -0.05f, 0.42f, top + 0.15f)),
+                    (0.35f, By(_wall, 0.42f, 0.3f, float.Lerp(top + 0.1f, _after + 0.05f, 0.5f))), (0.75f, By(default, 0.22f * reach - 0.1f * (1 - reach), 0.1f, _after + 0.06f)), (1, By(default, 0.1f * reach, 0.1f, _after + 0.05f)),
+                ]
+                : [
+                    (-1, By(default, -0.2f, -0.1f, _before + 0.05f)), (-0.55f, By(_wall, -0.5f, -0.08f, _before + 0.05f)), (-0.2f, By(_wall, -0.48f, -0.08f, _before + 0.12f)), (0.15f, By(_wall, -0.12f, 0.2f, top + 0.24f)),
+                    (0.55f, By(_wall, 0.45f, 0.02f, float.Lerp(top + 0.2f, _after + 0.05f, 0.35f))), (0.9f, By(default, -0.12f, -0.1f, _after + 0.05f)), (1, By(default, -0.12f, -0.1f, _after + 0.05f)),
+                ];
+            int k = 0;
+            while (k < keys.Length - 2 && _phase > keys[k + 1].At) k++;
+            var (a, b) = (keys[k], keys[k + 1]);
+            // Through each place at the pace of the ones on either side of it, so nothing stops on the way.
+            var leave = k <= 0 ? default : (b.Where - keys[k - 1].Where) / (b.At - keys[k - 1].At);
+            var arrive = k + 2 >= keys.Length ? default : (keys[k + 2].Where - a.Where) / (keys[k + 2].At - a.At);
+            float wide = b.At - a.At, t = Math.Clamp((_phase - a.At) / wide, 0, 1), t2 = t * t, t3 = t2 * t;
+            return (2 * t3 - 3 * t2 + 1) * a.Where + (t3 - 2 * t2 + t) * wide * leave + (-2 * t3 + 3 * t2) * b.Where + (t3 - t2) * wide * arrive;
+        }
+
         /// <summary>Where a foot goes, where its knee points, and how the sole is turned.</summary>
         public (Vector3 Foot, Vector3 Knee, Quaternion Sole) Step(int side, in Pose p, MovementStats m)
         {
@@ -460,6 +523,11 @@ public static class Hitbox
             var sole = Quaternion.Normalize(leg.Foot);
             if (!p.Grounded && !p.Steps.Any) foot = new(0.1f * side, 0.2f + 0.08f * side, 0.1f * side);
             var knee = leg.Knee;
+            if (Over > 0)
+            {
+                foot = Vector3.Lerp(foot, OverWall(side), Over);
+                knee = Vector3.Lerp(knee, _way + _side * 0.5f + new Vector3(0, 0.25f, 0), Over);
+            }
             if (flat > 0)
             {
                 // Lying down, legs trail behind, and crawling draws the knees up in turn.

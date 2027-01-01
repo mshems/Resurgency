@@ -8,7 +8,7 @@ namespace Resurgency.Net;
 /// <summary>Shared message layout. Raise Version whenever it changes, so mismatched copies are told to update.</summary>
 public static class Protocol
 {
-    public const int Version = 32;
+    public const int Version = 33;
     /// <summary>Ids from here on belong to bots.</summary>
     public const byte FirstBot = 100;
     public const string Magic = "RSG";
@@ -69,6 +69,13 @@ public static class Protocol
         w.Put((byte)((p.Sprinting ? 1 : 0) | (p.Grounded ? 2 : 0) | (p.Sidearm ? 4 : 0) | (Math.Clamp(p.Grenade, 0, 7) << 3)));
         w.Put(Share(p.Aim)); w.Put(Share(p.Lowered)); w.Put(Share(p.Reload)); w.Put(Share(p.Stride / MathF.Tau));
         w.Put(Share(p.Away)); w.Put(Share(p.Throw));
+        w.Put(Share(p.Vault));
+        if (p.Vault > 0)
+        {
+            var at = p.VaultAt - p.Position;
+            w.Put(Small(at.X, 40)); w.Put(Small(at.Y, 40)); w.Put(Small(at.Z, 40));
+            w.Put((byte)Math.Clamp(MathF.Round(p.VaultRise * 100), 0, 255)); w.Put((byte)Math.Clamp(MathF.Round(p.VaultDrop * 75), 0, 255));
+        }
         var s = p.Steps;
         w.PutFrame(s.First); w.PutFrame(s.Second); w.PutFrame(s.Third);
         w.Put(Share(s.SecondShare)); w.Put(Share(s.ThirdShare)); w.Put(Small(s.Yaw, 90));
@@ -100,6 +107,8 @@ public static class Protocol
         (p.Sprinting, p.Grounded, p.Sidearm, p.Grenade) = ((flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, flags >> 3 & 7);
         (p.Aim, p.Lowered, p.Reload, p.Stride) = (r.GetByte() / 255f, r.GetByte() / 255f, r.GetByte() / 255f, r.GetByte() / 255f * MathF.Tau);
         (p.Away, p.Throw) = (r.GetByte() / 255f, r.GetByte() / 255f);
+        p.Vault = r.GetByte() / 255f;
+        if (p.Vault > 0) (p.VaultAt, p.VaultRise, p.VaultDrop) = (p.Position + new Vector3(r.GetSByte(), r.GetSByte(), r.GetSByte()) / 40, r.GetByte() / 100f, r.GetByte() / 75f);
         Vector3 Foot() => new Vector3(r.GetSByte(), r.GetSByte(), r.GetSByte()) / 250;
         p.Steps = new() { First = r.GetFrame(), Second = r.GetFrame(), Third = r.GetFrame(), SecondShare = r.GetByte() / 255f, ThirdShare = r.GetByte() / 255f, Yaw = r.GetSByte() / 90f, Right = Foot(), Left = Foot(), Push = new(r.GetSByte() / 500f, r.GetSByte() / 500f) };
         return p;

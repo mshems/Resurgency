@@ -260,6 +260,8 @@ public sealed class Walker
     /// <summary>Jumping and dropping from things: a recorded jump, as far along as the body is through its flight, and then its landing.</summary>
     void Fly(in Pose p, MovementStats m, Vector3 going, float dt)
     {
+        // Over a wall the legs are told where to go; it is no jump, and ends in a step, not a landing.
+        if (p.Vault > 0) { _air = 0; return; }
         _air = p.Grounded ? 0 : _air + dt;
         if (p.Grounded) { if (_jump is not null) (_jump, _look) = (null, 0); return; }
         float leave = MathF.Max(2, MathF.Sqrt(2 * m.Gravity * m.JumpHeight)), share = (leave - p.Velocity.Y) / (2 * leave);

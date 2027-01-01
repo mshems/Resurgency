@@ -33,7 +33,7 @@ public struct Pouch
 public struct GunState
 {
     public float Aim;                 // 0 at the hip, 1 on the sights
-    public float Lowered;             // 1 while sprinting or pressed against a wall
+    public float Lowered;             // 1 while sprinting or going over a wall
     public float Away;                // 1 when put away, 0 when up and ready
     public float Blocked;             // how far a wall pushes the muzzle back, 0 to 1
     public float Cooldown, ReloadLeft, ReturnPitch;
@@ -175,7 +175,7 @@ public static class Gun
         var blocked = ahead.Hit ? 1 - Vector3.Distance(eye, ahead.Point) / w.LengthM : 0;
         g.Blocked = Movement.Approach(g.Blocked, Math.Clamp(blocked * 2, 0, 1), dt / 0.12f);
 
-        g.Lowered = Movement.Approach(g.Lowered, p.Sprinting ? 1 : 0, dt / w.SprintOutTimeS);
+        g.Lowered = Movement.Approach(g.Lowered, p.Sprinting || p.Vault > 0 ? 1 : 0, dt / w.SprintOutTimeS);
         bool ready = g.Away <= 0 && g.Lowered < 0.05f && g.Blocked < 0.5f && g.ReloadLeft <= 0;
         // The sights start coming up while the weapon is still rising from a sprint, but it cannot fire yet.
         bool raising = c.Aim && g.Away < 0.3f && g.Lowered < 0.65f && g.Blocked < 0.5f && g.ReloadLeft <= 0;
