@@ -397,8 +397,10 @@ grip("grip", "R", *RIGHT, [(8, 38, 30), (58, 85, 50), (62, 88, 50), (66, 88, 50)
 grip("pull", "R", *RIGHT, [(16, 62, 42), (58, 85, 50), (62, 88, 50), (66, 88, 50)], (12, 25, 30))
 # And open, as it is just after letting go of something thrown.
 grip("open", "R", *RIGHT, [(3, 12, 8), (6, 14, 10), (10, 18, 12), (16, 22, 14)], (-20, 6, 6))
-# Left: under the handguard with fingers up the far side, round a magazine, and open. The palm stays put, so the game can go between them.
-grip("grip", "L", *LEFT, [(28, 62, 45), (32, 66, 45), (36, 68, 45), (42, 66, 45)], (-8, 18, 25))
+# Round a grenade, with the lever under the palm.
+grip("hold", "R", *RIGHT, [(34, 44, 30), (38, 46, 32), (42, 48, 34), (48, 50, 36)], (4, 20, 24))
+# Left: under the handguard with fingers up the far side and the thumb along the near one, round a magazine, and open. The palm stays put, so the game can go between them.
+grip("grip", "L", *LEFT, [(28, 62, 45), (32, 66, 45), (36, 68, 45), (42, 66, 45)], (8, 4, 8))
 grip("hold", "L", *LEFT, [(46, 52, 22), (50, 54, 24), (52, 56, 26), (56, 56, 28)], (10, 22, 24))
 grip("open", "L", *LEFT, [(4, 16, 12), (9, 20, 14), (14, 24, 16), (20, 28, 18)], (-22, 6, 6))
 # Thumb and forefinger together, for a pin or the end of a belt.

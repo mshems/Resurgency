@@ -923,9 +923,11 @@ public partial class Main : Node3D
         shown.Stride = _before.Stride + Mathf.AngleDifference(_before.Stride, _player.Stride) * t;
         _gunView.Holding = _inHand?.Stats;
         _gunView.Throw = _arms.Throw;
+        _gunView.Body = _walker.Now;
         _gunView.Show(Gun, shown, Kit, new(_yaw, _pitch), dt);
         if (alive)
         {
+            _camera.Position += new Basis(Vector3.Up, _yaw) * _gunView.Head;
             _camera.Basis *= Basis.FromEuler(_gunView.Nod);
             _camera.Fov *= 1 + _gunView.Widen;
         }

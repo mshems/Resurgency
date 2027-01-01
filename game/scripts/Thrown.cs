@@ -39,8 +39,15 @@ public partial class Thrown : Node3D
     /// <summary>Something exploded here.</summary>
     public event Action<Vector3, BlastStats>? Shook;
 
-    public static MeshInstance3D Model(GrenadeStats stats)
+    /// <param name="flying">Out of the hand, where the lever has come off.</param>
+    public static MeshInstance3D Model(GrenadeStats stats, bool flying = false)
     {
+        if (Style.Now is { } style)
+        {
+            var dressed = Dress(stats, style);
+            dressed.GetChild<Node3D>(0).Visible = !flying;
+            return dressed;
+        }
         Mesh shape = stats.Blast is not null ? new SphereMesh { Radius = 0.036f, Height = 0.085f, RadialSegments = 10, Rings = 5 } : new CylinderMesh { TopRadius = 0.03f, BottomRadius = 0.03f, Height = 0.13f, RadialSegments = 10 };
         var body = new MeshInstance3D { Mesh = shape, MaterialOverride = new StandardMaterial3D { AlbedoColor = Color.FromString(stats.Tint, new("4f5a3c")), Roughness = 0.7f } };
         body.AddChild(new MeshInstance3D
@@ -59,7 +66,7 @@ public partial class Thrown : Node3D
     {
         var item = new Item
         {
-            Grenade = new Grenade(id, stats, from, velocity), Model = Model(stats), From = who, Key = key, Mine = mine,
+            Grenade = new Grenade(id, stats, from, velocity), Model = Model(stats, true), From = who, Key = key, Mine = mine,
             Warning = new Label3D
             {
                 Text = "GRENADE", Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true, FixedSize = true, PixelSize = 0.0009f, FontSize = 34, OutlineSize = 10,
