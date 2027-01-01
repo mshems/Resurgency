@@ -513,6 +513,16 @@ public class BallisticsTests
         Assert.True(MathF.Min(Up(aloft[^1], 1), Up(aloft[^1], -1)) < 0.1f, $"landing with feet {Up(aloft[^1], 1):0.00} and {Up(aloft[^1], -1):0.00} m up");
     }
 
+    /// <summary>A packet that is too big is not sent at all, and everybody freezes.</summary>
+    [Fact]
+    public void AFullPacketOfPeopleFitsTheLine()
+    {
+        var w = new LiteNetLib.Utils.NetDataWriter();
+        Resurgency.Net.Protocol.Put(w, new Pose { Height = 1.75f, Vault = 0.5f });
+        // The kind of message and how many people; then who, which life and when.
+        Assert.InRange(2 + Resurgency.Net.GameServer.PosesTogether * (6 + w.Length), 0, 1000);
+    }
+
     /// <summary>What another screen makes of two updates is what the person did in between, so shots at legs land.</summary>
     [Fact]
     public void LegsLookTheSameOnEveryScreen()
