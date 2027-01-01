@@ -383,6 +383,25 @@ public class BallisticsTests
         }
     }
 
+    /// <summary>Lying down with the weapon up, both arms bend and stand on their elbows, and no wrist is folded over. Legs lie out behind.</summary>
+    [Fact]
+    public void ProneShootersRestOnTheirElbows()
+    {
+        var m = Rifleman.Movement;
+        var p = new Pose { Height = m.ProneHeight, Grounded = true, Aim = 1 };
+        var parts = Hitbox.Parts(p, m);
+        Vector3 Along(int part) => Vector3.Transform(Vector3.UnitY, parts[part].Turn);
+        float Between(Vector3 a, Vector3 b) => MathF.Acos(Math.Clamp(Vector3.Dot(a, b), -1, 1)) * 180 / MathF.PI;
+        // The right hand points its fingers where the weapon points.
+        Assert.InRange(Between(-Along(6), -Vector3.UnitZ), 0, 75);
+        foreach (int upper in new[] { 5, 8 })
+        {
+            Assert.InRange(Between(Along(upper), Along(upper + 1)), 30, 125);
+            Assert.InRange((parts[upper].Centre - Along(upper) * (parts[upper].Half.Y - 0.02f)).Y, 0.04f, 0.14f);
+        }
+        foreach (int thigh in new[] { 10, 13 }) Assert.InRange(Between(Along(thigh), Along(thigh + 1)), 0, 35);
+    }
+
     /// <summary>In the air the legs follow a recorded jump, or hold a long stride at a run, and they are back in the stance soon after landing.</summary>
     [Theory, InlineData(0), InlineData(1)]
     public void JumpsFollowARecordingAndLand(float forward)
