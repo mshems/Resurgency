@@ -354,7 +354,7 @@ public static class Hitbox
             // Ready to fight, people settle a little lower and lean into the weapon. Sprinting they do not.
             float ready = (0.35f + 0.65f * Smooth(p.Aim)) * (1 - low) * (1 - bent) * up, high = p.Height - 0.038f * ready;
             // Moving with the weapon up, and backing away or sidestepping in a hurry, people sink onto bent knees and lean over them.
-            float glide = MathF.Max(Smooth(p.Aim) * move, Smooth((_speed - 1.8f) / 1.5f) * Smooth((_going.Z + 0.75f) / 0.5f)) * (1 - low) * (1 - bent) * up;
+            float glide = MathF.Max(Smooth(p.Aim) * move, Smooth((_speed - 1.8f) / 1.5f) * Smooth((_going.Z + 0.75f) / 0.5f) * (1 - 0.8f * Smooth((_going.Z - 0.5f) / 0.4f))) * (1 - low) * (1 - bent) * up;
             high -= 0.05f * glide;
             _braced = 0.15f * ready + 0.13f * glide;
             var push = Vector3.Transform(new Vector3(p.Steps.Push.X, 0, p.Steps.Push.Y), Quaternion.Conjugate(Facing)) * up * (1 - 0.6f * Smooth(p.Aim));
@@ -364,7 +364,7 @@ public static class Hitbox
             // Leaning round a corner slides the head and chest sideways, matching the camera.
             float lean = p.Lean * m.LeanOffsetM * (1 - Tip), roll = MathF.Atan2(lean * 0.65f, Back);
             // The head follows how the hips rise, sink and sway, so far as the view from it allows.
-            var bob = new Vector3(_stand.Hips.X * 0.7f, float.Lerp(MathF.Max(-0.1f, _stand.Hips.Y * (0.62f + 0.3f * run)), Math.Clamp(_stand.Hips.Y + 0.11f, -0.05f, 0.05f) * 0.7f * move, bent), _stand.Hips.Z * 0.5f) * up + new Vector3(MathF.Sin(p.Breath * 0.37f) * 0.006f, MathF.Sin(p.Breath) * 0.005f, 0) * _still;
+            var bob = new Vector3(_stand.Hips.X * 0.7f, float.Lerp(_stand.Hips.Y > 0 ? _stand.Hips.Y : -0.07f * MathF.Tanh(-_stand.Hips.Y / 0.07f), Math.Clamp(_stand.Hips.Y + 0.11f, -0.05f, 0.05f) * 0.7f * move, bent), _stand.Hips.Z * 0.5f) * up + new Vector3(MathF.Sin(p.Breath * 0.37f) * 0.006f, MathF.Sin(p.Breath) * 0.005f, 0) * _still;
 
             // Crawling rolls the shoulders from one elbow to the other.
             float crawl = MathF.Sin(p.Stride) * Smooth(Tip) * MathF.Min(1, _speed / m.ProneSpeed);
