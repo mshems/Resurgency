@@ -299,7 +299,7 @@ data = data[:2] + [leap(t, d) if t.who.endswith("jump") else d for t, d in zip(t
 
 # What people in the game keep doing for seconds on end: which way (to the right, ahead) and how fast, as Walker asks for it, and whether bent low.
 GAITS = [((0, v), False) for v in (0.9, 1.3, 1.7, 2.6)] + [((0, -v), False) for v in (0.9, 1.3, 1.9)]
-GAITS += [((v * np.sin(a), v * np.cos(a)), False) for v in (1.3, 1.8, 2.5, 3.1) for a in (0.35, 0.7, np.pi - 0.7, np.pi - 0.35)] + [((v, 0), False) for v in (0.8, 1.4)]
+GAITS += [((v * np.sin(a), v * np.cos(a)), False) for v in (1.3, 1.8) for a in (0.35, 0.7, np.pi - 0.7, np.pi - 0.35)] + [((v, 0), False) for v in (0.8, 1.4)]
 GAITS += [((0, v), True) for v in (0.9, 1.5)] + [((0, -v), True) for v in (0.8, 1.2)] + [((1.5 * np.sin(a), 1.5 * np.cos(a)), True) for a in (0.5, np.pi - 0.5)] + [((0.9, 0), True)]
 FLIP = np.ones(40)
 FLIP[[0, 3, 7, 8, 11, 12, 34, 36]] = -1
