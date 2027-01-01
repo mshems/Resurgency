@@ -18,6 +18,10 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
 
     readonly Dictionary<int, Memory> _known = [];
     List<Vector3> _path = [];
+    Vector3 _asked;
+    bool _landing;
+    float? _over;
+    double _roundUntil;               // until then, walk round walls: going over one did not work
     Vector3 _going, _lookAt, _stuckAt, _eye, _aimedAt;
     double _now, _nextThink, _nextLook, _nextWander, _nextPath, _stuckSince, _hideUntil, _searchUntil, _nextErrorAt, _burstAt, _strafeAt;
     float _yaw, _pitch, _onTarget, _strafe;
@@ -166,8 +170,10 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
         var seen = _target >= 0 && _known.TryGetValue(_target, out var m) ? m : null;
         bool visible = seen is { Visible: true, Noticed: >= 1 };
 
-        Walk(ref c, p, visible && now >= _fleeUntil, now);
+        Walk(ref c, p, kit.Movement, visible && now >= _fleeUntil, now);
         Face(ref c, p, kit, held, eye, seen, visible, others, now, dt);
+        // Over the wall: facing it, upright, and nothing else on the way.
+        if (_over is { } wall) (c.Yaw, c.Jump, c.Stance, c.Forward, c.Right) = (MathF.Abs(MathF.IEEERemainder(wall - _yaw, MathF.Tau)) < 0.5f ? _yaw : wall, true, Stance.Stand, 1, 0);
 
         if (State == Doing.Throw)
         {
@@ -376,27 +382,35 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
 
     void Go(in PlayerState p, Vector3 to)
     {
-        _path = nav.Path(p.Position, to) ?? [];
+        _path = nav.Path(p.Position, to, over: _now >= _roundUntil) ?? [];
         _going = _path.Count > 0 ? _path[^1] : p.Position;
         (_stuckAt, _stuckSince) = (p.Position, _now);
     }
 
     bool Arrived(in PlayerState p) => _path.Count == 0;
 
-    void Walk(ref Command c, in PlayerState p, bool visible, double now)
+    void Walk(ref Command c, in PlayerState p, MovementStats m, bool visible, double now)
     {
+        _over = null;
         if (State is Doing.Pin or Doing.Throw) return;
         if (State == Doing.Fight) { c.Right = _strafe; return; }
         while (_path.Count > 0 && Flat(_path[0] - p.Position) < (_path.Count > 1 ? 0.45f : 0.3f)) _path.RemoveAt(0);
         if (_path.Count == 0) return;
         // Not getting anywhere: plan again from here.
         if (Vector3.Distance(p.Position, _stuckAt) > 0.5f) (_stuckAt, _stuckSince) = (p.Position, now);
-        else if (now - _stuckSince > 1.2 && now > _nextPath) { _nextPath = now + 1; Go(p, now - _stuckSince > 4 ? Post : _going); if (_path.Count == 0) return; }
+        else if (now - _stuckSince > 1.2 && now > _nextPath) { if (_landing) _roundUntil = now + 20; _nextPath = now + 1; Go(p, now - _stuckSince > 4 ? Post : _going); if (_path.Count == 0) return; }
 
         var way = _path[0] - p.Position;
         var heading = MathF.Atan2(-way.X, -way.Z);
         var turn = MathF.IEEERemainder(heading - _yaw, MathF.Tau);
         (c.Forward, c.Right) = (MathF.Cos(turn), -MathF.Sin(turn));
+        // The way goes over a low wall: stand up to it, and go over once it is within reach.
+        if (_path[0] != _asked) (_asked, _landing) = (_path[0], nav.Landing(_path[0]));
+        if (_landing && p.Grounded && Flat(way) < 2.5f)
+        {
+            c.Stance = Stance.Stand;
+            if (Movement.VaultFrom(p.Position, heading, m, world, out var down, out _) && Flat(down - _path[0]) < 0.9f) _over = heading;
+        }
         var left = Flat(way) + (_path.Count > 1 ? 5 : 0);
         c.Sprint = !visible && MathF.Abs(turn) < 0.5f && left > 4 && (State is Doing.Hide or Doing.Flank or Doing.Withdraw || Vector3.Distance(p.Position, Post) > PostRadius + 6) && p.Stamina > 0.3f;
     }
@@ -424,7 +438,7 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
             else if (State == Doing.Withdraw && _path.Count > 0) at = Ahead(p, eye);
             else if (State == Doing.Flank && _path.Count > 0 && NavGrid.Length(p.Position, _path) > 5) at = Ahead(p, eye);
             else if (seen is not null && now - seen.SeenAt < 6) at = seen.At;
-            else if (_path.Count > 0) at = Ahead(p, eye);
+            else if (_path.Count > 0) at = _landing && Flat(_path[0] - p.Position) < 2.5f ? _path[0] + new Vector3(0, kit.Movement.StandHeight - 0.2f, 0) : Ahead(p, eye);
             else
             {
                 if (now > _nextLook) { _nextLook = now + 1.5 + random.NextSingle() * 2.5; _lookAt = Scan(eye); }

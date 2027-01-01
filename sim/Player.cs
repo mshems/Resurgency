@@ -132,25 +132,37 @@ public static class Movement
     /// <summary>Looks for a low wall close ahead with room over it and somewhere to come down, and starts over it.</summary>
     static bool Vault(ref PlayerState s, in Command c, MovementStats m, IWorld world)
     {
+        if (!VaultFrom(s.Position, c.Yaw, m, world, out var to, out var at)) return false;
+        (s.VaultFrom, s.VaultTo, s.VaultAt) = (s.Position, to, at);
+        s.Vault = 1e-4f;
+        s.Stamina -= m.VaultStaminaCost;
+        s.RegenWait = m.StaminaRegenDelayS;
+        return true;
+    }
+
+    /// <summary>Whether someone standing here and facing this way could go over or onto what is in front of them, where they would come down, and where their hand would go.</summary>
+    public static bool VaultFrom(Vector3 from, float yaw, MovementStats m, IWorld world, out Vector3 to, out Vector3 at)
+    {
+        (to, at) = (default, default);
         if (m.VaultMaxHeight <= m.StepHeight) return false;
-        var ahead = Forward(c.Yaw);
+        var ahead = Forward(yaw);
         float half = m.HullHalfWidth, folded = m.CrouchHeight - 0.25f;
         // Something upright in the way, above what feet step onto.
-        var face = world.SweepBox(s.Position + new Vector3(0, m.StepHeight + 0.02f, 0), half, 0.1f, ahead * m.VaultReachM);
+        var face = world.SweepBox(from + new Vector3(0, m.StepHeight + 0.02f, 0), half, 0.1f, ahead * m.VaultReachM);
         if (!face.Hit || MathF.Abs(face.Normal.Y) > 0.3f || Vector3.Dot(face.Normal, ahead) > -0.7f) return false;
         float near = face.Travel.Length() + half;
         // Its top, a hand's width in from the edge.
-        var over = s.Position + ahead * (near + 0.1f) + new Vector3(0, m.VaultMaxHeight + 0.05f, 0);
+        var over = from + ahead * (near + 0.1f) + new Vector3(0, m.VaultMaxHeight + 0.05f, 0);
         if (!world.Fits(over, 0.08f, 0.1f)) return false;
         var top = world.SweepBox(over, 0.08f, 0.1f, new(0, -m.VaultMaxHeight, 0));
         if (!top.Hit || top.Normal.Y < 0.9f) return false;
-        float high = over.Y + top.Travel.Y, rise = high - s.Position.Y;
+        float high = over.Y + top.Travel.Y, rise = high - from.Y;
         if (rise <= m.StepHeight || rise > m.VaultMaxHeight + 0.02f) return false;
         // Room to pass over it folded up, and the first place beyond it to come down.
         Vector3? onto = null, land = null;
         for (float far = near + half + 0.05f; far <= near + half + 0.05f + m.VaultMaxDepth && land is null; far += 0.15f)
         {
-            var above = s.Position + ahead * far + new Vector3(0, rise + 0.05f, 0);
+            var above = from + ahead * far + new Vector3(0, rise + 0.05f, 0);
             if (!world.Fits(above, half, folded)) break;
             var down = world.SweepBox(above, half, folded, new(0, -0.05f - m.VaultMaxDrop, 0));
             if (!down.Hit) { if (onto is not null) break; continue; }
@@ -165,12 +177,9 @@ public static class Movement
             }
             else onto ??= ground;
         }
-        if (!world.Fits(s.Position + ahead * near + new Vector3(0, rise + 0.05f, 0), half, folded)) return false;
-        if ((land ?? onto) is not { } to) return false;
-        (s.VaultFrom, s.VaultTo, s.VaultAt) = (s.Position, to, s.Position + ahead * (near + 0.1f) + new Vector3(0, rise, 0));
-        s.Vault = 1e-4f;
-        s.Stamina -= m.VaultStaminaCost;
-        s.RegenWait = m.StaminaRegenDelayS;
+        if (!world.Fits(from + ahead * near + new Vector3(0, rise + 0.05f, 0), half, folded)) return false;
+        if ((land ?? onto) is not { } down_) return false;
+        (to, at) = (down_, from + ahead * (near + 0.1f) + new Vector3(0, rise, 0));
         return true;
     }
 
