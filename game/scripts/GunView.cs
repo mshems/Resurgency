@@ -82,7 +82,7 @@ public partial class GunView : Node3D
     float _slungFor, _hung;
     bool _swap;
     // How fast the body is going down or up, from -1 to 1, and where the arms have got to in following a lean.
-    float _sink, _leaned;
+    float _sink, _leaned, _air, _float;
     // The snap of a single shot through the sights: how long ago, how long it lasts and how far it goes.
     float _shot = 1, _shotLasts = 0.2f, _shotTurn;
     Vector3 _rightAt, _leftAt;
@@ -190,9 +190,9 @@ public partial class GunView : Node3D
         _twist.Push(new((_small ? 0.085f : 0.05f) * r.PitchDeg * strong, 0.03f * r.YawDeg * (_side + stray * 0.6f), 0.06f * _side * strong));
         _climb.Push(new(0.007f * r.PitchDeg, 0.004f * r.YawDeg * stray, 0.2f * r.KickBackM));
         _jolt.Push(new(0.0035f * r.PitchDeg * strong, 0.002f * stray, 0.006f * (_side > 0 ? 1 : -1) * r.PitchDeg * strong));
-        // It is over before the trigger can be pulled again, so the sights are back on what will be hit. Automatic fire has no room for it.
+        // It is over before the trigger can be pulled again, so the sights are back on what will be hit. Automatic fire only has room for a rattle.
         (_shot, _shotLasts) = (0, Mathf.Min(_small ? 0.24f : 0.3f, 57 / kit.Weapon.RoundsPerMinute));
-        _shotTurn = kit.Weapon.Automatic || _model.Scoped ? 0 : Mathf.Min(0.18f, (_small ? 0.135f : 0.026f) * r.PitchDeg) * strong;
+        _shotTurn = _model.Scoped ? 0 : Mathf.Min(0.18f, (_small ? 0.135f : kit.Weapon.Automatic ? 0.017f : 0.026f) * r.PitchDeg) * strong;
         _punch = Mathf.Min(0.03f, _punch + 0.006f + 0.1f * r.KickBackM);
         _bolt = 1;
         _flashLeft = kit.Weapon.Loudness < 0.6f ? 0 : 0.03f;
@@ -209,7 +209,7 @@ public partial class GunView : Node3D
     /// <summary>Clears motion left over from the last life.</summary>
     public void Settle(in PlayerState p)
     {
-        (_sink, _leaned) = (0, p.Lean);
+        (_sink, _leaned, _air, _float) = (0, p.Lean, 0, 0);
         (_back.At, _back.Going, _twist.At, _twist.Going, _weight.At, _weight.Going) = (default, default, default, default, default, default);
         (_climb.At, _climb.Going, _lag.At, _lag.Going, _went) = (default, default, default, default, default);
         (_height, _reload, _grounded, _fall, _step, _away) = (p.Height, 0, true, 0, p.Stride, 0);
@@ -256,20 +256,25 @@ public partial class GunView : Node3D
             float fastest = Mathf.Max(0.1f, (m.StandHeight - m.CrouchHeight) / Mathf.Max(0.05f, m.CrouchTimeS));
             _sink = Mathf.Lerp(_sink, p.Vault > 0 ? 0 : Mathf.Clamp(sinking / fastest, -1, 1), 1 - Mathf.Exp(-dt * 13));
             _leaned = Mathf.Lerp(_leaned, p.Lean, 1 - Mathf.Exp(-dt * 8));
+            // Off the ground the weapon is left low by the spring of the legs, grows light at the top and floats up as the body drops away under it.
+            bool flying = !p.Grounded && p.Vault <= 0;
+            _air = Mathf.Lerp(_air, flying ? 1 : 0, 1 - Mathf.Exp(-dt * (flying ? 9 : 13)));
+            _float = Mathf.Lerp(_float, flying ? Mathf.Clamp(-p.Velocity.Y / 3, -1, 1) : 0, 1 - Mathf.Exp(-dt * 12));
             _weight.Going += new Vector3(sinking * 0.02f, -sinking * 0.11f, Mathf.Abs(sinking) * 0.03f) * (heavy * dt * 15);
             _head.Going += new Vector3(sinking * 0.1f, 0, sinking * 0.05f) * (dt * 12);
         }
         if (p.Grounded && !_grounded)
         {
             float hard = Mathf.Min(_fall, 8);
-            _weight.Push(new Vector3(0.007f, -0.02f, 0.004f) * hard * heavy);
+            _weight.Push(new Vector3(0.006f, -0.017f, 0.004f) * hard * heavy);
             // The muzzle dips and the weapon rolls as the arms take its weight.
-            _twist.Push(new Vector3(-0.012f, 0.004f, 0.02f) * hard * heavy);
+            _twist.Push(new Vector3(-0.012f, 0.004f, 0.018f) * hard * heavy);
             // The head drops with the knees and comes back up.
-            _head.Push(new Vector3(-0.011f, 0, 0.0045f) * hard);
+            _head.Push(new Vector3(-0.009f, 0, 0.0035f) * hard);
         }
-        if (!p.Grounded && _grounded && p.Velocity.Y > 1) { _weight.Push(new(0, -0.045f, 0.012f)); _twist.Push(new Vector3(0.03f, 0, -0.03f) * heavy); _head.Push(new(0.014f, 0, -0.006f)); }
-        (_grounded, _fall) = (p.Grounded, -p.Velocity.Y);
+        if (!p.Grounded && _grounded && p.Velocity.Y > 1) { _weight.Push(new(0, -0.045f, 0.012f)); _twist.Push(new Vector3(-0.03f, 0, -0.03f) * heavy); _head.Push(new(0.014f, 0, -0.006f)); }
+        // The last moment of a fall is cut short by the ground, so the speed is remembered from just before it.
+        (_grounded, _fall) = (p.Grounded, p.Grounded || p.Vault > 0 ? 0 : Mathf.Max(-p.Velocity.Y, _fall - 10 * dt));
         // Setting off, stopping and changing direction leave the gun behind for a moment.
         var going = new Vector3(p.Velocity.X * Mathf.Cos(look.X) - p.Velocity.Z * Mathf.Sin(look.X), 0, p.Velocity.X * Mathf.Sin(look.X) + p.Velocity.Z * Mathf.Cos(look.X));
         var gained = (going - _went).LimitLength(2);
@@ -357,6 +362,8 @@ public partial class GunView : Node3D
         // In a lean the head goes first and the gun rolls over after it, never quite as far.
         float fold = Mathf.Abs(_sink), crouched = Mathf.Clamp((m.StandHeight - p.Height) / Mathf.Max(0.01f, m.StandHeight - m.CrouchHeight), 0, 1) * (1 - prone) * (1 - low), trailing = p.Lean - _leaned;
         bob += (new Vector3(-0.014f * fold, -0.024f * _sink, 0.026f * fold) + new Vector3(-0.007f, 0.005f, 0.012f) * crouched + new Vector3(-0.045f * trailing, 0.008f * Mathf.Abs(trailing), 0)) * loose;
+        bob += new Vector3(-0.008f * _air, 0.032f * _float + 0.006f * _air, 0.02f * _air) * loose;
+        drag += new Vector3(0.075f * _float, 0.02f * _air, 0.07f * _air + 0.04f * _float) * loose;
         drag += new Vector3(-0.07f * _sink - 0.02f * fold, 0.05f * fold, 0.15f * fold + 0.05f * crouched) * loose + new Vector3(0, 0, 0.24f * trailing) * (0.12f + 0.88f * loose);
         float across = _across = Mathf.Lerp(_across, going.X, 1 - Mathf.Exp(-dt * 9));
 
@@ -419,7 +426,7 @@ public partial class GunView : Node3D
         // Sprinting, a rifle is carried across the chest with its muzzle up and its side to the eye.
         var (carry, carryTurn) = small ? (new Vector3(-0.03f, -0.01f, 0.03f), new Vector3(0.45f, 0.3f, 0.12f)) : (new Vector3(-0.03f, -0.045f, 0.02f), new Vector3(0.34f, 0.72f, 0.42f));
         _gun.Position = (small ? ShortHip : Hip).Lerp(small ? ShortSights : _model.Scoped ? through : Sights, aim) + bob + breath + _weight.At * loose
-            + new Vector3(_lag.At.X * loose * 0.6f, -_lag.At.Y * loose * 0.6f, _back.At.Z * (1 - aim * (scoped ? 0.72f : 0.3f)) + _climb.At.Z * loose)
+            + new Vector3(_lag.At.X * loose * 0.6f, -_lag.At.Y * loose * 0.6f, _back.At.Z * (1 + aim * (scoped ? -0.72f : 0.3f)) + _climb.At.Z * loose)
             + carry * low + (path ? drawn : gone * away)
             + new Vector3(0.024f * _leaned * loose, -0.012f * Mathf.Abs(_leaned) * loose, 0)
             + new Vector3(0.045f, -0.035f, 0.05f) * _over
@@ -435,7 +442,7 @@ public partial class GunView : Node3D
             _lag.At.X * loose + _twist.At.Y * loose + (carryTurn.Y + late * 0.06f * pace) * low + turned.Y
                 + _climb.At.Y * loose - 0.009f * beat * pace * loose + drag.Y + (path ? drawnTurn.Y : goneTurn.Y * away),
             // Turning about the sight line moves nothing off the target, so some of this stays when aimed.
-            _lag.At.X * (0.25f + loose) * 1.5f + _twist.At.Z * (0.3f + 0.7f * loose) + (0.08f * _leaned - 0.014f * across) * loose + 0.13f * late * pace * low + turned.Z + carryTurn.Z * low
+            _lag.At.X * (0.25f + loose) * 1.5f + _twist.At.Z * (small || scoped ? 0.3f + 0.7f * loose : 0.85f + 0.15f * loose) + (0.08f * _leaned - 0.014f * across) * loose + 0.13f * late * pace * low + turned.Z + carryTurn.Z * low
                 + 0.11f * half + 0.014f * beat * pace * loose + drag.Z + (path ? drawnTurn.Z : goneTurn.Z * away) + HipCant * (1 - aim) * (1 - low));
         // A shot turns a rifle about the shoulder and a pistol about the wrist: the muzzle flips while the back end stays put.
         _shot += dt;
