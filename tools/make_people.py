@@ -400,8 +400,8 @@ for i, (points, skin) in enumerate(zip(FACES, SKINS)):
 
 # ---- First person: hands closed on the weapon, and the sleeves behind them ----
 
-def grip(name, s, forward, palm_way, curls, thumb):
-    """One hand in the weapon's own space, its middle at the origin. Curls are degrees for each joint of the four fingers."""
+def grip(name, s, forward, palm_way, curls, thumb, spread=(0, 0, 0, 0), lift=0):
+    """One hand in the weapon's own space, its middle at the origin. Curls are degrees for each joint of the four fingers, spread is how far each fans out, and lift brings the thumb up level with them."""
     J = lambda n: joint(body, n)
     wrist, first, last = J(f"wrist.{s}____head"), J(f"finger2-1.{s}____head"), J(f"finger5-1.{s}____head")
     middle = J(f"finger3-1.{s}____head")
@@ -419,7 +419,10 @@ def grip(name, s, forward, palm_way, curls, thumb):
             at = J(f"finger{f}-{k}.{s}____head"); along = J(f"finger{f}-{k}.{s}____tail") - at
             axis = np.cross(along, palm) if f > 1 else np.cross(along, last - at)
             angle = curls[f - 2][k - 1] if f > 1 else thumb[k - 1]
-            chain = chain @ move(about(axis, np.radians(angle)), at, at)
+            bent = about(axis, np.radians(angle))
+            if f > 1 and k == 1 and spread[f - 2]: bent = about(palm, np.radians(spread[f - 2]) * (1 if s == "R" else -1)) @ bent
+            if f == 1 and k == 1 and lift: bent = about(middle - wrist, np.radians(lift) * (1 if s == "R" else -1)) @ bent
+            chain = chain @ move(bent, at, at)
             out[BONES.index(f"finger{f}-{k}.{s}")] = whole @ chain
     mine = hand_tri[(turned(body)[hand_tri[..., 0]][..., 0].mean(1) > 0) == (s == "R")]
     print(name, "wrist at", (turn @ (wrist - centre)).round(4), "points", len(mine))
@@ -439,6 +442,8 @@ grip("hold", "L", *LEFT, [(46, 52, 22), (50, 54, 24), (52, 56, 26), (56, 56, 28)
 grip("open", "L", *LEFT, [(4, 16, 12), (9, 20, 14), (14, 24, 16), (20, 28, 18)], (-22, 6, 6))
 # Thumb and forefinger together, for a pin or the end of a belt.
 grip("pinch", "L", *LEFT, [(38, 48, 26), (70, 86, 50), (72, 88, 50), (74, 88, 50)], (24, 30, 28))
+# Flat on the ground or the top of a wall with the weight on it, the fingers a little apart.
+grip("flat", "L", *LEFT, [(-14, 4, 2), (-12, 4, 2), (-10, 4, 2), (-6, 4, 2)], (-20, -4, 0), (6, 1, -4, -10), 32)
 
 for s in "RL":
     g, k = GAME[s], (0 if s == "R" else 3)
