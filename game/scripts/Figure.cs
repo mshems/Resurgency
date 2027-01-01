@@ -16,11 +16,13 @@ public partial class Figure : Node3D
     GunModel _gun;
     readonly float _twist;
     readonly Label3D? _name;
-    Spring _kick = new(30, 0.7f), _knock = new(15, 0.5f);
+    Spring _kick = new(30, 0.7f), _knock = new(15, 0.5f), _hurt = new(8.5f, 0.72f);
     Vector3 _went, _gain;
     MeshInstance3D? _grenade;
     int _holds;
     Pose _pose;
+    /// <summary>The body as it is drawn, flinching included: what a round on this screen is tested against.</summary>
+    public Pose Shown => _pose;
     /// <summary>How long a body stays where it fell.</summary>
     const float Lies = 10;
     Vector3 _push;
@@ -76,7 +78,17 @@ public partial class Figure : Node3D
     public void Struck(Vector3 push = default, Zone zone = Zone.Chest)
     {
         (_push, _struck) = (push, zone);
-        _knock.Push((push.LimitLength(1.3f) * 0.06f) with { Y = -0.025f });
+        // Where it lands decides what gives: a leg buckles, a belly folds, a shoulder is spun back, a head snaps away.
+        var flat = (push with { Y = 0 }).LimitLength(1.3f);
+        var side = new Vector3(flat.Z, 0, -flat.X) * (GD.Randf() < 0.5f ? 1 : -1);
+        _hurt.Push(zone switch
+        {
+            Zone.Legs => flat * 0.04f + new Vector3(0, -0.15f, 0),
+            Zone.Stomach or Zone.Pelvis => flat * 0.07f + new Vector3(0, -0.11f, 0),
+            Zone.Shoulders or Zone.Arms => flat * 0.07f + side * 0.1f + new Vector3(0, -0.03f, 0),
+            Zone.Head => flat * 0.11f + new Vector3(0, -0.02f, 0),
+            _ => flat * 0.12f + new Vector3(0, -0.05f, 0),
+        });
         // The muzzle is thrown off with the body.
         _kick.Push(new(-0.12f, 0, 0.015f));
     }
@@ -183,7 +195,8 @@ public partial class Figure : Node3D
         // Landing drops the chest and the weapon onto the knees.
         if (pose.Grounded && !_pose.Grounded) _knock.Push(new(0, -0.012f * Mathf.Min(5, -_pose.Velocity.Y), 0));
         _knock.Step(dt);
-        return (_knock.At + (_gain * 0.005f).LimitLength(0.045f)).LimitLength(0.09f).N();
+        _hurt.Step(dt);
+        return ((_knock.At + (_gain * 0.005f).LimitLength(0.045f)).LimitLength(0.09f) + _hurt.At.LimitLength(0.2f)).N();
     }
 
     /// <summary>The main weapon hangs in front while the short one is in hand.</summary>
