@@ -114,6 +114,7 @@ public sealed class Walker
         public Vector3 Put, Off;
         public bool Held;
         public float Faces, Turn;     // where the hips faced when it was put down, and how far it is turned from them now
+        public float Aims;            // where the hips will face when it comes down, in a step
         public float Step;            // 1 to 0 while it is set right with the body standing still
     }
 
@@ -353,9 +354,11 @@ public sealed class Walker
         if (foot.Step > 0)
         {
             // Setting a foot right: up, round the body and down where the stance will want it once the hips are there too.
-            foot.Step = MathF.Max(0, foot.Step - dt / 0.36f);
+            foot.Step = MathF.Max(0, foot.Step - dt / (_turning ? 0.36f : 0.29f));
             float t = 1 - foot.Step, over = t * t * (3 - 2 * t), from = MathF.IEEERemainder(foot.Faces - _hips, MathF.Tau);
-            foot.Turn = from + (_rest - from) * over;
+            // A turn that starts half way through a step bends it, without a jump.
+            foot.Aims += MathF.IEEERemainder(_hips + _rest - foot.Aims, MathF.Tau) * (1 - MathF.Exp(-(14 + 30 * t) * dt));
+            foot.Turn = from + (MathF.IEEERemainder(foot.Aims - _hips, MathF.Tau) - from) * over;
             var stands = p.Position;
             Vector3 Round(float by) => stands + Vector3.Transform(bare - stands, Quaternion.CreateFromAxisAngle(Vector3.UnitY, by));
             foot.Off = (Round(foot.Turn) - bare + (foot.Put - Round(from)) * (1 - over)) with { Y = (0.045f + 0.03f * MathF.Min(1, MathF.Abs(_rest - from))) * MathF.Sin(t * MathF.PI) };
@@ -391,6 +394,7 @@ public sealed class Walker
         // The foot on the outside goes first, as people do, and the other once it is down.
         bool Behind(in Foot f) => MathF.Abs(MathF.IEEERemainder(f.Faces - _hips - _rest, MathF.Tau)) > 0.35f;
         bool turns = _turning && speed < 0.3f && Behind(foot) && (side == _lead || !Behind(other));
-        if ((turns || _quiet > 0.1f && (off.Length() > (p.Height < Between(m) ? 0.15f : 0.1f) || MathF.Abs(foot.Turn) > 0.12f)) && other.Step <= 0) foot.Step = 1;
+        // Pulling up, the feet come straight into the stance; small things are set right once all is quiet.
+        if ((turns || _quiet > (off.Length() > 0.15f ? 0 : 0.1f) && (off.Length() > (p.Height < Between(m) ? 0.15f : 0.1f) || MathF.Abs(foot.Turn) > 0.12f)) && other.Step <= 0) (foot.Step, foot.Aims) = (1, _hips + _rest);
     }
 }
