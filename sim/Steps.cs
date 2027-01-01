@@ -51,6 +51,17 @@ public struct Steps
     /// <summary>How much faster than recorded steps are taken. The game's people are quick and a little smaller; what is still missing makes steps longer.</summary>
     public static float Quicker(float speed, float recorded) => recorded < 0.2f ? 1.1f : Math.Clamp(MathF.Sqrt(speed / recorded) * 1.05f, 0.9f, 1.45f);
 
+    /// <summary>Whether a foot came down since the walk cycle stood at <paramref name="before"/>, as seen from outside.</summary>
+    public static bool Landed(float before, in Pose now)
+    {
+        // About a quarter of a cycle after it passes under the body. Later going forward, where the heel reaches out, and earlier going back.
+        var going = now.Velocity with { Y = 0 };
+        float lands = MathF.PI * (0.5f + 0.15f * Movement.Ahead(going, now.Yaw) * MathF.Min(1, going.Length() / 4));
+        // The cycle starts over at a full turn, which is no step of its own.
+        float from = before - lands, by = MathF.IEEERemainder(now.Stride - before, MathF.Tau);
+        return by > 0 && MathF.Floor(from / MathF.PI) != MathF.Floor((from + by) / MathF.PI);
+    }
+
     public static Steps Lerp(in Pose a, in Pose b, float t)
     {
         Steps from = a.Steps, to = b.Steps;
