@@ -425,11 +425,13 @@ public partial class Gallery(Main game) : Node
                 if (Arms.Step(ref arms, c, state, kit, world, dt / 2).Fired) figure.Fired(kit);
                 pose = Pose.Of(state, arms, c.Yaw, 0);
                 walker.Step(ref pose, state.Wish, m, dt / 2);
+                // Shown every tick, as it is in the game: what only lasts one would be missed.
+                if (k == 0) figure.Show(pose, true, kit, dt / 2);
             }
             if (shot == "followhit")
                 foreach (var (when, zone) in new[] { (1f, Zone.Chest), (2.2f, Zone.Stomach), (3.4f, Zone.Shoulders), (4.6f, Zone.Legs), (5.8f, Zone.Head), (8, Zone.Chest), (8.8f, Zone.Legs) })
                     if (t <= when && t + dt > when) figure.Struck(new Vector3(0.2f, 0, 1.3f), zone);
-            figure.Show(pose, true, kit, dt);
+            figure.Show(pose, true, kit, dt / 2);
             if (twin is not null && plays is not null)
             {
                 twin.Transform = new(new Basis(Vector3.Up, yaw + Mathf.Pi), state.Position.G() + new Basis(Vector3.Up, yaw) * (shot == "followprofile" ? new Vector3(0, 0, 1.7f) : new Vector3(-1.5f, 0, 0.3f)));
