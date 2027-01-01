@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Reflection;
 using LiteNetLib.Utils;
 using Resurgency.Sim;
 
@@ -14,6 +15,9 @@ public static class Protocol
     public const int DefaultPort = 7777;
     public const float SendInterval = 1 / 30f;
     public const int MaxName = 24, MaxLine = 160;
+
+    /// <summary>The version of the game people see, from Directory.Build.props. Version only says which copies can play together.</summary>
+    public static readonly string Release = typeof(Protocol).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
 
     public enum ToServer : byte { Pose, Shot, Hit, Deploy, Throw, Burst, Vote, Say, Side }
     public enum ToClient : byte { Welcome, Settings, Joined, Left, Spawned, Poses, Shot, Damage, Round, Throw, Burst, Votes, Said }

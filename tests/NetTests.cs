@@ -60,6 +60,10 @@ public class NetTests
         new() { Position = new(x, 0, z), Velocity = new(speed, 0, 0), Height = 1.75f, Grounded = true };
 
     [Fact]
+    public void TheReleaseIsASemanticVersion() =>
+        Assert.Matches(@"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$", Protocol.Release);
+
+    [Fact]
     public void WrongPasswordVersionAndFullServerAreExplained()
     {
         using var s = new Session(password: "tea", max: 1);
@@ -68,7 +72,7 @@ public class NetTests
         s.Join("b", "tea", version: 999).Disconnected += w => old = w;
         s.Until(() => wrong != "" && old != "");
         Assert.Contains("password", wrong);
-        Assert.Contains("version", old);
+        Assert.Contains($"version {Protocol.Release},", old);
         var ok = s.Join("c", "tea");
         s.Until(() => ok.Joined);
         s.Join("d", "tea").Disconnected += w => full = w;

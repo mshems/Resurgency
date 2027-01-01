@@ -51,7 +51,13 @@ public partial class Menu : CanvasLayer
 
         var title = _title = new Label { Text = "RESURGENCY" };
         title.AddThemeFontSizeOverride("font_size", 34);
-        all.AddChild(title);
+        var heading = new HBoxContainer();
+        title.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        heading.AddChild(title);
+        var release = new Label { Text = $"Version {Protocol.Release}", VerticalAlignment = VerticalAlignment.Center };
+        release.AddThemeColorOverride("font_color", new("c9ccc6"));
+        heading.AddChild(release);
+        all.AddChild(heading);
         _note.AddThemeColorOverride("font_color", new("ffb59f"));
         all.AddChild(_note);
 

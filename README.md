@@ -10,7 +10,7 @@ Built so far: movement, online play, gunplay, loadouts, co-op rounds against bot
 
 **Alone:** pick a match and choose Play alone. *Depot assault* and *Market assault* are rounds against bots: stand inside the ring at each of the three points until it is taken. Each round starts with a short countdown and ends with the scores, where number keys vote for the next match and for how good the bots are. Magazines are limited: a partly used one goes back in the pouch, and taking a point fills everything up again. *Depot skirmish* and *Market skirmish* are rounds between two sides over the same three points: hold all of them, or outlast the other side. The middle point has to be held before the far one can be taken, the fallen come back together in waves, and bots fill every place that players do not take. In the test yard, the COVER lane shows what each material stops, and the ARMOR lane has a dummy for each armor level.
 
-**With friends:** one person runs the server or chooses Host from this PC. Everyone else types that address, and the password if there is one, and chooses Join server. All copies must be the same version.
+**With friends:** one person runs the server or chooses Host from this PC. Everyone else types that address, and the password if there is one, and chooses Join server. All copies must be able to play together; the menu shows which version yours is (see [Versions](#versions)).
 
 **Look and frame rate:** the menu has *Look* (Day, Dusk, or the plain test boxes) and *Picture quality*. Both can be changed in the middle of a match. Low quality leaves out haze and bounced light and simplifies distant shapes. F1 shows the frame rate. The look never changes what stops a round. On a graphics card without Vulkan or Direct3D 12 support the game falls back to a simpler renderer by itself.
 
@@ -32,7 +32,7 @@ Built so far: movement, online play, gunplay, loadouts, co-op rounds against bot
 
 ## Run a server on Linux
 
-Unpack `Resurgency-server-linux.tar.gz` on any 64-bit Linux machine. Nothing else needs installing.
+Unpack `Resurgency-<version>-server-linux.tar.gz` on any 64-bit Linux machine. Nothing else needs installing.
 
 ```sh
 RESURGENCY_PASSWORD=pick-one ./resurgency-server --port 7777
@@ -85,6 +85,18 @@ The district, the largest map, is made from photographs. `python3 tools/make_dis
 3. A barrier with a rating below that lets the round through at speed x sqrt(1 - rating / penetration). Otherwise it stops. Walls, armor and bodies all use this rule.
 4. Damage = ammo damage x (speed left / reference speed) x body zone multiplier. Armor that stops a round still lets a small blunt hit through.
 
+## Versions
+
+Builds use [semantic versioning](https://semver.org): `major.minor.patch`. The one place to set it is `Directory.Build.props`; the menu, the server and the names of the built files all read it from there.
+
+- **Patch** (0.5.0 to 0.5.1): only fixes, and it still plays with other 0.5 copies.
+- **Minor** (0.5.1 to 0.6.0): something new. Until 1.0.0, also anything that stops older copies from joining.
+- **Major**: 1.0.0 is the first version called finished. After that, raise it when older copies can no longer join.
+
+Raise it once for each build that is shared, not for each merge, and never share two different builds under one number. Tag the commit a shared build was made from, such as `v0.5.0`. Builds 1 to 4, from before this, count as 0.1.0 to 0.4.0.
+
+`Protocol.Version` in `net/Protocol.cs` is separate: a plain counter, raised with every change to what the game and server send or must agree on. Only copies with the same one can play together, so if it has gone up since the last shared build, the next one is at least a new minor version.
+
 ## Code
 
 - `sim/`: movement, gun handling, ballistics, hit zones and config loading. Plain .NET with no engine code.
@@ -96,6 +108,6 @@ The district, the largest map, is made from photographs. `python3 tools/make_dis
 
 ```sh
 ./check.sh             # every test, the scripted course, a two-player match at 100 ms delay with 2% loss, a whole co-op round, and a skirmish with 32 people
-./build.sh windows     # makes build/Resurgency-windows.zip
-./build.sh server      # makes build/Resurgency-server-linux.tar.gz
+./build.sh windows     # makes build/Resurgency-<version>-windows.zip
+./build.sh server      # makes build/Resurgency-<version>-server-linux.tar.gz
 ```
