@@ -151,7 +151,7 @@ public partial class Figure : Node3D
             // Hands go limp with the forearms.
             for (int i = 0; i < 2 && _bones is not null; i++) { var hand = fallen[6 + i * 3] * _hands[i]; _bones.SetBonePose(fallen.Length + i, hand with { Origin = hand.Origin - _bones.Position }); }
             if (_grenade is not null) _grenade.Visible = false;
-            if (_guns[0] != _gun) Sling(fallen[1]);
+            if (_guns[0] != _gun) Sling(fallen[1], m);
             (_gun.Bolt, _gun.Flash, _gun.Magazine.Visible) = (0, false, true);
             return false;
         }
@@ -184,7 +184,7 @@ public partial class Figure : Node3D
                 _hands[i] = new Transform3D(new Basis(Turn(parts[6 + i * 3].Turn)), parts[6 + i * 3].Centre.G()).AffineInverse() * hand;
             }
         }
-        if (_guns[0] != _gun) Sling(new(new Basis(Turn(parts[1].Turn)), parts[1].Centre.G()));
+        if (_guns[0] != _gun) Sling(new(new Basis(Turn(parts[1].Turn)), parts[1].Centre.G()), m);
         Carry(kit, parts[6]);
         var (centre, turn) = Hitbox.Weapon(_pose, m);
         // Hurt, the arms go slack for a moment: the muzzle drops and swings off with the body before it is brought back up.
@@ -249,10 +249,11 @@ public partial class Figure : Node3D
     }
 
     /// <summary>The main weapon hangs in front while the short one is in hand.</summary>
-    void Sling(Transform3D chest)
+    void Sling(Transform3D chest, MovementStats m)
     {
-        var turn = new Basis(Turn(Hitbox.SlungTurn));
-        _guns[0].Transform = chest * new Transform3D(turn, Hitbox.Slung.G() - turn * _guns[0].Middle);
+        var (at, turned) = Hitbox.Hangs(_pose, m);
+        var turn = new Basis(Turn(turned));
+        _guns[0].Transform = chest * new Transform3D(turn, at.G() - turn * _guns[0].Middle);
         (_guns[0].Visible, _guns[0].Flash) = (true, false);
     }
 

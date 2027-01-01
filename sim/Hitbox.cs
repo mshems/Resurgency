@@ -215,17 +215,29 @@ public static class Hitbox
         if (away > 0)
         {
             var chest = body.Neck - body.Spine * 0.105f;
-            var rest = p.Sidearm ? body.Hip + Vector3.Transform(new(0.21f, -0.03f, -0.03f), body.Pelvis) : chest + Vector3.Transform(Slung, body.Chest);
-            var way = p.Sidearm ? body.Pelvis * Quaternion.CreateFromYawPitchRoll(0, -1.35f, 0) : body.Chest * SlungTurn;
+            var (hung, hangs) = Hang(body);
+            var rest = p.Sidearm ? body.Hip + Vector3.Transform(new(0.21f, -0.03f, -0.03f), body.Pelvis) : chest + Vector3.Transform(hung, body.Chest);
+            var way = p.Sidearm ? body.Pelvis * Quaternion.CreateFromYawPitchRoll(0, -1.35f, 0) : body.Chest * hangs;
             at = Vector3.Lerp(at, rest, away);
             turn = Quaternion.Slerp(turn, way, away);
         }
-        return (at with { Y = MathF.Max(at.Y, 0.14f - 0.02f * body.Crawl) }, turn);
+        return (at with { Y = MathF.Max(at.Y, 0.14f - 0.02f * body.Crawl - 0.07f * away * body.Tip) }, turn);
     }
 
-    /// <summary>Where the main weapon hangs while something else is in hand, from the middle of the chest.</summary>
-    public static readonly Vector3 Slung = new(-0.05f, -0.23f, -0.2f);
-    public static readonly Quaternion SlungTurn = Quaternion.CreateFromYawPitchRoll(0.75f, -0.95f, 0);
+    static readonly Vector3 Slung = new(-0.05f, -0.23f, -0.2f);
+    static readonly Quaternion SlungTurn = Quaternion.CreateFromYawPitchRoll(0.75f, -0.95f, 0);
+
+    /// <summary>Where the main weapon hangs while something else is in hand, from the middle of the chest and turned with it. Someone lying down has it flat on the ground under them.</summary>
+    public static (Vector3 At, Quaternion Turn) Hangs(in Pose p, MovementStats m) => Hang(new Frame(p, m));
+
+    static (Vector3 At, Quaternion Turn) Hang(in Frame body)
+    {
+        float down = Smooth(body.Tip * 1.6f);
+        if (down <= 0) return (Slung, SlungTurn);
+        var (chest, back) = (body.Neck - body.Spine * 0.105f, Quaternion.Conjugate(body.Chest));
+        var under = new Vector3(body.Neck.X - 0.06f, 0.075f, body.Neck.Z - 0.05f);
+        return (Vector3.Lerp(Slung, Vector3.Transform(under - chest, back), down), Quaternion.Slerp(SlungTurn, back * Quaternion.CreateFromYawPitchRoll(1.4f, 0, 1.4f), down));
+    }
 
     // Hands in the weapon's own space, as tools/make_people.py shapes them round it: where the wrist is from the middle of the palm, and which way the fingers and the palm face.
     static readonly Vector3 WristR = new(0.0295f, 0.0088f, 0.0704f), WristL = new(-0.044f, -0.0329f, 0.0538f);
