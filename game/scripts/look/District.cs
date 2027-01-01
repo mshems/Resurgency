@@ -860,7 +860,7 @@ public sealed class District
     void Lamps()
     {
         // Bulbs in rooms are on at any hour.
-        foreach (var p in _indoors) _root.AddChild(new OmniLight3D { Position = p, LightColor = new("ffbe7c"), LightEnergy = _style.Lamps ? 2.2f : 1.5f, OmniRange = 7.5f, OmniAttenuation = 1.2f, DistanceFadeEnabled = true, DistanceFadeBegin = 30, DistanceFadeLength = 10, LightVolumetricFogEnergy = 0.6f, LightSpecular = 0.3f });
+        foreach (var p in _indoors) _root.AddChild(new OmniLight3D { Position = p, LightColor = new("ffbe7c"), LightEnergy = _style.Lamps ? 1.6f : 1.5f, OmniRange = 7.5f, OmniAttenuation = 1.2f, DistanceFadeEnabled = true, DistanceFadeBegin = 30, DistanceFadeLength = 10, LightVolumetricFogEnergy = 0.6f, LightSpecular = 0.3f });
         if (!_style.Lamps) return;
         int i = 0;
         foreach (var (at, reach, power) in _lamps)
