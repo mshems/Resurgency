@@ -328,7 +328,7 @@ public static class People
         data.Resize((int)Mesh.ArrayType.Max);
         data[(int)Mesh.ArrayType.Vertex] = first.At;
         data[(int)Mesh.ArrayType.Normal] = first.Out;
-        data[(int)Mesh.ArrayType.Color] = first.At.Select(_ => Gloves).ToArray();
+        data[(int)Mesh.ArrayType.Color] = first.At.Select(_ => Gloves.SrgbToLinear()).ToArray();
         data[(int)Mesh.ArrayType.TexUV] = first.Lay;
         data[(int)Mesh.ArrayType.Custom0] = Flat(first.At);
         data[(int)Mesh.ArrayType.Custom1] = Flat(first.Out);
@@ -349,6 +349,30 @@ public static class People
         return mesh;
     }
 
+    /// <summary>A watch worn over the sleeve, its strap following the cloth.</summary>
+    static void Watch(Shapes s, Vector3[] sleeve, float y)
+    {
+        var near = sleeve.Where(p => Mathf.Abs(p.Y - y) < 0.011f).ToArray();
+        var middle = near.Aggregate(Vector3.Zero, (a, b) => a + b) / near.Length;
+        const int around = 26;
+        Vector3 Way(float a) => new(Mathf.Sin(a), 0, -Mathf.Cos(a));
+        float Far(float a) => near.Max(p => (p - middle).Dot(Way(a))) * 0.97f;
+        Vector3 At(int i) => middle with { Y = y } + Way(i * Mathf.Tau / around) * Far(i * Mathf.Tau / around);
+        for (int i = 0; i < around; i++)
+        {
+            Vector3 a = At(i), b = At(i + 1), x = (b - a).Normalized();
+            s.Box(Surface.Weapon, (a + b) / 2, new(a.DistanceTo(b) * 1.12f, 0.019f, 0.0036f), new("23241f00"), 0.001f, 0, false, 0, new Basis(x, Vector3.Up, x.Cross(Vector3.Up)));
+        }
+        var face = At(0) with { X = middle.X };
+        void Disc(float from, float to, float r, Color c, Surface on = Surface.Weapon) => s.Rod(on, face + new Vector3(0, 0, -from), face + new Vector3(0, 0, -to), r, c, 28);
+        Disc(-0.002f, 0.006f, 0.0165f, new("2b2c2d"));
+        Disc(0.006f, 0.008f, 0.0155f, new("3c3d3e"));
+        Disc(0.008f, 0.0084f, 0.0128f, new("0d100f"), Surface.Glass);
+        for (int i = 0; i < 12; i++) { float a = i * Mathf.Tau / 12; s.Box(Surface.Weapon, face + new Vector3(Mathf.Sin(a) * 0.0108f, Mathf.Cos(a) * 0.0108f, -0.0085f), new(0.0009f, i % 3 == 0 ? 0.0034f : 0.002f, 0.0004f), new("b9bda400"), 0.0001f, 0, false, 0, new Basis(Vector3.Back, -a)); }
+        foreach (var (a, far) in new[] { (0.9f, 0.006f), (4.2f, 0.0092f) }) s.Box(Surface.Weapon, face + new Vector3(Mathf.Sin(a) * far / 2, Mathf.Cos(a) * far / 2, -0.0087f), new(0.0011f, far, 0.0004f), new("c9ccb400"), 0.0001f, 0, false, 0, new Basis(Vector3.Back, -a));
+        s.Rod(Surface.Weapon, face + new Vector3(0.016f, 0, -0.004f), face + new Vector3(0.0195f, 0, -0.004f), 0.0026f, new("4a4a49"), 10);
+    }
+
     /// <summary>First-person arm pieces: upper arm, forearm and hand, right then left. Sizes match the plain boxes.</summary>
     public static Node3D Sleeve(int piece, Color team, Style style)
     {
@@ -362,7 +386,7 @@ public static class People
             case 1:
                 // The model's sleeve stops short of its own hand, and here the hand is a separate piece further on.
                 s.Ready(Surface.Garment, Model.Of("fore" + side), cloth, null, 0, p => p with { Y = 0.135f - (0.14f - p.Y) * 1.25f }, false);
-                if (side == "L") s.Rod(Surface.Gear, new(0.0f, -0.12f, -0.034f), new(0, -0.12f, -0.042f), 0.013f, Outfit.Dark, 18);
+                if (side == "L") Watch(s, [.. Model.Of("foreL").At.Select(p => p with { Y = 0.135f - (0.14f - p.Y) * 1.25f })], -0.098f);
                 break;
             default:
                 // The right hand can pull the trigger; the left can close round a magazine or open.

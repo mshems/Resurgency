@@ -2,7 +2,7 @@ using Godot;
 
 namespace Resurgency.Game;
 
-public enum Surface { Plaster, Concrete, Brick, Planks, Ground, Dirt, Cloth, Metal, Gear, Glass, Glow, Leaf, Garment, Face0, Face1, Face2, Face3 }
+public enum Surface { Plaster, Concrete, Brick, Planks, Ground, Dirt, Cloth, Metal, Gear, Glass, Glow, Leaf, Weapon, Garment, Face0, Face1, Face2, Face3 }
 
 /// <summary>
 /// Collects triangles for many simple shapes and turns them into a few meshes, one for each surface and patch of the map.
@@ -30,7 +30,8 @@ public sealed class Shapes
         middle = Place * middle;
         var key = (surface, _patch > 0 ? Mathf.FloorToInt(middle.X / _patch) : 0, _patch > 0 ? Mathf.FloorToInt(middle.Z / _patch) : 0);
         if (!_lumps.TryGetValue(key, out _to!)) _lumps[key] = _to = new();
-        _paint = tint.SrgbToLinear() with { A = wear };
+        // On weapons alpha says how much of a part is metal, and comes with its color.
+        _paint = tint.SrgbToLinear() with { A = surface == Surface.Weapon ? tint.A : wear };
         _lay = new(turned ? 1 : 0, shift);
     }
 
