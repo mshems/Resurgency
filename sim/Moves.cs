@@ -120,6 +120,8 @@ public static class Moves
         Hop = Takes[count - low - 1];
         Low = [Kneel, .. Takes[lows..loops], .. Takes[(count - low)..count], .. Takes[^low..]];
 
+        Settle();
+
         Known = new float[Frames.Length * Traits];
         for (int i = 0; i < Frames.Length; i++) Describe(i, Known.AsSpan(i * Traits, Traits));
         // Each kind of trait counts by how much it varies over all recordings.
@@ -133,6 +135,31 @@ public static class Moves
         }
         for (int i = 0; i < Known.Length; i++) Known[i] *= Scale[i % Traits];
     }
+
+    /// <summary>
+    /// The view keeps the head higher than most recorded people carried theirs, so how low they went on the whole only counts in part. How far each step lifts and drops them is kept:
+    /// without it a body glides along on top of its legs. People going low are measured from <see cref="Lowness"/>.
+    /// </summary>
+    static void Settle()
+    {
+        const float most = 0.07f, kept = 0.8f;
+        const int half = (int)(Rate / 2);
+        var high = Array.ConvertAll(Frames, f => f.Hips.Y);
+        foreach (var take in Takes)
+        {
+            bool low = IsLow(take.From), jump = IsJump(take.From);
+            for (int i = take.From; i < take.End; i++)
+            {
+                // A loop is one stride long. In anything else, a stride is about a second.
+                int from = Loops(take) ? take.From : Math.Max(take.From, i - half), to = Loops(take) ? take.End : Math.Min(take.End, i + half + 1);
+                float mean = jump ? high[i] : high.AsSpan(from..to).ToArray().Average(), level = low ? -Lowness : mean > 0 ? mean : -most * MathF.Tanh(-mean / most);
+                Frames[i].Hips.Y = level + kept * (high[i] - mean);
+            }
+        }
+    }
+
+    /// <summary>How far below standing straight the hips of somebody going low are, on average.</summary>
+    public const float Lowness = 0.11f;
 
     static bool IsJumpTake(int take, int count, int low, int jumps) => take % count >= count - low - jumps && take % count < count - low;
 
