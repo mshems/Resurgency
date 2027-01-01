@@ -74,7 +74,7 @@ public partial class GunView : Node3D
     public Steps Body;
     /// <summary>How far the head is from where it rides on average, in the view's own space. The camera is moved by this.</summary>
     public Vector3 Head { get; private set; }
-    Vector3 _vaultAt;
+    Vector3 _vaultAt, _groundAt;
     bool _pulled, _let;
     // Changing weapons: the rifle that was let go hangs from its sling for a moment while the pistol is already on its way.
     GunModel? _slung;
@@ -82,7 +82,7 @@ public partial class GunView : Node3D
     float _slungFor, _hung;
     bool _swap;
     // How fast the body is going down or up, from -1 to 1, and where the arms have got to in following a lean.
-    float _sink, _leaned, _air, _float;
+    float _sink, _leaned, _air, _float, _brace;
     // The snap of a single shot through the sights: how long ago, how long it lasts and how far it goes.
     float _shot = 1, _shotLasts = 0.2f, _shotTurn;
     Vector3 _rightAt, _leftAt;
@@ -209,7 +209,7 @@ public partial class GunView : Node3D
     /// <summary>Clears motion left over from the last life.</summary>
     public void Settle(in PlayerState p)
     {
-        (_sink, _leaned, _air, _float) = (0, p.Lean, 0, 0);
+        (_sink, _leaned, _air, _float, _brace) = (0, p.Lean, 0, 0, 0);
         (_back.At, _back.Going, _twist.At, _twist.Going, _weight.At, _weight.Going) = (default, default, default, default, default, default);
         (_climb.At, _climb.Going, _lag.At, _lag.Going, _went) = (default, default, default, default, default);
         (_height, _reload, _grounded, _fall, _step, _away) = (p.Height, 0, true, 0, p.Stride, 0);
@@ -365,6 +365,12 @@ public partial class GunView : Node3D
         bob += new Vector3(-0.008f * _air, 0.032f * _float + 0.006f * _air, 0.02f * _air) * loose;
         drag += new Vector3(0.075f * _float, 0.02f * _air, 0.07f * _air + 0.04f * _float) * loose;
         drag += new Vector3(-0.07f * _sink - 0.02f * fold, 0.05f * fold, 0.15f * fold + 0.05f * crouched) * loose + new Vector3(0, 0, 0.24f * trailing) * (0.12f + 0.88f * loose);
+        // Lying down and getting up, the left hand leaves the gun for the ground and the right holds it clear, muzzle up. Never while the gun is being used.
+        float between = prone is > 0 and < 1 && g.Reload <= 0 && g.Away <= 0 && Throw <= 0 && _flashLeft <= 0 ? Mathf.Min(1, fold * 2.5f) * (_sink < 0 ? Between(prone, 0, 0.25f) : Between(prone, 0.2f, 0.5f)) : 0;
+        _brace = Mathf.Lerp(_brace, between, 1 - Mathf.Exp(-dt * (between > _brace ? 13 : g.Reload > 0 || g.Aim > 0 || _flashLeft > 0 ? 18 : 8)));
+        float braced = Ease(_brace) * loose;
+        bob += new Vector3(0.03f, -0.012f, 0.03f) * braced;
+        drag += new Vector3(0.24f, -0.14f, -0.28f) * braced;
         float across = _across = Mathf.Lerp(_across, going.X, 1 - Mathf.Exp(-dt * 9));
 
         float reload = g.Reload;
@@ -401,11 +407,20 @@ public partial class GunView : Node3D
             + (Toss ? new Vector3(-0.012f, -0.008f, -0.006f) : new Vector3(0.02f, -0.03f, -0.022f)) * _wound
             // Going over a wall, the head drops toward the planted hand and leans onto it.
             + new Vector3(0, 0.06f * _chest.Y, 0.09f * _chest.Z) * loose
+            // Or toward the ground it is about to lie on.
+            + new Vector3(-0.27f, 0.045f, 0.05f) * braced
             + new Vector3(-0.34f * During(p.Vault, 0, 0.18f, 0.42f, 0.8f), 0.04f * _over, 0.07f * _over);
         Nod = nod * Sway;
         // Free aim and sway turn the whole gun around the eye, which is where rounds are aimed from.
         // The view's own nodding is taken out again, so the sights stay on what will be hit.
         Basis = Basis.FromEuler(Nod).Inverse() * Basis.FromEuler(new(g.FreeAim.Y + g.Sway.Y, g.FreeAim.X + g.Sway.X, 0)) * Basis.FromScale(new(Presence, Presence, 1));
+        if (_brace > 0.01f && IsInsideTree() && GetParent() is Node3D camera)
+        {
+            // Where the left hand meets the ground ahead of the shoulder, far enough out for the eye to follow it. The view has yet to nod, so that is counted in.
+            var facing = new Basis(Vector3.Up, look.X);
+            float drop = camera.GlobalPosition.Y - p.Position.Y - 0.035f;
+            _groundAt = new Transform3D(camera.GlobalBasis * Basis.FromEuler(Nod) * Basis, default).AffineInverse() * (facing * new Vector3(-0.2f, -drop, -Mathf.Max(0.45f, drop / 0.75f)));
+        }
         // Where the top of a wall being vaulted is, as the arms see it.
         _vault = p.Vault;
         _over = Mathf.Lerp(_over, p.Vault > 0 ? Mathf.Sin(p.Vault * Mathf.Pi) : 0, 1 - Mathf.Exp(-dt * 14));
@@ -699,6 +714,15 @@ public partial class GunView : Node3D
             _leftAt = shoulder + on.LimitLength(0.62f);
             _leftTurn = OnWall;
             (leftFree, open, close) = (Mathf.Max(leftFree, plant), Mathf.Max(open, plant), close * (1 - plant));
+        }
+        else if (_brace > 0.01f && Throw <= 0)
+        {
+            // Down to the ground, as far as the arm goes.
+            float planted = Ease(_brace) * (1 - aim);
+            var shoulder = new Vector3(-0.2f, -0.26f, 0.06f);
+            _leftAt = shoulder + (_groundAt - shoulder).LimitLength(0.62f);
+            _leftTurn = OnWall;
+            (leftFree, open, close) = (Mathf.Max(leftFree, planted), Mathf.Max(open, planted), close * (1 - planted));
         }
         float free = Ease(_free);
         leftFree = Mathf.Max(Ease(leftFree), Throw > 0 ? free : Mathf.Min(free, 1));
