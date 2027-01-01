@@ -24,7 +24,7 @@ public partial class Figure : Node3D
     int _foot;
     Vector3 _reach;
     Vector3 _went, _gain;
-    float _slowing, _sink, _stood, _climb, _calm = 9, _ease = 1;
+    float _slowing, _sink, _fell, _stood, _climb, _calm = 9, _ease = 1;
     Vector3 _packAt, _packGoing, _hang;
     MeshInstance3D? _grenade;
     int _holds;
@@ -256,7 +256,9 @@ public partial class Figure : Node3D
         _gain = _gain.Lerp((going - _went) / dt, 1 - Mathf.Exp(-dt * 9));
         _went = going;
         // Landing drops the chest and the weapon onto the knees.
-        if (pose.Grounded && !_pose.Grounded) _knock.Push(new(0, -0.012f * Mathf.Min(5, -_pose.Velocity.Y), 0));
+        if (pose.Grounded && _fell > 0) _knock.Push(new(0, -0.012f * Mathf.Min(5, _fell), 0));
+        // The ground takes the speed away a moment before the pose says that it is there. Over a wall the body is let down, and only the end of it counts.
+        _fell = pose.Grounded ? 0 : pose.Vault > 0 ? -pose.Velocity.Y : Mathf.Max(_fell, -pose.Velocity.Y);
         _knock.Step(dt);
         _hurt.Step(dt);
         _held *= Mathf.Exp(-dt * 2.1f);
