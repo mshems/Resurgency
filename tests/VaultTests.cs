@@ -139,4 +139,36 @@ public class VaultTests
         }
         Assert.True(held, "the left hand never reached the top of the wall");
     }
+
+    [Fact]
+    public void ABotGoesOverALowWallRatherThanAllTheWayRoundIt()
+    {
+        static MapBox Box(float x0, float y0, float z0, float x1, float y1, float z1) => new() { From = [x0, y0, z0], To = [x1, y1, z1], Material = "material.concrete" };
+        // A yard cut in two by a low wall, with the only way round it forty metres off.
+        var map = new MapStats { Name = "yard", Boxes = [Box(-45, -1, -10, 10, 0, 10), Box(-40, 0, -0.15f, 10, 1, 0.15f), Box(-45, 0, -10.5f, 10, 3, -10), Box(-45, 0, 10, 10, 3, 10.5f), Box(-45.5f, 0, -10, -45, 3, 10), Box(10, 0, -10, 10.5f, 3, 10)] };
+        var world = map.World();
+        var nav = new NavGrid(world, map, M);
+        Assert.True(nav.Walls > 50, $"{nav.Walls} ways over");
+        var (from, to) = (new Vector3(0, 0, 5), new Vector3(0, 0, -5));
+        Assert.True(NavGrid.Length(from, nav.Path(from, to)!) < 15);
+        Assert.True(NavGrid.Length(from, nav.Path(from, to, over: false)!) > 80);
+        // Three metres saved is not worth a climb.
+        var (near, beyond) = (new Vector3(-41, 0, 3), new Vector3(-41, 0, -3));
+        Assert.DoesNotContain(nav.Path(near, beyond)!, nav.Landing);
+
+        var rules = Rules.Build(ConfigStore.Load(Shipped.Folder), "market_holdout");
+        var brain = new Bot(rules.Bot!, nav, world, new Random(1));
+        var state = PlayerState.Spawn(from, M);
+        var arms = Arms.Fresh(_kit);
+        brain.Spawn(from, 0, 0);
+        (brain.Post, brain.PostRadius) = (to, 1);
+        bool went = false;
+        double now = 0;
+        for (; now < 12 && Vector3.Distance(state.Position, to) > 2; now += Dt)
+        {
+            Movement.Step(ref state, brain.Tick(state, arms, _kit, 100, [], now, Dt), M, _kit.CarriedKg, world, Dt);
+            went |= state.Vault > 0;
+        }
+        Assert.True(went && now < 12, $"at {state.Position} after {now:0.0} s, over the wall: {went}");
+    }
 }

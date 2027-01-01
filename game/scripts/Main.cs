@@ -882,7 +882,7 @@ public partial class Main : Node3D
                 _figures[p.Id] = entry;
             }
             var pose = p.Track.At(_now);
-            _sounds.Other(p.Id, pose, p.Alive, entry.Figure.Show(pose, p.Alive, kit, dt));
+            _sounds.Other(p.Id, pose, p.Alive, entry.Figure.Show(pose, p.Alive, kit, dt), kit.Movement);
         }
     }
 
