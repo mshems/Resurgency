@@ -181,6 +181,14 @@ public static class Hitbox
         float away = Smooth(p.Away);
         // The weapon rides with the chest, less so when it is held to the eye.
         var at = body.Rest + body.Sway * (1 - 0.35f * aim) + hold;
+        // Not aimed, the weapon is carried by the chest and goes where it goes: leaning, twisting and bouncing with every step.
+        float carried = (1 - aim) * (1 - body.Tip);
+        if (carried > 0)
+        {
+            var ride = Quaternion.Slerp(Quaternion.Identity, body.Ride, carried * 0.75f);
+            at = Vector3.Lerp(at, body.Neck + Vector3.Transform(hold - new Vector3(0, 0.105f, 0), ride), carried);
+            turn = ride * turn;
+        }
         if (away > 0)
         {
             var chest = body.Neck - body.Spine * 0.105f;
@@ -314,6 +322,8 @@ public static class Hitbox
         /// <summary>How far the recorded shoulders have turned and dipped.</summary>
         public readonly float Turned, Dipped;
         public readonly Quaternion Gaze, Chest, Pelvis, Facing;
+        /// <summary>How the chest is turned from standing still: what it does to whatever it carries.</summary>
+        public readonly Quaternion Ride;
         readonly Vector3 _feet, _going;
         readonly Stand _stand;
         readonly float _speed, _bent, _still, _braced;
@@ -343,7 +353,10 @@ public static class Hitbox
             var spine = _stand.Spine;
             // Ready to fight, people settle a little lower and lean into the weapon. Sprinting they do not.
             float ready = (0.35f + 0.65f * Smooth(p.Aim)) * (1 - low) * (1 - bent) * up, high = p.Height - 0.038f * ready;
-            _braced = 0.15f * ready;
+            // Moving with the weapon up, and backing away or sidestepping in a hurry, people sink onto bent knees and lean over them.
+            float glide = MathF.Max(Smooth(p.Aim) * move, Smooth((_speed - 1.8f) / 1.5f) * Smooth((_going.Z + 0.75f) / 0.5f)) * (1 - low) * (1 - bent) * up;
+            high -= 0.05f * glide;
+            _braced = 0.15f * ready + 0.13f * glide;
             float ahead = _braced + float.Lerp(MathF.Atan2(-spine.Z, spine.Y) * (0.92f - 0.45f * Smooth(p.Aim)) + 0.1f * Smooth(p.Aim), float.Lerp(0.5f, 0.98f + 0.2f * MathF.Atan2(-spine.Z, spine.Y), move), bent) + (-0.1f * wound + 0.32f * thrown) * (1 - done), over = 0.16f * MathF.Tanh(spine.X * 0.7f / 0.16f);
             // Leaning round a corner slides the head and chest sideways, matching the camera.
             float lean = p.Lean * m.LeanOffsetM * (1 - Tip), roll = MathF.Atan2(lean * 0.65f, Back);
@@ -361,6 +374,7 @@ public static class Hitbox
             var upright = Spin(reach * MathF.Tanh(turned / reach)) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.22f * MathF.Tanh(dip * steady * up / 0.22f));
             var tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -roll - over) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -float.Lerp(ahead, 77 * MathF.PI / 180, Smooth(Tip)));
             Chest = tilt * upright;
+            Ride = Chest * Quaternion.Conjugate(Spin(blade * up));
             Spine = Vector3.Transform(Vector3.UnitY, tilt);
             Pelvis = Quaternion.Slerp(Quaternion.Normalize(_stand.Pelvis), tilt, Smooth(Tip));
 

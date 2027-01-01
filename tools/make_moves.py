@@ -296,7 +296,7 @@ data = data[:2] + [leap(t, d) if t.who.endswith("jump") else d for t, d in zip(t
 # ---- Steady going, as loops ----
 
 # What people in the game keep doing for seconds on end: which way (to the right, ahead) and how fast, as Walker asks for it, and whether bent low.
-GAITS = [((0, v), False) for v in (0.9, 1.3, 1.7, 2.6, 3.1, 3.5)] + [((0, -v), False) for v in (0.9, 1.3, 1.9, 2.5)]
+GAITS = [((0, v), False) for v in (0.9, 1.3, 1.7, 2.6)] + [((0, -v), False) for v in (0.9, 1.3, 1.9, 2.5)]
 GAITS += [((v * np.sin(a), v * np.cos(a)), False) for v in (1.3, 1.8, 2.5, 3.1) for a in (0.35, 0.7, np.pi - 0.7, np.pi - 0.35)] + [((v, 0), False) for v in (0.8, 1.4)]
 GAITS += [((0, v), True) for v in (0.9, 1.5)] + [((0, -v), True) for v in (0.8, 1.2)] + [((1.5 * np.sin(a), 1.5 * np.cos(a)), True) for a in (0.5, np.pi - 0.5)] + [((0.9, 0), True)]
 FLIP = np.ones(40)
@@ -324,6 +324,8 @@ def loop(want, low):
         for flip in (False, True):
             e = mirrored(d) if flip else d
             speed = np.gradient(e, axis=0)
+            # How hard the feet are thrown about: an even stride is a calm one.
+            jolt = np.cumsum(np.r_[0, np.linalg.norm(np.gradient(speed[:, [14, 15, 16, 24, 25, 26]], axis=0), axis=1)])
             for half in ((True,) if want[0] == 0 else (False,)):
                 other, span = (mirrored(e), range(8, 24)) if half else (e, range(16, 46))
                 fast = np.gradient(other, axis=0)
@@ -343,10 +345,11 @@ def loop(want, low):
                     # Walking, one foot or the other is always down. A stretch where neither is marked is a recording the feet could not be read from.
                     up = np.cumsum(np.r_[0, (e[:, 38] + e[:, 39] < 0.5)])
                     air = (up[i + n] - up[i]) / n
-                    cost = (3 * air if want @ want < 2.4 ** 2 else 0) + gap + (12 if want[1] > 4 else 3) * off / (0.3 + want @ want * 0.15) + 0.3 * turning + 0.6 * vary[:, [34, 35]].sum(1) + 40 * round_
+                    rough = (jolt[i + n] - jolt[i]) / n * RATE / (0.6 + np.hypot(*want))
+                    cost = 1.2 * rough + (3 * air if want @ want < 2.4 ** 2 else 0) + gap + (12 if want[1] > 4 else 3) * off / (0.3 + want @ want * 0.15) + 0.3 * turning + 0.6 * vary[:, [34, 35]].sum(1) + 40 * round_
                     k = cost.argmin()
-                    if cost[k] < best[0]: best = (cost[k], t.name, flip, half, i[k], n, gap[k], mean[k, 34:36])
-    cost, name, flip, half, i, n, gap, going = best
+                    if cost[k] < best[0]: best = (cost[k], t.name, flip, half, i[k], n, gap[k], mean[k, 34:36], rough[k])
+    cost, name, flip, half, i, n, gap, going, _ = best
     d = data[2:][[t.name for t in takes].index(name)]
     e = mirrored(d) if flip else d
     other = mirrored(e) if half else e
@@ -361,7 +364,7 @@ def loop(want, low):
     whole[:, 36] = 0
     # Steady means steady.
     whole[:, 34:36] = whole[:, 34:36].mean(0)
-    print(f"{'low ' if low else ''}{want.round(1)} from {name}{' mirrored' if flip else ''} at {i}, {len(whole)} frames going {whole[0, 34:36].round(2)}, cost {cost:.2f}, gap {gap:.2f}, in the air {np.mean(whole[:, 38] + whole[:, 39] < 0.5):.2f}")
+    print(f"{'low ' if low else ''}{want.round(1)} from {name}{' mirrored' if flip else ''} at {i}, {len(whole)} frames going {whole[0, 34:36].round(2)}, cost {cost:.2f}, gap {gap:.2f}, rough {best[-1]:.2f}, in the air {np.mean(whole[:, 38] + whole[:, 39] < 0.5):.2f}")
     return whole, (name, i, n), cost
 
 
@@ -372,7 +375,8 @@ for want, low in GAITS:
     if where in seen or cost > 1.5: continue
     seen.add(where)
     (low_loops if low else tall_loops).append(d)
-# Nobody in the recordings sprints. This one is drawn by hand, at the pace the game sprints at.
+# The recorded people jog slowly and never sprint, and sped up they look it. These two are drawn by hand at the paces the game runs and sprints at.
+tall_loops.append(stride("Jog_Fwd_Loop", 1.15))
 tall_loops.append(stride("Sprint_Loop", 1.18))
 print(len(tall_loops), "loops standing and", len(low_loops), "bent low")
 

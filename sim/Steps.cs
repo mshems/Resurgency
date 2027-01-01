@@ -49,7 +49,7 @@ public struct Steps
     static float Smooth(float t) => t * t * (3 - 2 * t);
 
     /// <summary>How much faster than recorded steps are taken. The game's people are quick and a little smaller; what is still missing makes steps longer.</summary>
-    public static float Quicker(float speed, float recorded) => recorded < 0.2f ? 1.1f : Math.Clamp(MathF.Sqrt(speed / recorded) * 1.05f, 0.9f, 1.45f);
+    public static float Quicker(float speed, float recorded) => recorded < 0.2f ? 1.1f : Math.Clamp(MathF.Sqrt(speed / recorded) * 1.05f, 0.9f, 1.75f);
 
     /// <summary>Whether a foot came down since the walk cycle stood at <paramref name="before"/>, as seen from outside.</summary>
     public static bool Landed(float before, in Pose now)
