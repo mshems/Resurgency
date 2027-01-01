@@ -219,14 +219,21 @@ public sealed class Shapes
         float way = area > 0 ? 1 : -1;
         Vector2 Out(Vector2 a, Vector2 b) { var d = (b - a).Normalized(); return new Vector2(d.Y, -d.X) * way; }
         var inner = new Vector2[n];
-        for (int i = 0; i < n; i++)
+        int[] tris;
+        // Where points lie close together a wide bevel would fold the face over itself, so it is made narrower until it fits.
+        for (; ; bevel *= 0.6f)
         {
-            Vector2 p = Out(outline[(i + n - 1) % n], outline[i]), q = Out(outline[i], outline[(i + 1) % n]);
-            var mid = (p + q).Normalized();
-            inner[i] = outline[i] - mid * bevel / Mathf.Max(0.5f, mid.Dot(q));
+            for (int i = 0; i < n; i++)
+            {
+                Vector2 p = Out(outline[(i + n - 1) % n], outline[i]), q = Out(outline[i], outline[(i + 1) % n]);
+                var mid = (p + q).Normalized();
+                inner[i] = outline[i] - mid * bevel / Mathf.Max(0.5f, mid.Dot(q));
+            }
+            tris = Geometry2D.TriangulatePolygon(inner);
+            bool folded = Enumerable.Range(0, n).Any(i => (inner[(i + 1) % n] - inner[i]).Dot(outline[(i + 1) % n] - outline[i]) <= 0);
+            if (tris.Length > 0 && !folded || bevel < 0.0002f) break;
         }
         float h = thick / 2;
-        var tris = Geometry2D.TriangulatePolygon(inner);
         foreach (int side in new[] { -1, 1 })
         {
             var ids = inner.Select(p => Dot(new(x + h * side, p.Y, p.X), new(side, 0, 0))).ToArray();

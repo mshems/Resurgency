@@ -401,7 +401,7 @@ public partial class Gallery(Main game) : Node
         state.Grounded = true;
         async Task Take(string name, float aim = 0, float lowered = 0, float reload = 0, float away = 0, float blocked = 0, float pace = 0, float stride = 0, float fired = 0, bool empty = false, float lean = 0)
         {
-            if (!name.Contains(only)) return;
+            if (only != "" && !only.Split(',').Any(name.Contains)) return;
             var arms = Arms.Fresh(kit);
             var g = arms.Primary;
             (g.Aim, g.Lowered, g.Away, g.Blocked) = (aim, lowered, away, blocked);
@@ -431,6 +431,31 @@ public partial class Gallery(Main game) : Node
         foreach (float at in new[] { 0.17f, 0.22f, 0.3f, 0.7f, 0.77f, 0.815f, 0.84f, 0.91f }) await Take($"2empty{at:0.00}", reload: at, empty: true);
     }
 
+    /// <summary>Every long weapon and the pistol side by side, from both sides and from the front.</summary>
+    async Task Guns(Camera3D eye, Node3D place, Rules rules, string folder)
+    {
+        Bare(place);
+        string[] kits = ["loadout.rifleman", "loadout.quiet", "my:weapon.brack_rifle,ammo.heavy_rifle_ball;weapon.wren_pistol,ammo.pistol_ball;armor.plate;", "loadout.marksman", "loadout.pointman", "loadout.raider", "loadout.gunner"];
+        var middle = new Vector3(200, 30, 200);
+        var all = kits.Select(k => rules.KitOrFirst(k)).Append(rules.KitOrFirst(kits[0]).Sidearm!).ToArray();
+        for (int i = 0; i < all.Length; i++)
+        {
+            var model = new GunModel(all[i]);
+            place.AddChild(model);
+            // Lying along X, two to a row.
+            model.Transform = new(new Basis(Vector3.Up, Mathf.Pi / 2), middle + new Vector3(i % 2 * 1.05f - 0.52f, 0.52f - i / 2 * 0.33f, 0));
+        }
+        eye.Fov = 30;
+        eye.AddChild(new DirectionalLight3D { RotationDegrees = new(-35, 30, 0), LightEnergy = 1.2f });
+        foreach (var (name, from) in new[] { ("left", new Vector3(-0.3f, 0.35f, 3)), ("right", new Vector3(0.3f, 0.35f, -3)), ("front", new Vector3(-2.2f, 0.5f, 1.8f)) })
+        {
+            eye.Position = middle + from;
+            eye.LookAt(middle + new Vector3(0, 0, 0));
+            for (int i = 0; i < 3; i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            GetViewport().GetTexture().GetImage().SavePng($"{folder}/guns_{name}.png");
+        }
+    }
+
     async Task Run()
     {
         var args = OS.GetCmdlineUserArgs();
@@ -452,6 +477,7 @@ public partial class Gallery(Main game) : Node
         gun.Rebuild(kit, Figure.Cloth(1));
         if (args.Contains("--tour")) { await Tour(eye, place, kit, rules); return; }
         if (Array.IndexOf(args, "--moves") is >= 0 and var shot) { await Moves(eye, place, gun, kit, rules, args[shot + 1]); return; }
+        if (args.Contains("--guns")) { gun.Visible = false; await Guns(eye, place, rules, folder); return; }
         if (args.Contains("--hands")) { await Hands(eye, gun, kit, rules, folder, only); return; }
         foreach (var scene in Scenes)
         {

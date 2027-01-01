@@ -21,6 +21,8 @@ public partial class GunModel : Node3D
     readonly Node3D _bolt = new();
     readonly MeshInstance3D _flash;
     public Node3D Magazine { get; } = new();
+    /// <summary>Has a scope, which the eye goes closer to than to open sights.</summary>
+    public bool Scoped { get; }
     public float Muzzle { get; private set; }
     /// <summary>Back end of the weapon.</summary>
     public float Butt { get; private set; }
@@ -51,7 +53,7 @@ public partial class GunModel : Node3D
         }
         if (style is null && fitted.Contains(Fitting.Grip)) Part(new(0, -0.12f, Guard.Z - 0.03f), new(0.028f, 0.085f, 0.03f), Metal);
         if (fitted.Contains(Fitting.Dot)) DotSight();
-        if (fitted.Contains(Fitting.Scope)) Scope();
+        if (Scoped = fitted.Contains(Fitting.Scope)) Scope();
         _flash = new MeshInstance3D
         {
             Position = new(0, bore, Muzzle - 0.05f), Visible = false, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,

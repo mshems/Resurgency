@@ -103,10 +103,14 @@ public sealed class WeaponStats
 
 public enum Shape { Rifle, Pistol }
 
+/// <summary>Which family a long weapon looks like.</summary>
+public enum Make { Carbine, Battle, Marksman, Shotgun, Compact, Belt }
+
 /// <summary>How the placeholder model is drawn. Changes nothing about how the weapon works.</summary>
 public sealed class LookStats
 {
     public Shape Shape { get; init; }
+    public Make Make { get; init; }
     [Limits(0, 600)] public float GuardMm { get; init; } = 230;
     [Limits(0, 400)] public float StockMm { get; init; } = 160;
     [Limits(20, 400)] public float MagazineMm { get; init; } = 140;

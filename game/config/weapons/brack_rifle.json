@@ -17,7 +17,7 @@
   "hip_spread_deg": 1.2,
   "loudness": 1.15,
   "recoil": { "pitch_deg": 1.35, "yaw_deg": 0.5, "kick_back_m": 0.048 },
-  "look": { "guard_mm": 260, "stock_mm": 200, "magazine_mm": 120, "tint": "5f4d3a" },
+  "look": { "make": "battle", "guard_mm": 260, "stock_mm": 200, "magazine_mm": 120, "tint": "5f4d3a" },
   "slots": {
     "muzzle": ["thread.heavy"],
     "sight": ["mount.sight"],
