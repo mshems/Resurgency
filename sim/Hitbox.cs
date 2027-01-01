@@ -182,7 +182,8 @@ public static class Hitbox
         // The weapon rides with the chest, less so when it is held to the eye.
         var at = body.Rest + body.Sway * (1 - 0.35f * aim) + hold;
         // Not aimed, the weapon is carried by the chest and goes where it goes: leaning, twisting and bouncing with every step.
-        float carried = (1 - aim) * (1 - body.Tip);
+        // Bent low, the chest folds over the knees and the arms keep the weapon level instead of pointing it at the ground.
+        float carried = (1 - aim) * (1 - body.Tip) * (1 - 0.85f * body.Bent);
         if (carried > 0)
         {
             var ride = Quaternion.Slerp(Quaternion.Identity, body.Ride, carried * 0.75f);
@@ -316,6 +317,8 @@ public static class Hitbox
     {
         /// <summary>From standing or crouching to lying down.</summary>
         public readonly float Tip;
+        /// <summary>How far down from standing to crouching.</summary>
+        public float Bent => _bent;
         public readonly Vector3 Head, Neck, Hip, Spine;
         /// <summary>Where the chest is when nothing moves it, and how far the clip has moved it from there.</summary>
         public readonly Vector3 Rest, Sway;
@@ -360,7 +363,7 @@ public static class Hitbox
             var push = Vector3.Transform(new Vector3(p.Steps.Push.X, 0, p.Steps.Push.Y), Quaternion.Conjugate(Facing)) * up * (1 - 0.6f * Smooth(p.Aim));
             // Nobody with a weapon up bends over it the way someone does who throws themselves into a run.
             float most = float.Lerp(0.55f, 0.2f, Smooth(p.Aim)), bow = most * MathF.Tanh(MathF.Atan2(-spine.Z, spine.Y) / most) * (0.35f + 0.65f * move);
-            float ahead = _braced - push.Z + float.Lerp(bow * (0.92f - 0.45f * Smooth(p.Aim)) + 0.1f * Smooth(p.Aim), float.Lerp(0.5f, 0.98f + 0.2f * bow, move), bent) + (-0.1f * wound + 0.32f * thrown) * (1 - done), over = 0.16f * MathF.Tanh(spine.X * 0.7f / 0.16f) * (0.35f + 0.65f * move) + push.X;
+            float ahead = _braced - push.Z + float.Lerp(bow * (0.92f - 0.45f * Smooth(p.Aim)) + 0.1f * Smooth(p.Aim), float.Lerp(0.5f, 0.78f + 0.2f * bow, move), bent) + (-0.1f * wound + 0.32f * thrown) * (1 - done), over = 0.16f * MathF.Tanh(spine.X * 0.7f / 0.16f) * (0.35f + 0.65f * move) + push.X;
             // Leaning round a corner slides the head and chest sideways, matching the camera.
             float lean = p.Lean * m.LeanOffsetM * (1 - Tip), roll = MathF.Atan2(lean * 0.65f, Back);
             // The head follows how the hips rise, sink and sway, so far as the view from it allows.
