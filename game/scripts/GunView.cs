@@ -574,20 +574,22 @@ public partial class GunView : Node3D
             ready += new Vector3(Mathf.Sin(_time * 5.1f), Mathf.Sin(_time * 3.7f + 1), 0) * (0.0025f * Between(r, 0.9f, 1));
             (_rightAt, _rightTurn) = u > 0 ? ((Toss ? Lob : Hurl)[u], Eulers((Toss ? LobTurns : HurlTurns)[u])) : (ready, readyTurn);
             // The left hand takes the ring, tears it out, and then points the way for a full throw.
-            var ring = ready + new Basis(readyTurn) * new Vector3(-0.034f, 0.062f, -0.012f);
+            var body = new Transform3D(new Basis(readyTurn) * new Basis(new Vector3(0, 0, 1), -0.25f), ready + new Basis(readyTurn) * new Vector3(-0.002f, 0.028f, -0.012f));
+            var ring = body * Thrown.Ring;
             float to = Between(r, 0.1f, 0.4f), torn = Between(r, 0.52f, 0.64f), out_ = Between(r, 0.7f, 1) * (1 - Between(u, 0, 0.5f));
-            _leftAt = leftGoes.Lerp(ring + new Vector3(-0.03f, 0.012f, 0.012f), to) + new Vector3(-0.1f, -0.055f, 0.05f) * torn;
+            _leftAt = leftGoes.Lerp(ring - new Basis(AtRing) * Tips, to) + new Vector3(-0.1f, -0.055f, 0.05f) * torn;
             _leftAt = _leftAt.Lerp(Toss ? new(-0.14f, -0.24f, -0.33f) : new(-0.11f, -0.17f, -0.47f), out_).Lerp(new(-0.2f, -0.36f, -0.14f), Between(u, 0.1f, 0.7f));
             _leftTurn = leftTurns.Slerp(AtRing, to).Slerp(Toss ? AtRing : Pointing, out_);
             (close, open, _pinch) = (0, Toss ? 0 : out_ * 0.9f, During(r, 0.3f, 0.4f, 0.7f, 0.85f));
             _spread = Between(u, 0.1f, 0.3f);
             if (_grenade is not null && _ring is not null)
             {
-                _grenade.Transform = new(new Basis(readyTurn) * new Basis(new Vector3(0, 0, 1), -0.25f), ready + new Basis(readyTurn) * new Vector3(0, 0.045f, -0.01f));
-                // Out of the fuse it goes with the hand, until the hand opens.
-                var pin = _grenade.Transform.AffineInverse() * new Transform3D(new Basis(_leftTurn) * new Basis(Vector3.Up, 1.4f), _leftAt + new Basis(_leftTurn) * new Vector3(0.03f, -0.012f, -0.012f));
-                _ring.Transform = torn > 0 ? pin : new(new Basis(Vector3.Up, 1.4f), new(-0.034f, 0.017f, 0));
-                _ring.Visible = out_ < 0.5f;
+                _grenade.Transform = body;
+                // Out of the fuse it goes with the hand, and falls when the hand opens.
+                float fallen = Between(r, 0.72f, 0.95f);
+                var pin = _grenade.Transform.AffineInverse() * new Transform3D(Basis.Identity, new(0, -0.45f * fallen * fallen, 0)) * new Transform3D(new Basis(_leftTurn) * new Basis(Vector3.Up, 1.4f), _leftAt + new Basis(_leftTurn) * (Tips + new Vector3(0.006f, 0, -0.006f)));
+                _ring.Transform = torn > 0 ? pin : new(new Basis(Vector3.Up, 1.4f), Thrown.Ring);
+                _ring.Visible = fallen < 1;
             }
             if (!_pulled && r >= 0.58f) { _pulled = true; _jolt.Push(new(0.002f, 0.004f, 0.003f)); }
             if (!_let && u > 0) { _let = true; _head.Push(Toss ? new(0.006f, 0.004f, 0) : new(-0.02f, 0.022f, 0.012f)); _jolt.Push(Toss ? default : new(-0.006f, 0.004f, 0.004f)); }
@@ -614,7 +616,7 @@ public partial class GunView : Node3D
         Fingers(5, close, open, _pinch);
         // The forefinger leaves the trigger to press the magazine catch.
         float press = reload > 0 && !_model.Belted ? 0.8f * During(reload, 0.14f, 0.175f, 0.2f, 0.25f) : 0;
-        Fingers(2, free > 0.5f ? 0 : _flashLeft > 0 ? 1 : Mathf.Max(press, Mathf.Max(0, _bolt)), _spread * free);
+        Fingers(2, free > 0.5f ? 0 : _flashLeft > 0 ? 1 : Mathf.Max(press, Mathf.Max(0, _bolt)), _spread * free, Throw > 0 ? free * (1 - _spread) : 0);
         Arm(0, new(0.2f, -0.24f - 0.02f * aim, 0.12f), right.Lerp(_rightAt, free), new(0.55f, -1, 0.1f), new(rightTurn.Slerp(_rightTurn, free)));
         Arm(3, new Vector3(-0.2f, -0.26f, 0.06f) + new Vector3(-0.04f, -0.02f, 0) * _elbow, off.Lerp(_leftAt, leftFree), new Vector3(-0.5f, -1, 0.1f).Lerp(new(-1, -0.42f, 0.3f), _elbow), new(offTurn.Slerp(_leftTurn, leftFree)));
     }
@@ -672,6 +674,8 @@ public partial class GunView : Node3D
     static readonly Track HurlTurns = new((0, new(1.15f, 0.15f, -0.35f)), (0.16f, new(0.75f, 0.1f, -0.3f)), (0.32f, new(0.05f, 0.1f, -0.2f)), (0.55f, new(-0.7f, 0.25f, 0)), (1, new(-1.2f, 0.35f, 0.1f)));
     static readonly Track Lob = new((0, Under.At), (0.2f, new(0.19f, -0.27f, -0.42f)), (0.4f, new(0.15f, -0.13f, -0.6f)), (0.65f, new(0.14f, -0.1f, -0.62f)), (1, new(0.18f, -0.46f, -0.3f)));
     static readonly Track LobTurns = new((0, new(-0.6f, 0, 0.1f)), (0.2f, new(-0.2f, 0, 0.1f)), (0.4f, new(0.55f, 0, 0.1f)), (0.65f, new(0.6f, 0, 0.1f)), (1, new(-0.3f, 0, 0)));
+    // Where the thumb and forefinger of the left hand meet, in the hand's own space.
+    static readonly Vector3 Tips = new(0.012f, 0.03f, -0.034f);
     static readonly Quaternion AtRing = Facing(new(0.9f, 0.1f, -0.4f), new(0.1f, 0.3f, 0.95f)), Pointing = Facing(new(0.15f, 0.25f, -0.95f), new(0.9f, -0.3f, 0.1f));
     // A long gun off its sling: hanging muzzle down across the body, swung up and out, then seated.
     static readonly Track Sling = new((0, new(-0.09f, -0.34f, 0.08f)), (0.35f, new(-0.045f, -0.15f, 0.07f)), (0.65f, new(-0.012f, -0.04f, 0.05f)), (0.85f, new(0, 0.006f, 0.02f)), (1, default));

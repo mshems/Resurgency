@@ -299,7 +299,7 @@ public partial class Gallery(Main game) : Node
             if (result.Thrown > 0)
             {
                 var stats = kit.Grenades[result.Thrown - 1].Stats;
-                var shown = Thrown.Model(stats);
+                var shown = Thrown.Model(stats, true);
                 place.AddChild(shown);
                 flying.Add((new Grenade("", stats, result.ThrowFrom, result.ThrowVelocity), shown));
             }
