@@ -53,7 +53,7 @@ public struct Steps
     static float Smooth(float t) => t * t * (3 - 2 * t);
 
     /// <summary>How much faster than recorded steps are taken. People who go faster mostly take longer steps, and only a little quicker ones: hurrying a slow recording along turns it into a shuffle.</summary>
-    public static float Quicker(float speed, float recorded) => recorded < 0.2f ? 1.1f : Math.Clamp(MathF.Pow(speed / recorded, 0.2f), 0.85f, 1.3f);
+    public static float Quicker(float speed, float recorded) => recorded < 0.2f ? 1.1f : Math.Clamp(1.07f * MathF.Pow(speed / recorded, 0.2f), 0.9f, 1.4f);
 
     /// <summary>Whether a foot came down since the walk cycle stood at <paramref name="before"/>, as seen from outside.</summary>
     public static bool Landed(float before, in Pose now)
@@ -236,7 +236,7 @@ public sealed class Walker
     // As recorded: tools/make_moves.py prints them.
     static readonly float[]
         Walking = [-40, 6, -52, -57, -38, 5, -52, -42], Running = [-37, 11, -59, -55, -25, 21, -67, -45],
-        Sprinting = [-4, 28, -59, -55, -25, 21, -67, -35], Crouching = [-27, 2, -75, -55, -29, 3, -74, -41];
+        Sprinting = [-1, 28, -59, -55, -25, 21, -67, -35], Crouching = [-27, 2, -75, -55, -29, 3, -74, -41];
     int _eighth;
 
     /// <summary>Where the hips face from the aim to go this way.</summary>
@@ -333,6 +333,10 @@ public sealed class Walker
         float steady = moving ? Math.Clamp(1.5f - (wanted - going).Length() * 1.5f, 0, 1) * Math.Clamp(1.5f - MathF.Abs(_spin), 0, 1) : 0;
         bool ended = Moves.After(now, 0.12f) is null || Moves.IsLow((int)now) != low;
         var (frame, off, stay) = Moves.Find((int)now, traits, low, steady);
+        int meant = moving ? Moves.Going(frame, _eighth) : frame;
+        // Already in a loop, but one that goes another way.
+        if (meant != frame && Moves.IsSteady((int)now) && Moves.Of(meant) != take) off = 0;
+        frame = meant;
         if (Moves.Of(frame) == take && MathF.Abs(frame - now) < 7) return;
         if (!ended && off > stay * 0.82f - 0.05f) return;
         Show(frame + 0.001f);

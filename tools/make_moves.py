@@ -4,7 +4,8 @@ Usage: python tools/make_moves.py cmu_2020_dfe3e9e0.h5 sim/moves.bin FOLDER_OF_J
 The recordings are from the Carnegie Mellon motion capture database, mocap.cs.cmu.edu, as fitted to one skeleton by DeepMind's dm_control:
 https://storage.googleapis.com/dm_control/cmu_2020_dfe3e9e0.h5.
 The folder holds Mixamo's Rifle 8-Way Locomotion Pack, downloaded as .fbx and read by tools/read_fbx.gd: every steady walk, run, sprint
-and crouch, and standing and kneeling, with a rifle in the hands. Needs numpy and h5py. Arms are left out, since they hold weapons; sim/Moves.cs and sim/Hitbox.cs read the result and do the rest."""
+and crouch, and standing and kneeling, with a rifle in the hands. Sprinting straight ahead is a bought recording, one stride of which
+tools/read_bvh.py puts in the same folder as "bought sprint forward.json". Needs numpy and h5py. Arms are left out, since they hold weapons; sim/Moves.cs and sim/Hitbox.cs read the result and do the rest."""
 import json, struct, sys
 import h5py
 import numpy as np
@@ -286,7 +287,7 @@ def rifle(name, fast=0, calmer=1.0):
 
 WAYS = [("forward", 1), ("forward left", 0.95), ("forward right", 0.95), ("left", 0.9), ("right", 0.9), ("backward", 0.75), ("backward left", 0.82), ("backward right", 0.82)]
 tall_loops = [rifle(f"{gait} {way}", speed * share, calmer=calmer) for gait, speed, calmer in (("walk", 2.0, 1), ("run", 4.2, 0.85)) for way, share in WAYS]
-tall_loops += [rifle(f"sprint {way}", 6.0 * share, calmer=0.9) for way, share in WAYS[:3]]
+tall_loops += [rifle("bought sprint forward", 6.0)] + [rifle(f"sprint {way}", 6.0 * share, calmer=0.9) for way, share in WAYS[1:3]]
 low_loops = [rifle(f"walk crouching {way}", 1.8 * share, calmer=1.15) for way, share in WAYS]
 print(len(tall_loops), "loops standing and", len(low_loops), "bent low")
 
