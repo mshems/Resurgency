@@ -38,7 +38,7 @@ public sealed class Model
             var m = all[name] = new() { At = new Vector3[points], Out = new Vector3[points], Lay = new Vector2[points], Order = new int[corners] };
             for (int i = 0; i < points; i++) m.At[i] = new(data.ReadSingle(), data.ReadSingle(), data.ReadSingle());
             // Arms hang beside the back and keep their length.
-            if (name is "clothes" or "boots")
+            if (name is "jacket" or "trousers" or "boots")
                 for (int i = 0; i < points; i++)
                 {
                     var p = m.At[i];
