@@ -393,6 +393,8 @@ tall_loops.append(timed(stride("Jog_Fwd_Loop", 1.15), 0.825))
 back = stride("Jog_Fwd_Loop", 0.75)[::-1].copy()
 back[:, 3:6] = unit(back[:, 3:6] * [1, 1, 0.3])
 back[:, [16, 26]] *= 0.5
+back[:, [15, 25]] *= 0.7
+back[:, 1] += 0.06
 back[:, 35] *= -0.5
 back[:, 37] = (1 - back[:, 37]) % 1
 tall_loops.append(timed(back, 0.69))
