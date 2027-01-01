@@ -255,6 +255,8 @@ public partial class Gallery(Main game) : Node
             (30, new()), (31.4f, new() { Stance = Stance.Prone }), (33.6f, new() { Stance = Stance.Prone, Forward = 1 }), (34.6f, new() { Stance = Stance.Prone, Aim = true }), (36, new()), (36.05f, new() { Reload = true }), (36.1f + kit.Weapon.ReloadTimeS, new()),
         ];
         bool over = OS.GetCmdlineUserArgs().Contains("--vault");
+        bool pistol = OS.GetCmdlineUserArgs().Contains("--sidearm");
+        if (pistol) acts = [(1.6f, new() { Weapon = 2 }), (1.8f, new() { Weapon = 2, Reload = true }), (5, new() { Weapon = 2 }), (5.2f, new() { Weapon = 2, Reload = true }), (8, new() { Weapon = 2 })];
         if (over)
         {
             // A low wall ahead, walked up to and gone over.
@@ -282,6 +284,8 @@ public partial class Gallery(Main game) : Node
             (kick, yaw, pitch) = (kick - now, yaw + now.X, pitch + now.Y);
             (c.Yaw, c.Pitch) = (yaw, pitch);
             if (t is > 15.4f and < 15.5f) arms.Primary.Rounds = 0;
+            if (pistol && t is > 1.4f and < 1.5f) arms.Sidearm.Rounds = 0;
+            if (pistol && t is > 4.7f and < 4.8f) arms.Sidearm.Rounds = 5;
             // One press for each pistol round.
             if (c.Weapon == 2 && c.Fire) c.Fire = shots++ % 12 < 6;
             Movement.Step(ref state, c, kit.Movement, kit.CarriedKg, world, dt);
@@ -584,7 +588,7 @@ public partial class Gallery(Main game) : Node
         foreach (float at in new[] { 0.9f, 0.7f, 0.5f, 0.3f, 0.15f }) await Take($"5draw{at:0.00}", away: at, rising: true);
         foreach (float at in new[] { 0.08f, 0.16f, 0.25f, 0.35f, 0.5f, 0.65f, 0.75f, 0.85f, 0.95f }) await Take($"6vault{at:0.00}", vault: at);
         foreach (float at in new[] { 0.05f, 0.11f, 0.14f, 0.17f, 0.22f, 0.27f, 0.35f, 0.43f, 0.5f, 0.56f, 0.6f, 0.65f, 0.69f, 0.73f, 0.77f, 0.8f, 0.9f }) await Take($"1reload{at:0.00}", reload: at);
-        foreach (float at in new[] { 0.17f, 0.22f, 0.3f, 0.7f, 0.77f, 0.815f, 0.84f, 0.87f, 0.91f }) await Take($"2empty{at:0.00}", reload: at, empty: true);
+        foreach (float at in new[] { 0.05f, 0.1f, 0.17f, 0.22f, 0.3f, 0.4f, 0.47f, 0.53f, 0.58f, 0.64f, 0.7f, 0.77f, 0.815f, 0.84f, 0.87f, 0.91f, 0.95f }) await Take($"2empty{at:0.00}", reload: at, empty: true);
     }
 
     /// <summary>Every long weapon and the pistol side by side, from both sides and from the front.</summary>

@@ -328,6 +328,14 @@ public partial class GunView : Node3D
             turned += new Vector3(-0.045f + Mathf.Sin(_time * 2.6f) * 0.012f, Mathf.Sin(_time * 1.9f + 2) * 0.014f, Mathf.Sin(_time * 1.6f + 1) * 0.022f) * alone;
         }
         PlayReload(reload, g.Rounds);
+        if (reload > 0 && _small && PistolReload is { } clip)
+        {
+            // A pistol goes the way an animator took it, up into the view and not so steeply, since the eye here does not look down at it.
+            var hands = clip[Share(reload)];
+            float up = Mathf.Clamp(hands.Moved.Z / 0.186f, 0, 1);
+            turned = new Basis(Quaternion.Identity.Slerp(hands.Turned, 0.8f)).GetEuler();
+            moved = new Vector3(-0.045f * up, 0.045f * up + hands.Moved.Y, hands.Moved.Z * 0.1f) + _model.Grip - Basis.FromEuler(turned) * _model.Grip;
+        }
 
         // The head follows the work: it tips toward the magazine, rolls with a run and leans into a sidestep.
         _tilt = Mathf.Lerp(_tilt, -0.0035f * across * (1 - aim * 0.6f), 1 - Mathf.Exp(-dt * 7));
@@ -435,6 +443,13 @@ public partial class GunView : Node3D
     static readonly Track HeadTurns = new((0, default), (0.12f, new(-0.008f, 0.006f, 0.014f)), (0.2f, new(-0.014f, 0.01f, 0.02f)), (0.33f, new(-0.02f, 0.018f, 0.028f)), (0.5f, new(-0.01f, 0.01f, 0.016f)),
         (0.59f, new(-0.006f, 0.006f, 0.01f)), (0.64f, new(0.004f, 0.002f, 0.004f)), (0.8f, new(-0.002f, -0.002f, -0.006f)), (1, default));
 
+    static readonly Clip? PistolReload = Clip.Named("pistol_reload");
+
+    /// <summary>Where the clip is at this share of a reload: its magazine leaves and goes home when the game's does, and an empty one stays up until the slide is home.</summary>
+    float Share(float reload) => (_empty ? EmptyTiming : Timing)[reload].X;
+    static readonly Track Timing = new((0, default), (0.2f, new(0.2f, 0, 0)), (0.34f, new(0.3f, 0, 0)), (0.6f, new(0.56f, 0, 0)), (0.7f, new(0.68f, 0, 0)), (0.86f, new(0.84f, 0, 0)), (1, new(1, 0, 0))),
+        EmptyTiming = new((0, default), (0.2f, new(0.2f, 0, 0)), (0.34f, new(0.3f, 0, 0)), (0.6f, new(0.56f, 0, 0)), (0.83f, new(0.71f, 0, 0)), (0.93f, new(0.86f, 0, 0)), (1, new(1, 0, 0)));
+
     // The gun through a reload: how far it moves and how far it turns. An empty one stays up at the end for the bolt to be sent home.
     static readonly Track FullMoves = new((0, default), (0.11f, new(-0.062f, 0.066f, -0.08f)), (0.17f, new(-0.06f, 0.07f, -0.085f)), (0.21f, new(-0.058f, 0.05f, -0.08f)),
         (0.3f, new(-0.046f, 0.058f, -0.062f)), (0.4f, new(-0.05f, 0.05f, -0.06f)), (0.52f, new(-0.064f, 0.066f, -0.082f)), (0.585f, new(-0.064f, 0.058f, -0.082f)), (0.61f, new(-0.062f, 0.08f, -0.084f)),
@@ -502,15 +517,17 @@ public partial class GunView : Node3D
                 left = left.Lerp(_model.Guard, back) + new Vector3(-0.02f, -0.02f, 0) * Mathf.Sin(back * Mathf.Pi);
                 turn = turn.Slerp(AtBolt, over).Slerp(rest, back);
                 open = During(reload, 0.7f, 0.75f, 0.88f, 0.95f);
-                if (_small)
+                if (_small && PistolReload is { } clip)
                 {
-                    // A pistol's slide is taken over the top, drawn back the last of its way and let go.
-                    float pulled = During(reload, 0.775f, 0.812f, 0.82f, 0.845f);
-                    left = _model.Well + Fetch[reload];
-                    left = left.Lerp(_model.Handle + new Vector3(0.004f, 0.016f, 0.03f), over) + new Vector3(0, 0.03f, 0.02f) * Mathf.Sin(over * Mathf.Pi) + new Vector3(0, 0, 0.022f) * pulled;
-                    left = left.Lerp(_model.Guard, back) + new Vector3(-0.03f, -0.01f, 0.02f) * Mathf.Sin(back * Mathf.Pi);
-                    turn = turn.Slerp(OverSlide, over * (1 - back)).Slerp(rest, back);
-                    (open, rack, _elbow) = (0, pulled, 0.35f * over * (1 - back));
+                    // The magazine falls by itself, so the hand goes straight down for the next and brings it to this pistol's own well.
+                    // Then it closes round the grip again, and its thumb lets the slide go before the pistol comes down.
+                    var (start, home, now) = (clip[0], clip[0.56f], clip[reload < 0.66f ? Share(reload) : Mathf.Lerp(Share(0.66f), 0.96f, Between(reload, 0.66f, 0.79f))]);
+                    float meet = Between(reload, 0.36f, 0.56f) * (1 - Between(reload, 0.66f, 0.77f));
+                    left = _model.Guard + (now.Left - start.Left) + (_model.Well - _model.Guard - (home.Left - start.Left)) * meet;
+                    left += new Vector3(-0.02f, 0, 0) * During(reload, 0.64f, 0.71f, 0.72f, 0.79f);
+                    turn = (now.LeftTurned * rest).Slerp(AtMagazine, meet);
+                    // With the pistol rolled over, the forearm has to come in from the side to stay in line with the hand.
+                    (open, _elbow) = (0, 0.7f * During(reload, 0.64f, 0.74f, 0.84f, 0.96f));
                 }
             }
             else
@@ -521,8 +538,7 @@ public partial class GunView : Node3D
                 open = During(reload, 0.7f, 0.74f, 0.79f, 0.85f);
             }
             float taken = _empty ? During(reload, 0.335f, 0.365f, 0.6f, 0.625f) : During(reload, 0.09f, 0.12f, 0.32f, 0.335f) + During(reload, 0.35f, 0.37f, 0.6f, 0.625f);
-            if (_small && _empty) taken = Mathf.Max(taken, During(reload, 0.745f, 0.775f, 0.82f, 0.85f));
-            close = Mathf.Max(close * Mathf.Max(1 - Between(reload, 0.015f, 0.05f), Between(reload, _empty ? 0.9f : 0.78f, _empty ? 0.97f : 0.86f)), taken);
+            close = Mathf.Max(close * Mathf.Max(1 - Between(reload, 0.015f, 0.05f), Between(reload, _small && _empty ? 0.72f : _empty ? 0.9f : 0.78f, _small && _empty ? 0.79f : _empty ? 0.97f : 0.86f)), taken);
             open = Mathf.Max(open, Between(reload, 0.015f, 0.04f) * (1 - taken) * (1 - Between(reload, 0.65f, 0.72f)));
             // The magazine is in the hand from the moment it is out until it is home. One from an empty gun is left to fall.
             if (reload is > 0.18f and < 0.6f)
@@ -628,7 +644,6 @@ public partial class GunView : Node3D
     }
 
     static readonly Quaternion OnWall = Facing(new(0.3f, 0.05f, -0.95f), new(0, -1, 0));
-    static readonly Quaternion OverSlide = Facing(new(0.9f, -0.25f, -0.3f), new(0.2f, -0.9f, 0.35f));
     static readonly Quaternion OnTop = Facing(new(0.7f, 0.25f, -0.65f), new(0.35f, -0.9f, 0.2f));
     // A belt-fed gun through a reload: held level enough to see into the feed, rolled over for the box, and knocked down by the cover.
     static readonly Track BeltMoves = new((0, default), (0.07f, new(-0.03f, 0.04f, -0.02f)), (0.125f, new(-0.03f, 0.036f, -0.02f)), (0.14f, new(-0.03f, 0.046f, -0.022f)), (0.18f, new(-0.04f, 0.05f, -0.04f)), (0.23f, new(-0.05f, 0.06f, -0.06f)), (0.58f, new(-0.05f, 0.064f, -0.06f)), (0.605f, new(-0.05f, 0.076f, -0.06f)),
