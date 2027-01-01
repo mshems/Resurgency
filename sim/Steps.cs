@@ -58,7 +58,8 @@ public struct Steps
     {
         // About a quarter of a cycle after it passes under the body. Later going forward, where the heel reaches out, and earlier going back.
         var going = now.Velocity with { Y = 0 };
-        float lands = MathF.PI * (0.5f + 0.15f * Movement.Ahead(going, now.Yaw) * MathF.Min(1, going.Length() / 4));
+        // Ahead of the hips, that is: someone hurrying sideways has turned them that way and runs.
+        float lands = MathF.PI * (0.5f + 0.15f * Movement.Ahead(going, now.Yaw + now.Steps.Yaw) * MathF.Min(1, going.Length() / 4));
         // The cycle starts over at a full turn, which is no step of its own.
         float from = before - lands, by = MathF.IEEERemainder(now.Stride - before, MathF.Tau);
         return by > 0 && MathF.Floor(from / MathF.PI) != MathF.Floor((from + by) / MathF.PI);
