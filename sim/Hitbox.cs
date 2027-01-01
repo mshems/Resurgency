@@ -10,7 +10,7 @@ public struct Pose
     public float Aim, Lowered;        // 0 to 1, as in GunState
     public float Reload;              // progress, 0 when not reloading
     public float Stride;              // walk cycle, radians
-    public float Breath;              // radians; only ever set for drawing, and moves things by millimetres
+    public float Breath;              // radians; only ever set for drawing: breathing, shifting weight and looking about while standing
     public float Away;                // 1 with the weapon in hand all the way put away, while switching or throwing
     public float Throw;               // as in Arms
     public Vector3 Give;              // only ever set for drawing: how far a knock or a change of pace has thrown the chest, a few centimetres
@@ -368,7 +368,9 @@ public static class Hitbox
             // Leaning round a corner slides the head and chest sideways, matching the camera.
             float lean = p.Lean * m.LeanOffsetM * (1 - Tip), roll = MathF.Atan2(lean * 0.65f, Back);
             // The head follows how the hips rise, sink and sway, so far as the view from it allows.
-            var bob = new Vector3(_stand.Hips.X * 0.7f, float.Lerp(_stand.Hips.Y > 0 ? _stand.Hips.Y : -0.07f * MathF.Tanh(-_stand.Hips.Y / 0.07f), Math.Clamp(_stand.Hips.Y + 0.11f, -0.05f, 0.05f) * 0.7f * move, bent), _stand.Hips.Z * 0.5f) * up + new Vector3(MathF.Sin(p.Breath * 0.37f) * 0.006f, MathF.Sin(p.Breath) * 0.005f, 0) * _still;
+            var bob = new Vector3(_stand.Hips.X * 0.7f, float.Lerp(_stand.Hips.Y > 0 ? _stand.Hips.Y : -0.07f * MathF.Tanh(-_stand.Hips.Y / 0.07f), Math.Clamp(_stand.Hips.Y + 0.11f, -0.05f, 0.05f) * 0.7f * move, bent), _stand.Hips.Z * 0.5f) * up + new Vector3(MathF.Sin(p.Breath * 0.37f) * 0.006f + MathF.Tanh(1.8f * MathF.Sin(p.Breath * 0.083f + 0.7f)) * 0.022f, MathF.Sin(p.Breath) * 0.007f, 0) * _still;
+            // Nobody on watch stares straight ahead: the head goes from one thing to the next and rests there, and the shoulders follow a little. With the weapon up, eyes stay on the sights.
+            float watch = (0.38f * MathF.Tanh(2.2f * MathF.Sin(p.Breath * 0.19f)) + 0.16f * MathF.Sin(p.Breath * 0.071f + 2) + 0.05f * MathF.Sin(p.Breath * 0.53f)) * _still * (1 - Smooth(p.Aim)) * (p.Breath == 0 ? 0 : 1);
 
             // Crawling rolls the shoulders from one elbow to the other.
             float crawl = MathF.Sin(p.Stride) * Smooth(Tip) * MathF.Min(1, _speed / m.ProneSpeed);
@@ -379,7 +381,7 @@ public static class Hitbox
             swing = 0.26f * MathF.Tanh(swing / 0.26f);
             (Turned, Dipped) = (swing * up, dip * up);
             // A neck only turns so far: the chest stays within reach of where the head looks, except to throw.
-            float reach = 0.62f + 0.6f * Smooth(p.Throw * 6) * (1 - done), turned = blade * up + (swing * steady + hips * 0.3f + MathF.Sin(p.Breath * 0.37f + 1) * 0.02f * _still) * up + crawl * 0.2f;
+            float reach = 0.62f + 0.6f * Smooth(p.Throw * 6) * (1 - done), turned = blade * up + (swing * steady + hips * 0.3f + (MathF.Sin(p.Breath * 0.37f + 1) * 0.02f + watch * 0.22f) * _still) * up + crawl * 0.2f;
             var upright = Spin(reach * MathF.Tanh(turned / reach)) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.1f * MathF.Tanh(dip * steady * up / 0.1f));
             var tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -roll - over) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -float.Lerp(ahead, 77 * MathF.PI / 180, Smooth(Tip)));
             Chest = tilt * upright;
@@ -415,7 +417,7 @@ public static class Hitbox
             }
             // Eyes go down to the magazine well during a reload, and the cheek to the stock when aiming. Otherwise the head keeps level while the shoulders turn under it.
             float cheek = Smooth(p.Aim) * (p.Sidearm ? 0.3f : 1) * up;
-            Gaze = snap * Spin(swing * 0.15f * up - 0.05f * cheek) * Quaternion.Slerp(Quaternion.Identity, tilt, 0.12f * up) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -0.16f * cheek) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, p.Pitch * 0.5f - 0.1f * cheek - 0.34f * Smooth(MathF.Min(p.Reload, 1 - p.Reload) * 6) * up);
+            Gaze = snap * Spin(swing * 0.15f * up - 0.05f * cheek + watch * 0.78f) * Quaternion.Slerp(Quaternion.Identity, tilt, 0.12f * up) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -0.16f * cheek) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, p.Pitch * 0.5f - 0.1f * cheek - 0.34f * Smooth(MathF.Min(p.Reload, 1 - p.Reload) * 6) * up);
         }
 
         /// <summary>The recorded movement, turned from where its hips face, with its steps fitted to how fast and which way the body really goes.</summary>
