@@ -695,7 +695,7 @@ public partial class Main : Node3D
         if (result.Fired)
         {
             _gunView.Fired(Kit);
-            if (Style.Now is { } style) Effects.Case(this, _gunView.Gun, style);
+            if (Style.Now is { } style) Effects.Case(this, _gunView.Gun, style, Kit.Weapon.Look.Shape == Shape.Pistol);
             var from = Movement.Eye(_player, Kit.Movement, c.Yaw);
             _sounds.FiredByMe(Kit, from.G(), c.Yaw);
             if (_drawTrails) _trails.Pointing(from.G(), result.Direction.G());

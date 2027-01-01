@@ -228,7 +228,7 @@ public partial class Gallery(Main game) : Node
             kick += new Vector2(result.ViewKick.X, result.ViewKick.Y);
             var inHand = kit.Held(arms.Held);
             if (arms.Held != held) { held = arms.Held; gun.Rebuild(inHand, new("85826a")); }
-            if (result.Fired) { gun.Fired(inHand); Effects.Case(place, gun.Gun, Style.Now!); }
+            if (result.Fired) { gun.Fired(inHand); Effects.Case(place, gun.Gun, Style.Now!, inHand.Weapon.Look.Shape == Shape.Pistol); }
             var at = Movement.Eye(state, kit.Movement, yaw).G();
             (eye.Position, eye.Rotation) = (at, new(pitch, yaw, 0));
             gun.Show(arms.InHand, state, inHand, new(yaw, pitch), dt);
