@@ -68,6 +68,11 @@ public sealed class NavGrid
     readonly float _step;
     readonly int[] _region;         // places with the same number can reach each other
     readonly int _main;             // the largest of them
+    // Low walls to go over: from a place, where it comes down and how much further than a step that counts as.
+    readonly Dictionary<int, (int To, float Cost)[]> _over = [];
+    readonly HashSet<int> _landings = [];
+    /// <summary>How many metres of walking going over a wall is worth: nobody climbs one to save a few steps.</summary>
+    const float OverCost = 7;
     // Working space for Path, kept between searches. One grid must not be searched from two threads at once.
     readonly float[] _cost;
     readonly int[] _back, _reached, _done;
@@ -132,7 +137,29 @@ public sealed class NavGrid
             }
             if (size > most) (most, _main) = (size, regions);
         }
+        // A wall someone can go over is a way through, where it joins places that could be walked between anyway: it only ever saves the walk round.
+        var found = new List<(int, float)>();
+        for (int i = 0; i < count; i++)
+        {
+            found.Clear();
+            for (int k = 0; k < 4; k++)
+            {
+                var (dx, dz, _) = Ways[k];
+                if (Next(i, dx, dz) >= 0 || !Movement.VaultFrom(Place(i) + new Vector3(0, 0.02f, 0), MathF.Atan2(-dx, -dz), m, world, out var to, out _)) continue;
+                int down = Closest(to);
+                if (down < 0 || _region[down] != _region[i] || MathF.Abs(_height[down] - to.Y) > 0.3f || Vector2.Distance(FlatOf(down), new(to.X, to.Z)) > 0.6f) continue;
+                found.Add((down, Vector2.Distance(FlatOf(i), FlatOf(down)) / Cell + OverCost / Cell));
+                _landings.Add(down);
+            }
+            if (found.Count > 0) _over[i] = [.. found];
+        }
     }
+
+    /// <summary>How many walls there are to go over, counted from each side.</summary>
+    public int Walls => _over.Sum(o => o.Value.Length);
+
+    /// <summary>Whether this place on a path is where someone comes down after going over a wall.</summary>
+    public bool Landing(Vector3 at) => _landings.Count > 0 && Closest(at) is >= 0 and var place && _landings.Contains(place) && Vector3.DistanceSquared(Place(place), at) < 0.01f;
 
     public int Count => _height.Length;
     Vector2 Flat(int square) => _corner + new Vector2(square % _wide + 0.5f, square / _wide + 0.5f) * Cell;
@@ -189,7 +216,8 @@ public sealed class NavGrid
 
     /// <summary>Corner points from one place to another, or null when there is no way.</summary>
     /// <param name="watched">Places to stay out of where possible; they count as much further to walk.</param>
-    public List<Vector3>? Path(Vector3 from, Vector3 to, Func<Vector3, bool>? watched = null)
+    /// <param name="over">Whether the way may go over low walls.</param>
+    public List<Vector3>? Path(Vector3 from, Vector3 to, Func<Vector3, bool>? watched = null, bool over = true)
     {
         int start = Closest(from), goal = Closest(to);
         if (start < 0 || goal < 0) return null;
@@ -217,6 +245,13 @@ public sealed class NavGrid
                 (cost[next], back[next], _reached[next]) = (total, at, _search);
                 open.Enqueue(next, total + Vector2.Distance(FlatOf(next), end) / Cell * hurry);
             }
+            if (!over || !_over.TryGetValue(at, out var walls)) continue;
+            foreach (var (next, far) in walls)
+            {
+                if (_done[next] == _search || _reached[next] == _search && cost[next] <= cost[at] + far) continue;
+                (cost[next], back[next], _reached[next]) = (cost[at] + far, at, _search);
+                open.Enqueue(next, cost[at] + far + Vector2.Distance(FlatOf(next), end) / Cell * hurry);
+            }
         }
         if (_reached[goal] != _search) return null;
         var cells = new List<int> { goal };
@@ -227,6 +262,8 @@ public sealed class NavGrid
         for (int i = 0; i < cells.Count - 1;)
         {
             int j = Math.Min(cells.Count - 1, i + 40);
+            // Up to a wall and no further: the place before it and the place beyond it both stay on the path.
+            for (int k = i; k < j; k++) if (!Adjacent(cells[k], cells[k + 1])) { j = k > i ? k : k + 1; break; }
             while (j > i + 1 && !(Straight(cells[i], cells[j]) && (watched is null || j - i <= 6 || !watched(Place(cells[(i + j) / 2]))))) j--;
             path.Add(Place(cells[j]));
             i = j;
@@ -234,6 +271,8 @@ public sealed class NavGrid
         if (path.Count == 0) path.Add(Place(goal));
         return path;
     }
+
+    bool Adjacent(int a, int b) => Math.Abs(_square[a] % _wide - _square[b] % _wide) <= 1 && Math.Abs(_square[a] / _wide - _square[b] / _wide) <= 1;
 
     public static float Length(Vector3 from, List<Vector3> path)
     {
