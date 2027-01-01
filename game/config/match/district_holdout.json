@@ -20,7 +20,7 @@
     "respawns_per_hold": 2,
     "team_size": 4,
     "team_respawn_s": 25,
-    "bots": 6,
+    "bots": 5,
     "bots_per_extra_player": 3,
     "reinforcements": 0,
     "bot_respawn_s": 7,
