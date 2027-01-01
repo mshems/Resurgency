@@ -6,19 +6,14 @@ uniform vec3 dust : source_color = vec3(0.6, 0.5, 0.36);
 varying vec3 place;
 varying vec3 facing;
 varying mat3 spin;
-//SCOPED uniform vec4 lens = vec4(0.0);   // through a scope: where its glass is, and how wide
-//SCOPED varying vec3 from;
 
 void vertex() {
 	place = VERTEX;
 	facing = NORMAL;
 	spin = mat3(MODEL_MATRIX);
-//SCOPED 	from = (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz;
 }
 
 void fragment() {
-	// The glass shows what is beyond the weapon, not the weapon itself.
-//SCOPED 	if (lens.w > 0.0 && place.z < lens.z) { vec2 hit = mix(from.xy, place.xy, (from.z - lens.z) / max(from.z - place.z, 1e-4)); if (length(hit - lens.xy) < lens.w) discard; }
 	vec3 n = normalize(facing), a = abs(n), t = vec3(1, 0, 0), b = vec3(0, -1, 0);
 	vec2 uv = vec2(place.x, -place.y);
 	if (a.y > a.x && a.y > a.z) { uv = place.xz; b = vec3(0, 0, 1); }

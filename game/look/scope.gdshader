@@ -39,7 +39,7 @@ void fragment() {
 	ink = max(ink, line(mil.y, heavy, pixel) * smoothstep(12.0, 12.0 + pixel, a.x));
 	ink = max(ink, line(mil.x, heavy, pixel) * smoothstep(12.0, 12.0 + pixel, a.y) * below);
 	float spot = length(mil);
-	float lit = clamp((max(0.24, pixel * 1.1) - spot) / pixel + 0.5, 0.0, 1.0), halo = exp(-spot * spot * 1.6) * 0.35;
+	float lit = clamp((max(0.34, pixel * 1.3) - spot) / pixel + 0.5, 0.0, 1.0), halo = exp(-spot * spot * 1.6) * 0.35;
 	// The eye's own circle of light. Off centre it slides over the glass the other way.
 	vec2 off = -from.xy / radius * 2.6 + slip;
 	float shade = smoothstep(0.80, 1.03, length(at.xy / radius - off) + 0.0);
@@ -53,11 +53,11 @@ void fragment() {
 	vec3 clear = vec3(textureLod(screen, uv - bend, 0.0).r, textureLod(screen, uv - bend * 0.6, 0.0).g, textureLod(screen, uv - bend * 0.2, 0.0).b);
 	clear = mix(clear, clear * vec3(0.96, 1.0, 1.01), 0.7);
 	clear = mix(clear, vec3(0.004), ink * 0.94);
-	clear = mix(clear, mark * 1.3, lit);
+	clear = mix(clear, mark * 2.2, lit);
 	clear += mark * halo * 0.6;
 	clear = mix(clear, vec3(0.003, 0.003, 0.004), shade);
 	// A faint blue catch of light on the coating.
-	clear += vec3(0.02, 0.035, 0.07) * smoothstep(0.72, 0.97, r) * smoothstep(0.1, 0.9, dot(normalize(at.xy + vec2(1e-5)), vec2(-0.6, 0.8)));
+	clear += vec3(0.006, 0.01, 0.018) * smoothstep(0.72, 0.97, r) * smoothstep(0.1, 0.9, dot(normalize(at.xy + vec2(1e-5)), vec2(-0.6, 0.8)));
 
 	// Round the scope: soft and darker, more so further out.
 	float away = smoothstep(1.0, 1.25, r);

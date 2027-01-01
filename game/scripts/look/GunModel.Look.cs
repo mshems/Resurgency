@@ -340,18 +340,38 @@ public partial class GunModel
     /// <summary>Where a scope ends toward the eye, and how wide its glass is.</summary>
     public const float Eyepiece = 0.09f;
     const float LensRadius = 0.0225f;
-    static Shader? _seeThrough;
-    ShaderMaterial? _view, _cut;
+    static readonly Dictionary<Shader, Shader> SeenThrough = [];
+    ShaderMaterial? _view;
+    readonly List<ShaderMaterial> _cut = [];
 
-    /// <summary>For the weapon in the player's own hands: what is behind a scope's glass is left out while looking through it.</summary>
-    public void SeeThrough()
+    /// <summary>For the weapon in the player's own hands: what is between a scope's glass and the target is left out while looking through it, the weapon and the arms alike.</summary>
+    public void SeeThrough(IEnumerable<Node3D> arms)
     {
-        if (_view is null || Style.Now is not { } style) return;
-        _cut = (ShaderMaterial)style.Paint(Surface.Weapon, true).Duplicate();
-        _cut.Shader = _seeThrough ??= new Shader { Code = _cut.Shader.Code.Replace("//SCOPED ", "") };
-        foreach (var node in FindChildren("*", nameof(MeshInstance3D), true, false).Cast<MeshInstance3D>())
+        if (_view is null) return;
+        var done = new Dictionary<ShaderMaterial, ShaderMaterial>();
+        foreach (var node in arms.Append(this).SelectMany(n => n.FindChildren("*", nameof(MeshInstance3D), true, false)).Cast<MeshInstance3D>())
             for (int i = 0; i < node.Mesh.GetSurfaceCount(); i++)
-                if (node.MaterialOverride is null && node.Mesh.SurfaceGetMaterial(i) is ShaderMaterial m && m.Shader == GD.Load<Shader>("res://look/weapon.gdshader")) node.SetSurfaceOverrideMaterial(i, _cut);
+            {
+                if (node.MaterialOverride is not null || node.Mesh.SurfaceGetMaterial(i) is not ShaderMaterial plain) continue;
+                if (!done.TryGetValue(plain, out var cut))
+                {
+                    done[plain] = cut = (ShaderMaterial)plain.Duplicate();
+                    if (!SeenThrough.TryGetValue(plain.Shader, out var shader)) SeenThrough[plain.Shader] = shader = new Shader { Code = plain.Shader.Code.Replace("void fragment() {", """
+                        uniform vec3 lens_at;
+                        uniform vec3 lens_way;
+                        uniform float lens_wide = 0.0;
+                        void fragment() {
+                            if (lens_wide > 0.0) {
+                                vec3 ray = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz - CAMERA_POSITION_WORLD;
+                                float share = dot(lens_at - CAMERA_POSITION_WORLD, lens_way) / dot(ray, lens_way);
+                                if (share > 0.0 && share < 1.0 && length(CAMERA_POSITION_WORLD + ray * share - lens_at) < lens_wide) discard;
+                            }
+                        """) };
+                    cut.Shader = shader;
+                    _cut.Add(cut);
+                }
+                node.SetSurfaceOverrideMaterial(i, cut);
+            }
     }
 
     /// <summary>How settled the eye is behind the glass, and how far a shot has thrown it off, in lens widths.</summary>
@@ -359,6 +379,12 @@ public partial class GunModel
     {
         _view?.SetShaderParameter("aim", aim);
         _view?.SetShaderParameter("slip", slip);
-        _cut?.SetShaderParameter("lens", new Vector4(0, 0, Eyepiece, _reticle.Visible ? LensRadius : 0));
+        foreach (var cut in _cut)
+        {
+            cut.SetShaderParameter("lens_wide", _reticle.Visible ? LensRadius : 0);
+            if (!_reticle.Visible) continue;
+            cut.SetShaderParameter("lens_at", GlobalTransform * new Vector3(0, 0, Eyepiece));
+            cut.SetShaderParameter("lens_way", -GlobalBasis.Z);
+        }
     }
 }

@@ -89,7 +89,6 @@ public partial class GunView : Node3D
         _spent = null;
         foreach (var child in _gun.GetChildren()) { _gun.RemoveChild(child); child.QueueFree(); }
         _gun.AddChild(_model = new GunModel(kit));
-        _model.SeeThrough();
         _light.Position = new(0.1f, -0.05f, _model.Muzzle - 0.5f);
         for (int i = 0; i < 6; i++)
         {
@@ -103,6 +102,7 @@ public partial class GunView : Node3D
                 MaterialOverride = new StandardMaterial3D { AlbedoColor = i % 3 == 2 ? Glove : cloth.Darkened(0.3f), Roughness = 0.9f },
             });
         }
+        _model.SeeThrough(_arms);
     }
 
     /// <summary>How much the view moves with the body, 0 to 1. For people who get sick from it.</summary>
