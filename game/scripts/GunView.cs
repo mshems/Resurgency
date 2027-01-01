@@ -190,9 +190,9 @@ public partial class GunView : Node3D
         _twist.Push(new((_small ? 0.085f : 0.05f) * r.PitchDeg * strong, 0.03f * r.YawDeg * (_side + stray * 0.6f), 0.06f * _side * strong));
         _climb.Push(new(0.007f * r.PitchDeg, 0.004f * r.YawDeg * stray, 0.2f * r.KickBackM));
         _jolt.Push(new(0.0035f * r.PitchDeg * strong, 0.002f * stray, 0.006f * (_side > 0 ? 1 : -1) * r.PitchDeg * strong));
-        // It is over before the trigger can be pulled again, so the sights are back on what will be hit. Automatic fire has no room for it.
+        // It is over before the trigger can be pulled again, so the sights are back on what will be hit. Automatic fire only has room for a rattle.
         (_shot, _shotLasts) = (0, Mathf.Min(_small ? 0.24f : 0.3f, 57 / kit.Weapon.RoundsPerMinute));
-        _shotTurn = kit.Weapon.Automatic || _model.Scoped ? 0 : Mathf.Min(0.18f, (_small ? 0.135f : 0.026f) * r.PitchDeg) * strong;
+        _shotTurn = _model.Scoped ? 0 : Mathf.Min(0.18f, (_small ? 0.135f : kit.Weapon.Automatic ? 0.017f : 0.026f) * r.PitchDeg) * strong;
         _punch = Mathf.Min(0.03f, _punch + 0.006f + 0.1f * r.KickBackM);
         _bolt = 1;
         _flashLeft = kit.Weapon.Loudness < 0.6f ? 0 : 0.03f;
@@ -419,7 +419,7 @@ public partial class GunView : Node3D
         // Sprinting, a rifle is carried across the chest with its muzzle up and its side to the eye.
         var (carry, carryTurn) = small ? (new Vector3(-0.03f, -0.01f, 0.03f), new Vector3(0.45f, 0.3f, 0.12f)) : (new Vector3(-0.03f, -0.045f, 0.02f), new Vector3(0.34f, 0.72f, 0.42f));
         _gun.Position = (small ? ShortHip : Hip).Lerp(small ? ShortSights : _model.Scoped ? through : Sights, aim) + bob + breath + _weight.At * loose
-            + new Vector3(_lag.At.X * loose * 0.6f, -_lag.At.Y * loose * 0.6f, _back.At.Z * (1 - aim * (scoped ? 0.72f : 0.3f)) + _climb.At.Z * loose)
+            + new Vector3(_lag.At.X * loose * 0.6f, -_lag.At.Y * loose * 0.6f, _back.At.Z * (1 + aim * (scoped ? -0.72f : 0.3f)) + _climb.At.Z * loose)
             + carry * low + (path ? drawn : gone * away)
             + new Vector3(0.024f * _leaned * loose, -0.012f * Mathf.Abs(_leaned) * loose, 0)
             + new Vector3(0.045f, -0.035f, 0.05f) * _over
@@ -435,7 +435,7 @@ public partial class GunView : Node3D
             _lag.At.X * loose + _twist.At.Y * loose + (carryTurn.Y + late * 0.06f * pace) * low + turned.Y
                 + _climb.At.Y * loose - 0.009f * beat * pace * loose + drag.Y + (path ? drawnTurn.Y : goneTurn.Y * away),
             // Turning about the sight line moves nothing off the target, so some of this stays when aimed.
-            _lag.At.X * (0.25f + loose) * 1.5f + _twist.At.Z * (0.3f + 0.7f * loose) + (0.08f * _leaned - 0.014f * across) * loose + 0.13f * late * pace * low + turned.Z + carryTurn.Z * low
+            _lag.At.X * (0.25f + loose) * 1.5f + _twist.At.Z * (small || scoped ? 0.3f + 0.7f * loose : 0.85f + 0.15f * loose) + (0.08f * _leaned - 0.014f * across) * loose + 0.13f * late * pace * low + turned.Z + carryTurn.Z * low
                 + 0.11f * half + 0.014f * beat * pace * loose + drag.Z + (path ? drawnTurn.Z : goneTurn.Z * away) + HipCant * (1 - aim) * (1 - low));
         // A shot turns a rifle about the shoulder and a pistol about the wrist: the muzzle flips while the back end stays put.
         _shot += dt;
