@@ -291,6 +291,27 @@ public partial class SoundTour(Main game, bool check) : Node
         _other.Keys = default;
         await Expect("someone's steps", "step_concrete", "gear");
 
+        // Over a low wall: a hand on top, gear, and two feet beyond it.
+        Cut("Going over a low wall, then someone else doing it, then jumping", new(30, 0, 1));
+        _other.Place(new(31.8f, 0, 1));
+        await Do(0.4f, default);
+        await Do(0.7f, new() { Forward = 1 });
+        await Do(0.1f, new() { Forward = 1, Jump = true });
+        await Do(1.3f, default);
+        await Expect("going over a wall", "palm", "gear", "step_concrete");
+        _other.Keys = new() { Forward = 1 };
+        await Do(0.7f, default);
+        _other.Keys.Jump = true;
+        await Do(0.1f, default);
+        _other.Keys = default;
+        await Do(1.3f, default);
+        await Expect("someone going over a wall", "palm", "gear", "step_concrete");
+        _other.Keys.Jump = true;
+        await Do(0.1f, default);
+        _other.Keys = default;
+        await Do(1.2f, default);
+        await Expect("someone landing from a jump", "step_concrete", "gear");
+
         // What rounds hit.
         Cut("What rounds hit: plasterboard, timber, sandbags, steel, concrete", new(-37, 0, -5));
         foreach (var i in new[] { 0, 1, 3, 4, 5 })

@@ -248,6 +248,10 @@ def cloth(seconds=0.28, strength=1.0):
 def body_fall():
     return fade(squash(unit(place(0.8, (0, 0.6, puff(0.3, 90, 500, 0.004, 0.04)), (0.02, 0.8, drop(0.3, 110, 52, 0.02, 0.05)), (0.16, 1.0, drop(0.3, 95, 45, 0.02, 0.06)), (0.16, 0.6, puff(0.4, 110, 900, 0.003, 0.05)), (0.05, 0.25, cloth(0.5)), (0.27, 0.35, ring(0.3, [(900, 0.6, 0.02), (1750, 0.6, 0.016), (3100, 0.4, 0.01)])))), 1.4), 0.1)
 
+def palm():
+    """A gloved hand coming down flat on top of a wall, with the sleeve and sling following it."""
+    return fade(squash(unit(place(0.35, (0, 1.0, puff(0.2, 450, 2600, 0.0006, between(0.010, 0.015))), (0, 0.7, drop(0.2, between(210, 260), 110, 0.008, 0.018)), (0.002, 0.12, puff(0.2, 2500, 7000, 0.0008, 0.006)), (0.02, 0.18, cloth(0.25)))), 1.4), 0.08)
+
 def hurt():
     return fade(squash(unit(place(0.4, (0, 1.0, drop(0.3, 170, 58, 0.02, 0.05)), (0, 0.7, puff(0.3, 150, 900, 0.001, 0.024)), (0.002, 0.2, puff(0.3, 1500, 5000, 0.002, 0.012)))), 1.8), 0.1)
 
@@ -353,7 +357,7 @@ for k in ("open", "street", "room"): SOUNDS["tail_" + k] = (2, lambda k=k: tail(
 SOUNDS |= {"crack": (6, crack), "whiz": (4, whiz), "ricochet": (5, ricochet)}
 for k in ("concrete", "plaster", "wood", "sand", "steel", "flesh"): SOUNDS["impact_" + k] = (4, lambda k=k: impact(k))
 for k in ("concrete", "wood", "sand", "steel"): SOUNDS["step_" + k] = (6, lambda k=k: step(k))
-SOUNDS |= {"gear": (5, cloth), "fall": (3, body_fall), "hurt": (3, hurt), "casing": (5, casing)}
+SOUNDS |= {"gear": (5, cloth), "fall": (3, body_fall), "hurt": (3, hurt), "casing": (5, casing), "palm": (4, palm)}
 for k in ("dry", "magout", "magin", "bolt", "draw", "raise", "pin", "throw", "clink"): SOUNDS[k] = (3 if k in ("magout", "magin", "bolt", "clink", "raise") else 2, lambda k=k: handling(k))
 SOUNDS |= {"blast_near": (3, explosion), "blast_far": (2, lambda: explosion(True)), "smoke_pop": (1, smoke_pop), "hiss": (1, hiss)}
 for k in ("hit", "blocked", "beep", "chat", "horn", "ringing"): SOUNDS[k] = (1, lambda k=k: signal(k))
