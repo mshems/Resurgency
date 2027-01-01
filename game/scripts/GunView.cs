@@ -31,7 +31,7 @@ public partial class GunView : Node3D
     static readonly Color Glove = new("a48a66");
     /// <summary>How much larger the gun and hands are drawn across the view than they measure, as through a longer lens. Their depth is left alone, so the sights stay true.</summary>
     const float Presence = 1.22f;
-    static readonly Vector3 Hip = new(0.088f, -0.075f, -0.31f), Sights = new(0, 0, -0.31f), ShortHip = new(0.1f, -0.08f, -0.38f), ShortSights = new(0, 0, -0.44f);
+    static readonly Vector3 Hip = new(0.088f, -0.075f, -0.31f), Sights = new(0, 0, -0.215f), ShortHip = new(0.1f, -0.08f, -0.38f), ShortSights = new(0, 0, -0.44f);
     const float HipCant = -0.045f;
     const float UpperArm = 0.3f, LowerArm = 0.27f;
     readonly Node3D _gun = new();
@@ -52,7 +52,8 @@ public partial class GunView : Node3D
 
     GrenadeStats? _held;
     MeshInstance3D? _grenade;
-    float _free, _wound, _crawl, _elbow, _pinch, _spread;
+    float _free, _wound, _crawl, _elbow, _pinch, _spread, _vault, _over;
+    Vector3 _vaultAt;
     bool _pulled, _let;
     Vector3 _rightAt, _leftAt;
     Quaternion _rightTurn = Quaternion.Identity, _leftTurn = Quaternion.Identity;
@@ -282,11 +283,17 @@ public partial class GunView : Node3D
             + new Vector3(-0.012f * Mathf.Sin(Ease(g.Away) * Mathf.Pi), 0, 0) + new Vector3(0, 0, _tilt + 0.004f * half)
             // Winding up for a throw, the head goes back and round with the shoulder.
             + new Vector3(-0.012f * Mathf.Abs(Mathf.Cos(p.Stride)), 0.012f * Mathf.Sin(p.Stride), -0.03f * Mathf.Sin(p.Stride)) * _crawl
-            + (Toss ? new Vector3(-0.012f, -0.008f, -0.006f) : new Vector3(0.02f, -0.03f, -0.022f)) * _wound;
+            + (Toss ? new Vector3(-0.012f, -0.008f, -0.006f) : new Vector3(0.02f, -0.03f, -0.022f)) * _wound
+            // Going over a wall, the head drops toward the planted hand and leans onto it.
+            + new Vector3(-0.24f * During(p.Vault, 0.02f, 0.25f, 0.42f, 0.8f), 0.04f * _over, 0.07f * _over);
         Nod = nod * Sway;
         // Free aim and sway turn the whole gun around the eye, which is where rounds are aimed from.
         // The view's own nodding is taken out again, so the sights stay on what will be hit.
         Basis = Basis.FromEuler(Nod).Inverse() * Basis.FromEuler(new(g.FreeAim.Y + g.Sway.Y, g.FreeAim.X + g.Sway.X, 0)) * Basis.FromScale(new(Presence, Presence, 1));
+        // Where the top of a wall being vaulted is, as the arms see it.
+        _vault = p.Vault;
+        _over = Mathf.Lerp(_over, p.Vault > 0 ? Mathf.Sin(p.Vault * Mathf.Pi) : 0, 1 - Mathf.Exp(-dt * 14));
+        if (p.Vault > 0 && IsInsideTree()) _vaultAt = ToLocal(new Vector3(p.VaultAt.X, p.VaultAt.Y, p.VaultAt.Z));
 
         float away = Ease(g.Away);
         // A pistol follows its holster both ways; a long gun comes up off its sling with the hand already on the grip.
@@ -303,6 +310,7 @@ public partial class GunView : Node3D
             + new Vector3(_lag.At.X * loose * 0.6f, -_lag.At.Y * loose * 0.6f, _back.At.Z * (1 - aim * (scoped ? 0.72f : 0.3f)) + _climb.At.Z * loose)
             + carry * low + (path ? drawn : gone * away)
             + new Vector3(0.015f * p.Lean * loose, -0.02f * Mathf.Abs(p.Lean) * loose, 0)
+            + new Vector3(0.045f, -0.035f, 0.05f) * _over
             + new Vector3(0, -0.06f, 0.16f) * g.Blocked
             + moved
             // Coming up to the eye, the gun swings in from below rather than sliding there.
@@ -512,6 +520,21 @@ public partial class GunView : Node3D
             leftFree = 1;
         }
         else { (_leftAt, _leftTurn) = (leftGoes, leftTurns); if (loose > 0.5f) open = Mathf.Max(open, 0.4f * loose); }
+        if (_vault > 0 && Throw <= 0)
+        {
+            // Over a wall: the left hand goes flat on top of it, takes the weight as the body passes, and pushes off.
+            float reach = Between(_vault, 0.02f, 0.2f), plant = reach * (1 - Between(_vault, 0.62f, 0.9f));
+            var shoulder = new Vector3(-0.2f, -0.26f, 0.06f);
+            var on = _vaultAt + new Vector3(-0.17f, 0.035f + 0.07f * (1 - reach), 0) - shoulder;
+            // It is shown where the eye can follow it: no steeper below the view than the dipped head can see, until the body is past.
+            var seen = _vaultAt + new Vector3(-0.17f, 0.035f + 0.07f * (1 - reach), 0);
+            float ahead = Mathf.Max(-seen.Z, -seen.Y / 0.78f);
+            seen.Z = Mathf.Lerp(-ahead, seen.Z, Between(_vault, 0.45f, 0.7f));
+            on = seen - shoulder;
+            _leftAt = shoulder + on.LimitLength(0.62f);
+            _leftTurn = OnWall;
+            (leftFree, open, close) = (Mathf.Max(leftFree, plant), Mathf.Max(open, plant), close * (1 - plant));
+        }
         float free = Ease(_free);
         leftFree = Mathf.Max(Ease(leftFree), Throw > 0 ? free : Mathf.Min(free, 1));
         Fingers(5, close, open, _pinch);
@@ -548,6 +571,7 @@ public partial class GunView : Node3D
         _model.Magazine.Visible = true;
     }
 
+    static readonly Quaternion OnWall = Facing(new(0.3f, 0.05f, -0.95f), new(0, -1, 0));
     static readonly Quaternion OverSlide = Facing(new(0.9f, -0.25f, -0.3f), new(0.2f, -0.9f, 0.35f));
     static readonly Quaternion OnTop = Facing(new(0.7f, 0.25f, -0.65f), new(0.35f, -0.9f, 0.2f));
     // A belt-fed gun through a reload: held level enough to see into the feed, rolled over for the box, and knocked down by the cover.

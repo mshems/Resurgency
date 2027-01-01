@@ -517,9 +517,11 @@ public partial class Gallery(Main game) : Node
         eye.LookAt(new(-4.2f, 1.4f, 2));
         var state = PlayerState.Spawn(default, kit.Movement);
         state.Grounded = true;
-        async Task Take(string name, float aim = 0, float lowered = 0, float reload = 0, float away = 0, float blocked = 0, float pace = 0, float stride = 0, float fired = 0, bool empty = false, float lean = 0, float thrown = 0, bool toss = false, bool rising = false)
+        Transform3D? level = null;
+        async Task Take(string name, float aim = 0, float lowered = 0, float reload = 0, float away = 0, float blocked = 0, float pace = 0, float stride = 0, float fired = 0, bool empty = false, float lean = 0, float thrown = 0, bool toss = false, bool rising = false, float vault = 0)
         {
             if (only != "" && !only.Split(',').Any(name.Contains)) return;
+            if (level is { } was) gun.GetParent<Node3D>().GlobalTransform = was;
             var arms = Arms.Fresh(kit);
             var g = arms.Primary;
             (g.Aim, g.Lowered, g.Away, g.Blocked) = (aim, lowered, away, blocked);
@@ -530,6 +532,16 @@ public partial class Gallery(Main game) : Node
             gun.Throw = 0;
             if (rising) gun.Show(g with { Away = 1 }, p, kit, default, 0.05f);
             for (int i = 0; i < 60; i++) gun.Show(g, p, kit, default, 0.05f);
+            for (float r = 0.01f; r <= vault; r += 0.01f)
+            {
+                // The wall's top passes under the eye as the body goes over.
+                var head = gun.GetParent<Node3D>();
+                level ??= head.GlobalTransform;
+                var top = level.Value * new Vector3(0, -0.6f + 0.18f * Mathf.Sin(r * Mathf.Pi), -0.5f + r);
+                (p.Vault, p.VaultAt, g.Lowered) = (r, new(top.X, top.Y, top.Z), Mathf.Min(1, r * 5));
+                gun.Show(g, p, kit, default, 0.008f);
+                head.GlobalTransform = level.Value * new Transform3D(Basis.FromEuler(gun.Nod), Vector3.Zero);
+            }
             (gun.Holding, gun.Toss) = (thrown is > 0 and <= 0.5f ? kit.Grenades[0].Stats : null, toss);
             for (float r = 0.01f; r <= thrown; r += 0.01f) { gun.Throw = r; if (r > 0.5f) gun.Holding = null; gun.Show(g, p, kit, default, 0.012f); }
             for (float r = 0.01f; r < reload; r += 0.01f) gun.Show(g with { Reload = r }, p, kit, default, 0.025f);
@@ -552,6 +564,7 @@ public partial class Gallery(Main game) : Node
         foreach (float at in new[] { 0.1f, 0.18f, 0.25f, 0.3f, 0.36f, 0.42f, 0.5f, 0.55f, 0.58f, 0.63f, 0.7f, 0.8f, 0.9f }) await Take($"3throw{at:0.00}", away: 1, thrown: at);
         foreach (float at in new[] { 0.42f, 0.5f, 0.58f, 0.66f, 0.8f }) await Take($"4toss{at:0.00}", away: 1, thrown: at, toss: true);
         foreach (float at in new[] { 0.9f, 0.7f, 0.5f, 0.3f, 0.15f }) await Take($"5draw{at:0.00}", away: at, rising: true);
+        foreach (float at in new[] { 0.08f, 0.16f, 0.25f, 0.35f, 0.5f, 0.65f, 0.75f, 0.85f, 0.95f }) await Take($"6vault{at:0.00}", vault: at);
         foreach (float at in new[] { 0.05f, 0.11f, 0.14f, 0.17f, 0.22f, 0.27f, 0.35f, 0.43f, 0.5f, 0.56f, 0.6f, 0.65f, 0.69f, 0.73f, 0.77f, 0.8f, 0.9f }) await Take($"1reload{at:0.00}", reload: at);
         foreach (float at in new[] { 0.17f, 0.22f, 0.3f, 0.7f, 0.77f, 0.815f, 0.84f, 0.87f, 0.91f }) await Take($"2empty{at:0.00}", reload: at, empty: true);
     }
