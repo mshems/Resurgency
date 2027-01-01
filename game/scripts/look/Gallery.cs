@@ -337,6 +337,14 @@ public partial class Gallery(Main game) : Node
                 }
             }
 
+        if (shot == "followvault")
+            // A low wall to go over, and a crate to climb onto and drop off.
+            foreach (var (from, to) in new[] { (new System.Numerics.Vector3(198.8f, 0, 205.8f), new System.Numerics.Vector3(201.2f, 1, 206.05f)), (new System.Numerics.Vector3(198.8f, 0, 199.5f), new System.Numerics.Vector3(201.2f, 0.9f, 201.5f)) })
+            {
+                world.Add(from, to);
+                place.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = (to - from).G() }, Position = ((from + to) / 2).G(), MaterialOverride = new StandardMaterial3D { AlbedoColor = new("8a7f6c") } });
+            }
+
         var m = kit.Movement;
         // Until when, and what they do. Yaw 0 is up the street.
         (float Until, Command Does)[] acts = shot switch
@@ -345,6 +353,7 @@ public partial class Gallery(Main game) : Node
             "followprofile" => [(0.8f, new()), (3.4f, new() { Forward = 1, Aim = true }), (6, new() { Forward = 1 }), (7, new()), (9, new() { Forward = 1, Sprint = true }), (11, new() { Forward = -1 }), (12, new())],
             "followidle" => [(9, new()), (12, new() { Aim = true })],
             "followstairs" => [(0.6f, new()), (5.2f, new() { Forward = 1 }), (6, new())],
+            "followvault" => [(0.6f, new()), (5.4f, new() { Forward = 1 }), (6.2f, new())],
             "followturn" => [(0.5f, new()), (1.6f, new() { Forward = 1 }), (2.5f, new() { Right = 1 }), (3.4f, new() { Forward = -1 }), (4.3f, new() { Right = -1 }), (5.4f, new() { Forward = 1, Sprint = true }), (6.4f, new() { Forward = 1, Sprint = true, Yaw = 1.6f }), (7, new() { Yaw = 1.6f, Aim = true }), (8, new() { Forward = 1, Yaw = 1.6f, Aim = true }), (9, new() { Yaw = -0.5f, Aim = true }), (10, new() { Forward = 1, Yaw = -0.5f })],
             "followhit" => [(6.6f, new() { Aim = true }), (9.5f, new() { Forward = 1 }), (10.5f, new())],
             "followback" => [(0.5f, new()), (3, new() { Forward = -1 }), (5.5f, new() { Forward = -1, Aim = true }), (7.5f, new() { Forward = -1, Right = 1 }), (8.5f, new())],
@@ -375,6 +384,7 @@ public partial class Gallery(Main game) : Node
             var c = acts.First(a => t < a.Until).Does;
             yaw = Mathf.RotateToward(yaw, c.Yaw, 3.2f * dt);
             c.Yaw = yaw;
+            if (shot == "followvault" && c.Forward > 0 && state.Grounded && world.SweepBox(state.Position + new System.Numerics.Vector3(0, 0.5f, 0), 0.3f, 0.1f, Movement.Forward(yaw) * 0.45f).Hit) c.Jump = true;
             for (int k = 0; k < 2; k++)
             {
                 Movement.Step(ref state, c, m, 12, world, dt / 2);
@@ -394,7 +404,7 @@ public partial class Gallery(Main game) : Node
                 if (plays.CurrentAnimation != clip) plays.Play(clip, 0.2);
             }
             at = (at + state.Velocity.G() * dt * 0.9f).Lerp(state.Position.G(), 1 - Mathf.Exp(-dt * 7));
-            (eye.Position, eye.Fov) = (at + (shot == "followprofile" ? twin is null ? new Vector3(3.2f, 1, 0) : new Vector3(4.7f, 1, 0.85f) : (shot == "followstairs" ? new Vector3(3.4f, 1.1f, 0) : new Vector3(shot == "followside" ? 0.6f : 2.6f, 1.25f, shot == "followside" ? -2.9f : -1.3f))), 50);
+            (eye.Position, eye.Fov) = (at + (shot == "followprofile" ? twin is null ? new Vector3(3.2f, 1, 0) : new Vector3(4.7f, 1, 0.85f) : (shot is "followstairs" or "followvault" ? new Vector3(3.4f, 1.1f, 0) : new Vector3(shot == "followside" ? 0.6f : 2.6f, 1.25f, shot == "followside" ? -2.9f : -1.3f))), 50);
             eye.LookAt(at + new Vector3(0, shot == "followprone" ? 0.6f : 0.88f, shot == "followprofile" && twin is not null ? 0.85f : 0));
             await frame();
         }

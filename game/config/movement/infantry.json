@@ -21,6 +21,14 @@
 
   "gravity": 15.0,
   "jump_height": 0.55,
+  // Jumping at a low wall goes over it with a hand on top; anything deeper than vault_max_depth is climbed onto instead.
+  // Nobody can shoot on the way. At or below step_height, vault_max_height turns it off.
+  "vault_max_height": 1.2,
+  "vault_max_depth": 0.9,
+  "vault_reach_m": 0.55,
+  "vault_max_drop": 2.0,
+  "vault_time_s": 0.8,
+  "vault_stamina_cost": 0.08,
   "landing_speed_loss": 0.4,
   "landing_recover_s": 0.5,
   "landing_min_fall_speed": 2.5,
