@@ -7,7 +7,7 @@ namespace Resurgency.Game;
 /// Shapes the long weapons that are not carbines. They all keep the same sight line, bore, grip and magazine well, so hands, reloads and recoil work on every one.
 /// Outlines are given as (z, y): the muzzle is along -Z and heights are measured down from the sight line.
 /// </summary>
-sealed class Gunsmith(Shapes s, Shapes magazine, Shapes bolt, float front, float barrel, float guard, float stock, float mag, Color fit, bool optic)
+sealed class Gunsmith(Shapes s, Shapes magazine, Shapes bolt, Shapes cover, float front, float barrel, float guard, float stock, float mag, Color fit, bool optic)
 {
     const Surface G = Surface.Weapon;
     const float Bore = -0.058f;
@@ -87,7 +87,7 @@ sealed class Gunsmith(Shapes s, Shapes magazine, Shapes bolt, float front, float
         bolt.Rod(G, new(0.034f * side, y, z), new(0.05f * side, y, z), 0.0068f, Dark, 16);
     }
 
-    void Sights(float post) { if (!optic) GunModel.IronSights(s, post); }
+    void Sights(float post, Shapes? rear = null) { if (!optic) GunModel.IronSights(s, post, rear); }
 
     /// <summary>Two legs folded forward under the barrel.</summary>
     void Bipod(float z, float length, float y)
@@ -250,7 +250,10 @@ sealed class Gunsmith(Shapes s, Shapes magazine, Shapes bolt, float front, float
     {
         s.Plate(G, [new(0.14f, -0.056f), new(0.145f, -0.07f), new(0.14f, -0.098f), new(0.03f, -0.101f), new(-0.02f, -0.105f), new(front - 0.012f, -0.105f), new(front - 0.012f, -0.056f)], 0, 0.046f, Steel, 0.0045f);
         // The cover: higher over the feed, hinged at the front.
-        s.Plate(G, [new(0.132f, -0.044f), new(0.136f, -0.054f), new(0.136f, -0.059f), new(front + 0.006f, -0.059f), new(front + 0.002f, -0.042f), new(front + 0.014f, -0.0345f), new(0.1f, -0.0345f)], 0, 0.05f, Dark, 0.005f);
+        cover.Plate(G, [new(0.132f, -0.044f), new(0.136f, -0.054f), new(0.136f, -0.059f), new(front + 0.006f, -0.059f), new(front + 0.002f, -0.042f), new(front + 0.014f, -0.0345f), new(0.1f, -0.0345f)], 0, 0.05f, Dark, 0.005f);
+        // Under it, the tray the belt lies in, seen only while the cover is up.
+        s.Box(G, new(0, -0.0585f, 0.03f), new(0.04f, 0.003f, 0.19f), Worn.Darkened(0.2f), 0.001f);
+        s.Box(G, new(-0.004f, -0.056f, -0.03f), new(0.034f, 0.003f, 0.05f), Hole, 0.0008f);
         s.Rod(G, new(-0.027f, -0.053f, front + 0.008f), new(0.027f, -0.053f, front + 0.008f), 0.0055f, Worn, 14);
         foreach (int e in Sides)
         {
@@ -258,7 +261,9 @@ sealed class Gunsmith(Shapes s, Shapes magazine, Shapes bolt, float front, float
             for (int i = 0; i < 5; i++) s.Rod(G, new(0.0215f * e, -0.084f, 0.12f - i * 0.04f), new(0.0242f * e, -0.084f, 0.12f - i * 0.04f), 0.0032f, Worn, 10);
             s.Box(G, new(0.0235f * e, -0.073f, 0.02f), new(0.002f, 0.004f, 0.2f), Dark, 0.0008f);
         }
+        (s, var frame) = (cover, s);
         Rail(0.116f, front + 0.018f);
+        s = frame;
         // The belt goes in on the left and links leave on the right.
         s.Box(G, new(-0.0265f, -0.066f, -0.03f), new(0.012f, 0.02f, 0.062f), Dark, 0.002f);
         s.Box(G, new(0.0235f, -0.069f, -0.03f), new(0.004f, 0.015f, 0.05f), Hole, 0.001f);
@@ -277,7 +282,7 @@ sealed class Gunsmith(Shapes s, Shapes magazine, Shapes bolt, float front, float
         s.Tube(G, [new(0.012f, -0.052f, _end + 0.05f), new(0.034f, -0.045f, _end + 0.05f), new(0.046f, -0.046f, _end + 0.046f)], [0.0042f], Steel, 10);
         s.Rod(G, new(0.047f, -0.046f, _end + 0.052f), new(0.047f, -0.046f, _end - 0.046f), 0.0098f, Rubber, 16);
         Bipod(_tip + 0.14f, 0.11f, -0.092f);
-        Sights(_tip + 0.11f);
+        Sights(_tip + 0.11f, cover);
         Grip(Rubber, 0.032f);
         float b = 0.12f + stock;
         s.Plate(G, [new(0.136f, -0.06f), new(0.19f, -0.057f), new(b + 0.004f, -0.061f), new(b + 0.01f, -0.067f), new(b + 0.014f, -0.15f), new(b - 0.004f, -0.158f), new(b - 0.05f, -0.15f), new(b - 0.085f, -0.11f), new(0.136f, -0.097f)], 0, 0.04f, fit, 0.009f);

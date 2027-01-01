@@ -339,7 +339,18 @@ public static class People
         data.Resize((int)Mesh.ArrayType.Max);
         data[(int)Mesh.ArrayType.Vertex] = first.At;
         data[(int)Mesh.ArrayType.Normal] = first.Out;
-        data[(int)Mesh.ArrayType.Color] = first.At.Select(_ => Gloves.SrgbToLinear()).ToArray();
+        // Seen this close, a glove is not one cloth: a leather palm, a dark cuff and a pad over the knuckles, found on the open hand where the palm is flat.
+        bool right = shapes[0].EndsWith('R');
+        var flat = Model.Of(right ? "openR" : "openL");
+        var (ahead, palm) = right ? (new Vector3(-0.05f, -0.12f, -1).Normalized(), new Vector3(-1, 0, 0.1f).Normalized()) : (new Vector3(0.62f, 0.1f, -0.8f).Normalized(), new Vector3(0.05f, 1, 0.05f).Normalized());
+        Color cloth = Gloves.SrgbToLinear(), leather = new Color("4b4233").SrgbToLinear(), dark = new Color("2f2c26").SrgbToLinear();
+        data[(int)Mesh.ArrayType.Color] = flat.At.Select((at, i) =>
+        {
+            float along = at.Dot(ahead), inner = Mathf.SmoothStep(0.05f, 0.45f, flat.Out[i].Dot(palm)), outer = Mathf.SmoothStep(0.35f, 0.7f, -flat.Out[i].Dot(palm));
+            var c = cloth.Lerp(leather, inner);
+            c = c.Lerp(dark, 0.75f * outer * Mathf.SmoothStep(0.012f, 0.02f, along) * (1 - Mathf.SmoothStep(0.034f, 0.042f, along)));
+            return c.Lerp(dark, Mathf.SmoothStep(-0.05f, -0.058f, along) * 0.85f);
+        }).ToArray();
         data[(int)Mesh.ArrayType.TexUV] = first.Lay;
         data[(int)Mesh.ArrayType.Custom0] = Flat(first.At);
         data[(int)Mesh.ArrayType.Custom1] = Flat(first.Out);
@@ -400,8 +411,8 @@ public static class People
                 if (side == "L") Watch(s, [.. Model.Of("foreL").At.Select(p => p with { Y = 0.135f - (0.14f - p.Y) * 1.25f })], -0.098f);
                 break;
             default:
-                // The right hand can pull the trigger; the left can close round a magazine or open.
-                node.AddChild(new MeshInstance3D { Mesh = Hand(style, side == "R" ? ["gripR", "pullR"] : ["gripL", "holdL", "openL"]), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+                // The right hand can pull the trigger or open; the left can close round a magazine, open, or pinch.
+                node.AddChild(new MeshInstance3D { Mesh = Hand(style, side == "R" ? ["gripR", "pullR", "openR"] : ["gripL", "holdL", "openL", "pinchL"]), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
                 return node;
         }
         s.AddTo(node, style, moves: true, shadow: false);

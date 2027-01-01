@@ -251,11 +251,14 @@ public partial class Gallery(Main game) : Node
             (1.3f, new()), (1.9f, new() { Yaw = 0.35f }), (2.4f, new()), (3.3f, new() { Aim = true }), (3.85f, new() { Aim = true, Fire = true }), (4.5f, new() { Aim = true }), (5, new()), (5.45f, new() { Fire = true }), (5.9f, new()),
             (6.5f, new() { Right = 1 }), (7.1f, new() { Right = -1 }), (7.5f, new()), (7.55f, new() { Reload = true }), (10.6f, new()), (12.5f, new() { Forward = 1, Sprint = true }), (12.55f, new() { Forward = 1, Sprint = true, Jump = true }), (13.9f, new() { Forward = 1, Sprint = true }),
             (14.9f, new() { Aim = true }), (15.5f, new()), (18.6f, new() { Reload = true }), (19, new()), (20.6f, new() { Weapon = 2 }), (21.3f, new() { Weapon = 2, Aim = true }), (21.8f, new() { Weapon = 2, Aim = true, Fire = true }), (22.2f, new() { Weapon = 2 }), (24, new() { Weapon = 1 }),
+            (25, new()), (26, new() { Grenade = 1 }), (27.3f, new()), (28.2f, new() { Grenade = 2, Aim = true }), (29.4f, new()),
+            (30, new()), (31.4f, new() { Stance = Stance.Prone }), (33.6f, new() { Stance = Stance.Prone, Forward = 1 }), (34.6f, new() { Stance = Stance.Prone, Aim = true }), (36, new()), (36.05f, new() { Reload = true }), (36.1f + kit.Weapon.ReloadTimeS, new()),
         ];
         var (state, arms) = (PlayerState.Spawn(bare ? new(200, 0, 225) : new(-4.2f, 0, 17), kit.Movement), Arms.Fresh(kit));
         arms.Primary.Away = 1;
         gun.Settle(state);
         var held = arms.Held;
+        var flying = new List<(Grenade, Node3D)>();
         var (kick, yaw, pitch, shots) = (Vector2.Zero, 0f, 0f, 0);
         float from = float.Parse(OS.GetCmdlineUserArgs().SkipWhile(a => a != "--from").Skip(1).FirstOrDefault("0")), to = float.Parse(OS.GetCmdlineUserArgs().SkipWhile(a => a != "--to").Skip(1).FirstOrDefault("99"));
         for (float t = 0; t < Mathf.Min(to, acts[^1].Until); t += dt)
@@ -276,6 +279,21 @@ public partial class Gallery(Main game) : Node
             var inHand = kit.Held(arms.Held);
             if (arms.Held != held) { held = arms.Held; gun.Rebuild(inHand, new("85826a")); }
             if (result.Fired) gun.Fired(inHand);
+            (gun.Holding, gun.Throw) = (arms.Ready > 0 ? kit.Grenades[arms.Ready - 1].Stats : null, arms.Throw);
+            if (arms.Ready > 0) gun.Toss = c.Aim;
+            if (result.Thrown > 0)
+            {
+                var stats = kit.Grenades[result.Thrown - 1].Stats;
+                var shown = Thrown.Model(stats);
+                place.AddChild(shown);
+                flying.Add((new Grenade("", stats, result.ThrowFrom, result.ThrowVelocity), shown));
+            }
+            foreach (var (grenade, shown) in flying)
+            {
+                if (!grenade.Burst) grenade.Step(world, dt);
+                shown.Position = grenade.Position.G();
+                shown.Rotation += new Vector3(7, 2, 0) * (dt * Mathf.Min(1, grenade.Velocity.Length() / 4));
+            }
             if (result.Fired && t >= from) Effects.Case(place, gun.Gun, Style.Now!, inHand.Weapon.Look.Shape == Shape.Pistol);
             var at = Movement.Eye(state, kit.Movement, yaw).G();
             (eye.Position, eye.Rotation) = (at, new(pitch, yaw, 0));
@@ -484,11 +502,12 @@ public partial class Gallery(Main game) : Node
     async Task Hands(Camera3D eye, GunView gun, Kit kit, Rules rules, string folder, string only)
     {
         game.ShowPlace(rules.Map);
+        if (OS.GetCmdlineUserArgs().Contains("--sidearm")) { kit = kit.Held(1); gun.Rebuild(kit, new("85826a")); }
         (eye.Position, eye.Fov) = (new(-4.2f, 1.6f, 14), 74);
         eye.LookAt(new(-4.2f, 1.4f, 2));
         var state = PlayerState.Spawn(default, kit.Movement);
         state.Grounded = true;
-        async Task Take(string name, float aim = 0, float lowered = 0, float reload = 0, float away = 0, float blocked = 0, float pace = 0, float stride = 0, float fired = 0, bool empty = false, float lean = 0)
+        async Task Take(string name, float aim = 0, float lowered = 0, float reload = 0, float away = 0, float blocked = 0, float pace = 0, float stride = 0, float fired = 0, bool empty = false, float lean = 0, float thrown = 0, bool toss = false, bool rising = false)
         {
             if (only != "" && !only.Split(',').Any(name.Contains)) return;
             var arms = Arms.Fresh(kit);
@@ -498,7 +517,11 @@ public partial class Gallery(Main game) : Node
             var p = state;
             (p.Velocity, p.Stride, p.Lean) = (new System.Numerics.Vector3(0, 0, -pace), stride, lean);
             gun.Settle(p);
+            gun.Throw = 0;
+            if (rising) gun.Show(g with { Away = 1 }, p, kit, default, 0.05f);
             for (int i = 0; i < 60; i++) gun.Show(g, p, kit, default, 0.05f);
+            (gun.Holding, gun.Toss) = (thrown is > 0 and <= 0.5f ? kit.Grenades[0].Stats : null, toss);
+            for (float r = 0.01f; r <= thrown; r += 0.01f) { gun.Throw = r; if (r > 0.5f) gun.Holding = null; gun.Show(g, p, kit, default, 0.012f); }
             for (float r = 0.01f; r < reload; r += 0.01f) gun.Show(g with { Reload = r }, p, kit, default, 0.025f);
             g.Reload = reload;
             if (fired > 0) { gun.Fired(kit); for (float t = 0; t < fired; t += 0.01f) gun.Show(g, p, kit, default, 0.01f); }
@@ -516,8 +539,11 @@ public partial class Gallery(Main game) : Node
         await Take("06firedaim", aim: 1, fired: 0.03f);
         await Take("07away", away: 0.5f);
         await Take("08blocked", blocked: 1);
-        foreach (float at in new[] { 0.05f, 0.11f, 0.17f, 0.22f, 0.27f, 0.35f, 0.43f, 0.5f, 0.56f, 0.6f, 0.65f, 0.73f, 0.8f, 0.9f }) await Take($"1reload{at:0.00}", reload: at);
-        foreach (float at in new[] { 0.17f, 0.22f, 0.3f, 0.7f, 0.77f, 0.815f, 0.84f, 0.91f }) await Take($"2empty{at:0.00}", reload: at, empty: true);
+        foreach (float at in new[] { 0.1f, 0.18f, 0.25f, 0.3f, 0.36f, 0.42f, 0.5f, 0.55f, 0.58f, 0.63f, 0.7f, 0.8f, 0.9f }) await Take($"3throw{at:0.00}", away: 1, thrown: at);
+        foreach (float at in new[] { 0.42f, 0.5f, 0.58f, 0.66f, 0.8f }) await Take($"4toss{at:0.00}", away: 1, thrown: at, toss: true);
+        foreach (float at in new[] { 0.9f, 0.7f, 0.5f, 0.3f, 0.15f }) await Take($"5draw{at:0.00}", away: at, rising: true);
+        foreach (float at in new[] { 0.05f, 0.11f, 0.14f, 0.17f, 0.22f, 0.27f, 0.35f, 0.43f, 0.5f, 0.56f, 0.6f, 0.65f, 0.69f, 0.73f, 0.77f, 0.8f, 0.9f }) await Take($"1reload{at:0.00}", reload: at);
+        foreach (float at in new[] { 0.17f, 0.22f, 0.3f, 0.7f, 0.77f, 0.815f, 0.84f, 0.87f, 0.91f }) await Take($"2empty{at:0.00}", reload: at, empty: true);
     }
 
     /// <summary>Every long weapon and the pistol side by side, from both sides and from the front.</summary>

@@ -21,6 +21,14 @@ public partial class GunModel : Node3D
     readonly Node3D _bolt = new();
     readonly MeshInstance3D _flash;
     public Node3D Magazine { get; } = new();
+    /// <summary>The feed cover of a belt-fed gun, with whatever is fitted on top of it.</summary>
+    public Node3D Cover { get; } = new();
+    public bool Belted { get; }
+    static readonly Vector3 Hinge = new(0, -0.053f, -0.077f);
+    /// <summary>Where a hand takes the cover to lift it, wherever the cover is now.</summary>
+    public Vector3 Latch => Cover.Transform * new Vector3(0, -0.034f, 0.105f);
+    /// <summary>How far the cover is lifted, in radians.</summary>
+    public float Lifted { set => Cover.Transform = new Transform3D(Basis.Identity, Hinge) * new Transform3D(new Basis(Vector3.Right, -value), Vector3.Zero) * new Transform3D(Basis.Identity, -Hinge); }
     /// <summary>Has a scope, which the eye goes closer to than to open sights.</summary>
     public bool Scoped { get; }
     public float Muzzle { get; private set; }
@@ -35,6 +43,8 @@ public partial class GunModel : Node3D
         var tint = Color.FromString(kit.Weapon.Look.Tint, new("6d7258"));
         bool optic = fitted.Contains(Fitting.Dot) || fitted.Contains(Fitting.Scope);
         AddChild(Magazine);
+        AddChild(Cover);
+        Belted = kit.Weapon.Look.Shape != Shape.Pistol && kit.Weapon.Look.Make == Make.Belt && Style.Now is not null;
         AddChild(_bolt);
         // Heights are measured down from the sight line. The muzzle points along -Z.
         var style = Style.Now;
@@ -52,8 +62,11 @@ public partial class GunModel : Node3D
             Muzzle -= 0.05f;
         }
         if (style is null && fitted.Contains(Fitting.Grip)) Part(new(0, -0.12f, Guard.Z - 0.03f), new(0.028f, 0.085f, 0.03f), Metal);
+        int before = GetChildCount();
         if (fitted.Contains(Fitting.Dot)) DotSight();
         if (Scoped = fitted.Contains(Fitting.Scope)) Scope();
+        // Sights fitted to a belt-fed gun sit on its cover and lift with it.
+        if (Belted) foreach (var sight in GetChildren().Skip(before)) { RemoveChild(sight); Cover.AddChild(sight); }
         _flash = new MeshInstance3D
         {
             Position = new(0, bore, Muzzle - 0.05f), Visible = false, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,

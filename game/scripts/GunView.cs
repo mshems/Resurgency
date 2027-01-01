@@ -29,7 +29,7 @@ public struct Spring(float speed, float damping)
 public partial class GunView : Node3D
 {
     static readonly Color Glove = new("a48a66");
-    static readonly Vector3 Hip = new(0.13f, -0.125f, -0.39f), Sights = new(0, 0, -0.31f), ShortHip = new(0.1f, -0.12f, -0.46f), ShortSights = new(0, 0, -0.44f);
+    static readonly Vector3 Hip = new(0.1f, -0.082f, -0.27f), Sights = new(0, 0, -0.31f), ShortHip = new(0.085f, -0.085f, -0.38f), ShortSights = new(0, 0, -0.44f);
     const float HipCant = -0.045f;
     const float UpperArm = 0.3f, LowerArm = 0.27f;
     readonly Node3D _gun = new();
@@ -50,7 +50,16 @@ public partial class GunView : Node3D
 
     GrenadeStats? _held;
     MeshInstance3D? _grenade;
-    float _reach, _swing;
+    float _free, _wound, _crawl, _elbow, _pinch, _spread;
+    bool _pulled, _let;
+    Vector3 _rightAt, _leftAt;
+    Quaternion _rightTurn = Quaternion.Identity, _leftTurn = Quaternion.Identity;
+    MeshInstance3D? _ring;
+
+    /// <summary>How far a throw has gone: up to a half while the grenade is made ready and held, on to 1 after it leaves the hand, 0 when nothing is being thrown.</summary>
+    public float Throw { get; set; }
+    /// <summary>A short underarm toss rather than a full throw.</summary>
+    public bool Toss { get; set; }
     Node3D? _spent;
     Vector3 _falling;
 
@@ -64,9 +73,16 @@ public partial class GunView : Node3D
             {
                 _grenade?.QueueFree();
                 AddChild(_grenade = Thrown.Model(value));
-                _reach = 0;
+                _ring?.QueueFree();
+                // The pin and its ring, which stay in the left hand.
+                _grenade.AddChild(_ring = new MeshInstance3D
+                {
+                    Mesh = new TorusMesh { InnerRadius = 0.009f, OuterRadius = 0.012f, Rings = 12, RingSegments = 6 }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                    MaterialOverride = new StandardMaterial3D { AlbedoColor = new("8d9096"), Metallic = 0.8f, Roughness = 0.35f },
+                });
+                (_pulled, _let) = (false, false);
             }
-            else { _swing = 1; if (_grenade is not null) _grenade.Visible = false; }
+            else if (_grenade is not null) _grenade.Visible = false;
             _held = value;
         }
     }
@@ -128,12 +144,20 @@ public partial class GunView : Node3D
         _back.Push(new(0, 0, r.KickBackM));
         // No two shots kick quite alike.
         float strong = 0.85f + GD.Randf() * 0.3f, stray = GD.Randf() - 0.5f;
-        _twist.Push(new(0.05f * r.PitchDeg * strong, 0.03f * r.YawDeg * (_side + stray * 0.6f), 0.06f * _side * strong));
+        _twist.Push(new((_small ? 0.085f : 0.05f) * r.PitchDeg * strong, 0.03f * r.YawDeg * (_side + stray * 0.6f), 0.06f * _side * strong));
         _climb.Push(new(0.007f * r.PitchDeg, 0.004f * r.YawDeg * stray, 0.2f * r.KickBackM));
         _jolt.Push(new(0.0035f * r.PitchDeg * strong, 0.002f * stray, 0.006f * (_side > 0 ? 1 : -1) * r.PitchDeg * strong));
         _punch = Mathf.Min(0.03f, _punch + 0.006f + 0.1f * r.KickBackM);
         _bolt = 1;
         _flashLeft = kit.Weapon.Loudness < 0.6f ? 0 : 0.03f;
+    }
+
+    /// <summary>The trigger was pulled on nothing: the hammer falls and the hands twitch.</summary>
+    public void Clicked()
+    {
+        _twist.Push(new(-0.006f, 0.002f, 0.008f));
+        _back.Push(new(0, 0, -0.002f));
+        _bolt = Mathf.Max(_bolt, 0.25f);
     }
 
     /// <summary>Clears motion left over from the last life.</summary>
@@ -183,11 +207,13 @@ public partial class GunView : Node3D
         if (p.Grounded && !_grounded)
         {
             float hard = Mathf.Min(_fall, 8);
-            _weight.Push(new Vector3(0.006f, -0.014f, 0) * hard * heavy);
+            _weight.Push(new Vector3(0.007f, -0.02f, 0.004f) * hard * heavy);
+            // The muzzle dips and the weapon rolls as the arms take its weight.
+            _twist.Push(new Vector3(-0.012f, 0.004f, 0.02f) * hard * heavy);
             // The head drops with the knees and comes back up.
-            _head.Push(new Vector3(-0.008f, 0, 0.0035f) * hard);
+            _head.Push(new Vector3(-0.011f, 0, 0.0045f) * hard);
         }
-        if (!p.Grounded && _grounded && p.Velocity.Y > 1) { _weight.Push(new(0, -0.035f, 0.01f)); _head.Push(new(0.012f, 0, -0.006f)); }
+        if (!p.Grounded && _grounded && p.Velocity.Y > 1) { _weight.Push(new(0, -0.045f, 0.012f)); _twist.Push(new Vector3(0.03f, 0, -0.03f) * heavy); _head.Push(new(0.014f, 0, -0.006f)); }
         (_grounded, _fall) = (p.Grounded, -p.Velocity.Y);
         // Setting off, stopping and changing direction leave the gun behind for a moment.
         var going = new Vector3(p.Velocity.X * Mathf.Cos(look.X) - p.Velocity.Z * Mathf.Sin(look.X), 0, p.Velocity.X * Mathf.Sin(look.X) + p.Velocity.Z * Mathf.Cos(look.X));
@@ -223,24 +249,47 @@ public partial class GunView : Node3D
         var bob = new Vector3(beat * (0.011f + 0.022f * low), -(fall * 0.5f + 0.5f) * (0.011f + 0.02f * low), late * late * 0.014f * low) * pace * loose;
         // Never still: slow breaths with smaller drifts on top that do not line up.
         var breath = new Vector3(Mathf.Sin(_time * 0.9f) * 0.0012f + Mathf.Sin(_time * 0.37f + 1) * 0.001f, Mathf.Sin(_time * 1.7f) * 0.0022f + Mathf.Sin(_time * 0.53f) * 0.0008f, 0) * loose;
+        // Sprinting, the arms pump: the weapon swings across the body with each pair of steps, out and back as it goes, and drops hard on every footfall.
+        float run = low * Mathf.Min(pace, 1.3f), swing = Mathf.Sin(p.Stride - 0.5f), reachOut = Mathf.Cos(p.Stride - 0.5f), strike = Mathf.Pow(0.5f + 0.5f * Mathf.Cos(p.Stride * 2 - 0.35f), 2.2f);
+        bob += new Vector3(swing * 0.03f, 0.01f - strike * 0.034f, reachOut * 0.03f) * run;
+        var pump = new Vector3(0.035f - strike * 0.1f, swing * 0.13f, swing * 0.15f) * run;
+        // Lying down, the weapon rests lower on the elbows, and crawling drags it from one elbow to the other.
+        float prone = Mathf.Clamp((m.CrouchHeight - p.Height) / Mathf.Max(0.01f, m.CrouchHeight - m.ProneHeight), 0, 1) * (1 - low);
+        _crawl = Mathf.Lerp(_crawl, p.Grounded ? prone * Mathf.Clamp(p.Speed / Mathf.Max(0.1f, m.ProneSpeed), 0, 1) : 0, 1 - Mathf.Exp(-dt * 8));
+        float reach = Mathf.Sin(p.Stride), plant = Mathf.Abs(Mathf.Cos(p.Stride)), crawl = _crawl * (1 - aim * 0.75f);
+        bob += new Vector3(reach * 0.034f, -plant * 0.02f - 0.012f, plant * 0.02f) * crawl + new Vector3(-0.006f, -0.014f, 0.012f) * prone * loose;
+        var drag = new Vector3(-0.05f * plant, 0.09f * reach, 0.2f * reach) * crawl + new Vector3(0, 0, -0.07f) * prone * loose + pump;
         float across = _across = Mathf.Lerp(_across, going.X, 1 - Mathf.Exp(-dt * 9));
 
         float reload = g.Reload;
         // The gun is brought up to the face with the magazine well turned to the left hand, and never quite rests there.
-        var (moved, turned) = reload > 0 ? ((_empty ? EmptyMoves : FullMoves)[reload], (_empty ? EmptyTurns : FullTurns)[reload]) : (Vector3.Zero, Vector3.Zero);
+        var (moved, turned) = reload <= 0 ? (Vector3.Zero, Vector3.Zero) : _model.Belted ? (BeltMoves[reload], BeltTurns[reload]) : ((_empty ? EmptyMoves : FullMoves)[reload], (_empty ? EmptyTurns : FullTurns)[reload]);
+        if (reload > 0 && !_model.Belted)
+        {
+            // With the other hand away, one arm holds it all: the muzzle sags and the weapon wanders until the hand is back.
+            float alone = Between(reload, 0.1f, 0.22f) * (1 - Between(reload, 0.57f, 0.63f)) * Mathf.Min(1.4f, heavy);
+            moved += new Vector3(Mathf.Sin(_time * 2.1f) * 0.003f, -0.007f + Mathf.Sin(_time * 3.3f + 1) * 0.0025f, 0) * alone;
+            turned += new Vector3(-0.045f + Mathf.Sin(_time * 2.6f) * 0.012f, Mathf.Sin(_time * 1.9f + 2) * 0.014f, Mathf.Sin(_time * 1.6f + 1) * 0.022f) * alone;
+        }
         PlayReload(reload, g.Rounds);
 
         // The head follows the work: it tips toward the magazine, rolls with a run and leans into a sidestep.
         _tilt = Mathf.Lerp(_tilt, -0.0035f * across * (1 - aim * 0.6f), 1 - Mathf.Exp(-dt * 7));
         var nod = _jolt.At + _head.At + (reload > 0 ? HeadTurns[reload] : Vector3.Zero)
             + new Vector3((0.0012f + 0.004f * low) * fallLate, (0.0008f + 0.004f * low) * beat, -(0.0016f + 0.009f * low) * late) * pace * loose
-            + new Vector3(-0.012f * Mathf.Sin(Ease(g.Away) * Mathf.Pi), 0, 0) + new Vector3(0, 0, _tilt + 0.004f * half);
+            + new Vector3(-0.012f * Mathf.Sin(Ease(g.Away) * Mathf.Pi), 0, 0) + new Vector3(0, 0, _tilt + 0.004f * half)
+            // Winding up for a throw, the head goes back and round with the shoulder.
+            + new Vector3(-0.012f * Mathf.Abs(Mathf.Cos(p.Stride)), 0.012f * Mathf.Sin(p.Stride), -0.03f * Mathf.Sin(p.Stride)) * _crawl
+            + (Toss ? new Vector3(-0.012f, -0.008f, -0.006f) : new Vector3(0.02f, -0.03f, -0.022f)) * _wound;
         Nod = nod * Sway;
         // Free aim and sway turn the whole gun around the eye, which is where rounds are aimed from.
         // The view's own nodding is taken out again, so the sights stay on what will be hit.
         Basis = Basis.FromEuler(Nod).Inverse() * Basis.FromEuler(new(g.FreeAim.Y + g.Sway.Y, g.FreeAim.X + g.Sway.X, 0));
 
         float away = Ease(g.Away);
+        // A pistol follows its holster both ways; a long gun comes up off its sling with the hand already on the grip.
+        bool path = small || _rising;
+        var (drawn, drawnTurn) = small ? (Holster[1 - g.Away], HolsterTurns[1 - g.Away]) : (Sling[1 - g.Away], SlingTurns[1 - g.Away]);
         // The eye comes close enough for the glass to fill most of the view, whatever the zoom.
         var through = new Vector3(0, 0, -GunModel.Eyepiece - 0.038f * w.Zoom);
         bool scoped = _model.Scoped;
@@ -250,34 +299,30 @@ public partial class GunView : Node3D
         var (carry, carryTurn) = small ? (new Vector3(-0.03f, -0.01f, 0.03f), new Vector3(0.45f, 0.3f, 0.12f)) : (new Vector3(-0.03f, -0.045f, 0.02f), new Vector3(0.34f, 0.72f, 0.42f));
         _gun.Position = (small ? ShortHip : Hip).Lerp(small ? ShortSights : _model.Scoped ? through : Sights, aim) + bob + breath + _weight.At * loose
             + new Vector3(_lag.At.X * loose * 0.6f, -_lag.At.Y * loose * 0.6f, _back.At.Z * (1 - aim * (scoped ? 0.72f : 0.3f)) + _climb.At.Z * loose)
-            + carry * low + gone * away
+            + carry * low + (path ? drawn : gone * away)
             + new Vector3(0.015f * p.Lean * loose, -0.02f * Mathf.Abs(p.Lean) * loose, 0)
             + new Vector3(0, -0.06f, 0.16f) * g.Blocked
             + moved
             // Coming up to the eye, the gun swings in from below rather than sliding there.
             + new Vector3(0.004f, -0.016f, 0.014f) * half;
         _gun.Rotation = new(
-            -_lag.At.Y * loose + _twist.At.X * loose + _weight.At.Y * 0.9f * loose + carryTurn.X * low + 0.9f * g.Blocked + turned.X + goneTurn.X * away
-                + _climb.At.X * loose - 0.05f * half + (0.006f + 0.05f * low) * fallLate * pace * loose,
+            -_lag.At.Y * loose + _twist.At.X * loose + _weight.At.Y * 0.9f * loose + carryTurn.X * low + 0.9f * g.Blocked + turned.X + (path ? drawnTurn.X : goneTurn.X * away)
+                + _climb.At.X * loose - 0.05f * half + drag.X + (0.006f + 0.05f * low) * fallLate * pace * loose,
             _lag.At.X * loose + _twist.At.Y * loose + (carryTurn.Y + late * 0.06f * pace) * low + turned.Y
-                + _climb.At.Y * loose - 0.009f * beat * pace * loose + goneTurn.Y * away,
+                + _climb.At.Y * loose - 0.009f * beat * pace * loose + drag.Y + (path ? drawnTurn.Y : goneTurn.Y * away),
             // Turning about the sight line moves nothing off the target, so some of this stays when aimed.
             _lag.At.X * (0.25f + loose) * 1.5f + _twist.At.Z * (0.3f + 0.7f * loose) - (0.014f * across + 0.09f * p.Lean) * loose + 0.13f * late * pace * low + turned.Z + carryTurn.Z * low
-                + 0.11f * half + 0.014f * beat * pace * loose + goneTurn.Z * away + HipCant * (1 - aim) * (1 - low));
+                + 0.11f * half + 0.014f * beat * pace * loose + drag.Z + (path ? drawnTurn.Z : goneTurn.Z * away) + HipCant * (1 - aim) * (1 - low));
+        // A shot turns a rifle about the shoulder and a pistol about the wrist: the muzzle flips while the back end stays put.
+        var flip = Basis.FromEuler(new Vector3(_twist.At.X + _climb.At.X, _twist.At.Y + _climb.At.Y, 0) * loose);
+        var pivot = small ? _model.Grip + new Vector3(0, -0.06f, 0.035f) : new Vector3(0, -0.06f, _model.Butt);
+        _gun.Position += _gun.Basis * (flip.Inverse() * pivot - pivot);
         Focus(scoped ? 0 : aim, dt);
 
         _model.Aimed = g.Aim > 0.6f;
         _model.Look(Mathf.Clamp((g.Aim - 0.6f) / 0.4f, 0, 1), new Vector2(-_lag.At.X - _twist.At.Y * 2 + _weight.At.X * 3, _lag.At.Y + _twist.At.X * 3 + _weight.At.Y * 3 + _back.At.Z * 3) * 2.2f);
-        MoveHands(reload, aim, _lower);
-        _reach = Mathf.MoveToward(_reach, _held is null ? 0 : 1, dt / 0.35f);
-        _swing = Mathf.Max(0, _swing - dt / 0.3f);
-        if (_held is not null || _swing > 0)
-        {
-            // Up beside the head while ready, then forward and down as it goes.
-            var at = _held is not null ? new Vector3(0.16f, -0.42f, -0.3f).Lerp(new(0.17f, -0.09f, -0.38f), Ease(_reach)) : new Vector3(0.02f, -0.4f, -0.5f).Lerp(new(0.1f, 0.0f, -0.55f), Ease(_swing));
-            Arm(0, new(0.24f, -0.26f, 0.1f), at, new(0.7f, -1, 0.1f), Basis.Identity);
-            if (_grenade is not null) (_grenade.Position, _grenade.Rotation) = (at + new Vector3(0, 0.045f, -0.01f), new(0.2f, 0, -0.25f));
-        }
+        ThrowHead(dt);
+        MoveHands(reload, aim, g.Away, dt);
         if (_spent is not null)
         {
             _falling.Y -= 9.8f * dt;
@@ -307,7 +352,13 @@ public partial class GunView : Node3D
     {
         if (now > 0 && _reload == 0) _empty = rounds == 0;
         bool Passed(float at) => _reload < at && now >= at;
-        if (_empty && Passed(0.2f)) Drop();
+        if (_empty && !_model.Belted && Passed(0.2f)) Drop();
+        if (_model.Belted)
+        {
+            // The cover is thrown open, and slammed shut on the new belt.
+            if (Passed(0.13f)) { Cue?.Invoke("magout"); _twist.Push(new(0.02f, 0, 0.02f)); _jolt.Push(new(0.002f, 0, 0.002f)); }
+            if (Passed(0.775f)) { Cue?.Invoke("magin"); _weight.Push(new(0, -0.02f, 0)); _twist.Push(new(-0.05f, 0, -0.03f)); _jolt.Push(new(-0.004f, 0, -0.004f)); }
+        }
         if (Passed(0.2f)) { Cue?.Invoke("magout"); _weight.Push(new(0, 0.012f, 0)); _twist.Push(new(-0.02f, 0.015f, -0.04f)); _jolt.Push(new(-0.002f, 0.001f, -0.003f)); }
         if (Passed(0.6f)) { Cue?.Invoke("magin"); _weight.Push(new(0, 0.03f, 0)); _twist.Push(new(0.05f, 0, 0.05f)); _jolt.Push(new(0.005f, 0, 0.006f)); }
         if (_empty && Passed(0.82f)) { Cue?.Invoke("bolt"); _back.Push(new(0, 0, -0.012f)); _twist.Push(new(-0.025f, 0, 0.03f)); _jolt.Push(new(0.0025f, -0.003f, -0.006f)); }
@@ -355,11 +406,12 @@ public partial class GunView : Node3D
         _falling = _gun.Basis * new Vector3(0, -0.5f, 0.05f);
     }
 
-    void MoveHands(float reload, float aim, float lower)
+    void MoveHands(float reload, float aim, float away, float dt)
     {
         // An empty gun holds its bolt back until it is released.
         bool held = _empty && reload is > 0 and < 0.82f;
-        _model.Bolt = 0.045f * (held ? 1 : _bolt);
+        float rack = _model.Belted && _empty ? During(reload, 0.8f, 0.83f, 0.835f, 0.87f) : 0;
+        if (reload <= 0) _model.Lifted = 0;
 
         var left = _model.Guard;
         // Under a rifle's guard, or wrapped round the other hand on a pistol.
@@ -367,7 +419,9 @@ public partial class GunView : Node3D
         var turn = rest;
         float close = _small ? 0.85f : 0, open = 0;
         _model.Magazine.Transform = Transform3D.Identity;
-        if (reload > 0)
+        (_elbow, _pinch, _spread) = (0, 0, 0);
+        if (reload > 0 && _model.Belted) BeltHands(reload, ref left, ref turn, ref close, ref open);
+        else if (reload > 0)
         {
             var fetch = _model.Well + Fetch[reload];
             turn = turn.Slerp(AtMagazine, Between(reload, 0.02f, 0.11f)).Slerp(AtPouch, Between(reload, 0.23f, 0.32f)).Slerp(AtMagazine, Between(reload, 0.375f, 0.48f))
@@ -382,6 +436,16 @@ public partial class GunView : Node3D
                 left = left.Lerp(_model.Guard, back) + new Vector3(-0.02f, -0.02f, 0) * Mathf.Sin(back * Mathf.Pi);
                 turn = turn.Slerp(AtBolt, over).Slerp(rest, back);
                 open = During(reload, 0.7f, 0.75f, 0.88f, 0.95f);
+                if (_small)
+                {
+                    // A pistol's slide is taken over the top, drawn back the last of its way and let go.
+                    float pulled = During(reload, 0.775f, 0.812f, 0.82f, 0.845f);
+                    left = _model.Well + Fetch[reload];
+                    left = left.Lerp(_model.Handle + new Vector3(0.004f, 0.016f, 0.03f), over) + new Vector3(0, 0.03f, 0.02f) * Mathf.Sin(over * Mathf.Pi) + new Vector3(0, 0, 0.022f) * pulled;
+                    left = left.Lerp(_model.Guard, back) + new Vector3(-0.03f, -0.01f, 0.02f) * Mathf.Sin(back * Mathf.Pi);
+                    turn = turn.Slerp(OverSlide, over * (1 - back)).Slerp(rest, back);
+                    (open, rack, _elbow) = (0, pulled, 0.35f * over * (1 - back));
+                }
             }
             else
             {
@@ -391,30 +455,141 @@ public partial class GunView : Node3D
                 open = During(reload, 0.7f, 0.74f, 0.79f, 0.85f);
             }
             float taken = _empty ? During(reload, 0.335f, 0.365f, 0.6f, 0.625f) : During(reload, 0.09f, 0.12f, 0.32f, 0.335f) + During(reload, 0.35f, 0.37f, 0.6f, 0.625f);
+            if (_small && _empty) taken = Mathf.Max(taken, During(reload, 0.745f, 0.775f, 0.82f, 0.85f));
             close = Mathf.Max(close * Mathf.Max(1 - Between(reload, 0.015f, 0.05f), Between(reload, _empty ? 0.9f : 0.78f, _empty ? 0.97f : 0.86f)), taken);
             open = Mathf.Max(open, Between(reload, 0.015f, 0.04f) * (1 - taken) * (1 - Between(reload, 0.65f, 0.72f)));
             // The magazine is in the hand from the moment it is out until it is home. One from an empty gun is left to fall.
             if (reload is > 0.18f and < 0.6f)
             {
                 var grip = new Transform3D(new(turn), left);
-                _model.Magazine.Transform = grip * new Transform3D(new(AtMagazine), _model.Well).AffineInverse();
+                // A fresh magazine goes in front edge first and is rocked back until it locks.
+                float rock = 0.3f * Between(reload, 0.46f, 0.53f) * (1 - Between(reload, 0.565f, 0.6f));
+                var lip = _model.Well + new Vector3(0, 0.1f, -0.025f);
+                var rocked = new Transform3D(Basis.Identity, lip) * new Transform3D(new Basis(Vector3.Right, rock), Vector3.Zero) * new Transform3D(Basis.Identity, -lip);
+                _model.Magazine.Transform = grip * new Transform3D(new(AtMagazine), _model.Well).AffineInverse() * rocked;
             }
             _model.Magazine.Visible = !_empty || reload is < 0.2f or > 0.34f;
         }
         else _model.Magazine.Visible = true;
-        Fingers(5, close, open);
-        Fingers(2, _flashLeft > 0 ? 1 : Mathf.Max(0, _bolt), 0);
+        _model.Bolt = _model.Belted ? 0.045f * Mathf.Max(_bolt, rack) : 0.045f * (held ? 1 : _bolt) + 0.006f * rack;
         var at = _gun.Transform;
-        Arm(0, new(0.2f, -0.24f - 0.02f * aim, 0.12f), at * _model.Grip, new(0.55f, -1, 0.1f), at.Basis);
-        Arm(3, new(-0.2f, -0.26f, 0.06f), at * left, new(-0.5f, -1, 0.1f), at.Basis * new Basis(turn));
+        var (right, rightTurn) = (at * _model.Grip, at.Basis.GetRotationQuaternion());
+        // An empty belt-fed gun is cocked by the right hand while the left holds it up.
+        if (rack > 0 || _model.Belted && _empty && reload > 0) right = right.Lerp(at * new Vector3(0.05f, -0.088f, 0.03f + 0.045f * rack), During(reload, 0.765f, 0.8f, 0.87f, 0.91f));
+        var (off, offTurn) = (at * left, (at.Basis * new Basis(turn)).GetRotationQuaternion());
+        // The support hand lets go first when a weapon is put away, and finds it last when one comes up.
+        float loose = _rising ? Between(away, 0.25f, 0.62f) : Between(away, 0.04f, 0.4f), leftFree = loose;
+        var (leftGoes, leftTurns) = (new Vector3(-0.2f, -0.44f, -0.12f), Facing(new(0.4f, 0.1f, -0.9f), new(0.9f, 0.3f, 0)));
+        _free = Mathf.MoveToward(_free, Throw > 0 ? 1 : 0, dt / (Throw > 0 ? 0.1f : 0.16f));
+        if (Throw > 0)
+        {
+            float r = Mathf.Clamp(Throw * 2, 0, 1), u = Mathf.Clamp(Throw * 2 - 1, 0, 1);
+            var wind = Toss ? Under : Over;
+            var (ready, readyTurn) = (Ready[r].Lerp(wind.At, Between(r, 0.68f, 1)), Eulers(ReadyTurns[r]).Slerp(wind.Turn, Between(r, 0.66f, 0.96f)));
+            // Never quite still while it is held.
+            ready += new Vector3(Mathf.Sin(_time * 5.1f), Mathf.Sin(_time * 3.7f + 1), 0) * (0.0025f * Between(r, 0.9f, 1));
+            (_rightAt, _rightTurn) = u > 0 ? ((Toss ? Lob : Hurl)[u], Eulers((Toss ? LobTurns : HurlTurns)[u])) : (ready, readyTurn);
+            // The left hand takes the ring, tears it out, and then points the way for a full throw.
+            var ring = ready + new Basis(readyTurn) * new Vector3(-0.034f, 0.062f, -0.012f);
+            float to = Between(r, 0.1f, 0.4f), torn = Between(r, 0.52f, 0.64f), out_ = Between(r, 0.7f, 1) * (1 - Between(u, 0, 0.5f));
+            _leftAt = leftGoes.Lerp(ring + new Vector3(-0.03f, 0.012f, 0.012f), to) + new Vector3(-0.1f, -0.055f, 0.05f) * torn;
+            _leftAt = _leftAt.Lerp(Toss ? new(-0.14f, -0.24f, -0.33f) : new(-0.11f, -0.17f, -0.47f), out_).Lerp(new(-0.2f, -0.36f, -0.14f), Between(u, 0.1f, 0.7f));
+            _leftTurn = leftTurns.Slerp(AtRing, to).Slerp(Toss ? AtRing : Pointing, out_);
+            (close, open, _pinch) = (0, Toss ? 0 : out_ * 0.9f, During(r, 0.3f, 0.4f, 0.7f, 0.85f));
+            _spread = Between(u, 0.1f, 0.3f);
+            if (_grenade is not null && _ring is not null)
+            {
+                _grenade.Transform = new(new Basis(readyTurn) * new Basis(new Vector3(0, 0, 1), -0.25f), ready + new Basis(readyTurn) * new Vector3(0, 0.045f, -0.01f));
+                // Out of the fuse it goes with the hand, until the hand opens.
+                var pin = _grenade.Transform.AffineInverse() * new Transform3D(new Basis(_leftTurn) * new Basis(Vector3.Up, 1.4f), _leftAt + new Basis(_leftTurn) * new Vector3(0.03f, -0.012f, -0.012f));
+                _ring.Transform = torn > 0 ? pin : new(new Basis(Vector3.Up, 1.4f), new(-0.034f, 0.017f, 0));
+                _ring.Visible = out_ < 0.5f;
+            }
+            if (!_pulled && r >= 0.58f) { _pulled = true; _jolt.Push(new(0.002f, 0.004f, 0.003f)); }
+            if (!_let && u > 0) { _let = true; _head.Push(Toss ? new(0.006f, 0.004f, 0) : new(-0.02f, 0.022f, 0.012f)); _jolt.Push(Toss ? default : new(-0.006f, 0.004f, 0.004f)); }
+            leftFree = 1;
+        }
+        else { (_leftAt, _leftTurn) = (leftGoes, leftTurns); if (loose > 0.5f) open = Mathf.Max(open, 0.4f * loose); }
+        float free = Ease(_free);
+        leftFree = Mathf.Max(Ease(leftFree), Throw > 0 ? free : Mathf.Min(free, 1));
+        Fingers(5, close, open, _pinch);
+        // The forefinger leaves the trigger to press the magazine catch.
+        float press = reload > 0 && !_model.Belted ? 0.8f * During(reload, 0.14f, 0.175f, 0.2f, 0.25f) : 0;
+        Fingers(2, free > 0.5f ? 0 : _flashLeft > 0 ? 1 : Mathf.Max(press, Mathf.Max(0, _bolt)), _spread * free);
+        Arm(0, new(0.2f, -0.24f - 0.02f * aim, 0.12f), right.Lerp(_rightAt, free), new(0.55f, -1, 0.1f), new(rightTurn.Slerp(_rightTurn, free)));
+        Arm(3, new Vector3(-0.2f, -0.26f, 0.06f) + new Vector3(-0.04f, -0.02f, 0) * _elbow, off.Lerp(_leftAt, leftFree), new Vector3(-0.5f, -1, 0.1f).Lerp(new(-1, -0.42f, 0.3f), _elbow), new(offTurn.Slerp(_leftTurn, leftFree)));
     }
 
+    /// <summary>The left hand through a belt change: lift the cover, swap the box, lay the belt on the tray, and press the cover down.</summary>
+    void BeltHands(float r, ref Vector3 left, ref Quaternion turn, ref float close, ref float open)
+    {
+        float lift = Between(r, 0.1f, 0.15f) * (1 - Between(r, 0.74f, 0.775f));
+        // Thrown up, it shivers against its stop.
+        _model.Lifted = 1.8f * lift + 0.07f * Mathf.Sin((r - 0.15f) * 260) * Mathf.Exp(-(r - 0.15f) * 60) * (r > 0.15f ? 1 : 0);
+        var rest = turn;
+        var (latch, tray, fetch) = (_model.Latch + new Vector3(0, 0.014f, 0), new Vector3(-0.04f, -0.046f, -0.03f), _model.Well + Fetch[r]);
+        float toLatch = Between(r, 0.02f, 0.09f), toBox = Between(r, 0.113f, 0.19f), toTray = Between(r, 0.625f, 0.68f), toCover = Between(r, 0.69f, 0.735f), home = Between(r, 0.8f, 0.93f);
+        left = left.Lerp(latch, toLatch) + new Vector3(-0.03f, 0.03f, 0) * Mathf.Sin(toLatch * Mathf.Pi);
+        left = left.Lerp(fetch, toBox).Lerp(tray, toTray) + new Vector3(-0.015f, 0.03f, 0) * Mathf.Sin(toTray * Mathf.Pi);
+        // It is pulled down by its middle, which is nearer than its far end.
+        left = left.Lerp(_model.Cover.Transform * new Vector3(0, -0.02f, 0.035f), toCover) + new Vector3(-0.02f, 0.02f, 0.02f) * Mathf.Sin(toCover * Mathf.Pi);
+        left = left.Lerp(_model.Guard, home) + new Vector3(-0.03f, -0.02f, 0) * Mathf.Sin(home * Mathf.Pi);
+        turn = rest.Slerp(OnTop, toLatch).Slerp(AtMagazine, toBox).Slerp(AtPouch, Between(r, 0.23f, 0.32f)).Slerp(AtMagazine, Between(r, 0.375f, 0.48f))
+            .Slerp(OnTop, toTray).Slerp(rest, home);
+        // Over the top of the gun, the elbow comes up and out so that the hand can lie flat.
+        _elbow = Mathf.Max(toLatch * (1 - toBox), toTray * (1 - home));
+        float taken = During(r, 0.17f, 0.2f, 0.6f, 0.625f);
+        close = taken;
+        _pinch = During(r, 0.625f, 0.645f, 0.68f, 0.7f);
+        open = Mathf.Max(0.8f * During(r, 0.04f, 0.09f, 0.12f, 0.16f), 0.9f * During(r, 0.7f, 0.735f, 0.79f, 0.84f)) * (1 - close);
+        if (r is > 0.18f and < 0.6f) _model.Magazine.Transform = new Transform3D(new(turn), left) * new Transform3D(new(AtMagazine), _model.Well).AffineInverse();
+        _model.Magazine.Visible = true;
+    }
+
+    static readonly Quaternion OverSlide = Facing(new(0.9f, -0.25f, -0.3f), new(0.2f, -0.9f, 0.35f));
+    static readonly Quaternion OnTop = Facing(new(0.7f, 0.25f, -0.65f), new(0.35f, -0.9f, 0.2f));
+    // A belt-fed gun through a reload: held level enough to see into the feed, rolled over for the box, and knocked down by the cover.
+    static readonly Track BeltMoves = new((0, default), (0.07f, new(-0.03f, 0.04f, -0.02f)), (0.125f, new(-0.03f, 0.036f, -0.02f)), (0.14f, new(-0.03f, 0.046f, -0.022f)), (0.18f, new(-0.04f, 0.05f, -0.04f)), (0.23f, new(-0.05f, 0.06f, -0.06f)), (0.58f, new(-0.05f, 0.064f, -0.06f)), (0.605f, new(-0.05f, 0.076f, -0.06f)),
+        (0.66f, new(-0.032f, 0.042f, -0.024f)), (0.765f, new(-0.03f, 0.04f, -0.02f)), (0.785f, new(-0.03f, 0.022f, -0.02f)), (0.82f, new(-0.028f, 0.036f, -0.02f)), (0.88f, new(-0.02f, 0.026f, -0.014f)), (0.95f, new(0.002f, -0.006f, 0.003f)), (1, default));
+    static readonly Track BeltTurns = new((0, default), (0.07f, new(0.1f, 0.2f, -0.12f)), (0.125f, new(0.1f, 0.2f, -0.12f)), (0.14f, new(0.14f, 0.2f, -0.1f)), (0.18f, new(0.18f, 0.22f, -0.3f)), (0.23f, new(0.26f, 0.24f, -0.55f)), (0.58f, new(0.28f, 0.24f, -0.58f)), (0.605f, new(0.34f, 0.22f, -0.52f)),
+        (0.66f, new(0.12f, 0.2f, -0.14f)), (0.765f, new(0.1f, 0.2f, -0.12f)), (0.785f, new(0.03f, 0.2f, -0.12f)), (0.82f, new(0.1f, 0.18f, -0.1f)), (0.88f, new(0.06f, 0.1f, -0.06f)), (0.95f, new(-0.02f, -0.01f, 0.02f)), (1, default));
+
+    /// <summary>The head through a throw: back and round with the shoulder, then forward after the arm.</summary>
+    void ThrowHead(float dt)
+    {
+        float r = Mathf.Clamp(Throw * 2, 0, 1), u = Mathf.Clamp(Throw * 2 - 1, 0, 1);
+        _wound = Mathf.Lerp(_wound, Throw > 0 ? Between(r, 0.66f, 1) * (1 - Between(u, 0, 0.25f)) : 0, 1 - Mathf.Exp(-dt * 16));
+    }
+
+    static Quaternion Eulers(Vector3 turn) => Basis.FromEuler(turn).GetRotationQuaternion();
+
+    // The right hand with a grenade, in the space of the eye: up from the belt to the middle of the chest where the left hand can get at the pin.
+    static readonly Track Ready = new((0, new(0.2f, -0.46f, -0.2f)), (0.3f, new(0.07f, -0.2f, -0.37f)), (0.5f, new(0.072f, -0.195f, -0.37f)), (0.58f, new(0.082f, -0.185f, -0.365f)), (0.68f, new(0.09f, -0.19f, -0.36f)), (1, new(0.09f, -0.19f, -0.36f)));
+    static readonly Track ReadyTurns = new((0, new(-0.5f, 0, 0)), (0.3f, new(0.25f, 0.45f, 0.35f)), (0.5f, new(0.27f, 0.47f, 0.35f)), (0.58f, new(0.3f, 0.38f, 0.25f)), (1, new(0.3f, 0.38f, 0.25f)));
+    // Wound up: beside the head for a full throw, low by the hip for a toss.
+    static readonly (Vector3 At, Quaternion Turn) Over = (new(0.215f, -0.035f, -0.2f), Eulers(new(1.15f, 0.15f, -0.35f))), Under = (new(0.21f, -0.31f, -0.27f), Eulers(new(-0.6f, 0, 0.1f)));
+    // Letting go: over the top, out in front, then down across the body.
+    static readonly Track Hurl = new((0, Over.At), (0.16f, new(0.2f, 0.06f, -0.36f)), (0.32f, new(0.13f, 0.03f, -0.58f)), (0.55f, new(0.03f, -0.17f, -0.56f)), (0.8f, new(-0.05f, -0.36f, -0.4f)), (1, new(-0.06f, -0.48f, -0.28f)));
+    static readonly Track HurlTurns = new((0, new(1.15f, 0.15f, -0.35f)), (0.16f, new(0.75f, 0.1f, -0.3f)), (0.32f, new(0.05f, 0.1f, -0.2f)), (0.55f, new(-0.7f, 0.25f, 0)), (1, new(-1.2f, 0.35f, 0.1f)));
+    static readonly Track Lob = new((0, Under.At), (0.2f, new(0.19f, -0.27f, -0.42f)), (0.4f, new(0.15f, -0.13f, -0.6f)), (0.65f, new(0.14f, -0.1f, -0.62f)), (1, new(0.18f, -0.46f, -0.3f)));
+    static readonly Track LobTurns = new((0, new(-0.6f, 0, 0.1f)), (0.2f, new(-0.2f, 0, 0.1f)), (0.4f, new(0.55f, 0, 0.1f)), (0.65f, new(0.6f, 0, 0.1f)), (1, new(-0.3f, 0, 0)));
+    static readonly Quaternion AtRing = Facing(new(0.9f, 0.1f, -0.4f), new(0.1f, 0.3f, 0.95f)), Pointing = Facing(new(0.15f, 0.25f, -0.95f), new(0.9f, -0.3f, 0.1f));
+    // A long gun off its sling: hanging muzzle down across the body, swung up and out, then seated.
+    static readonly Track Sling = new((0, new(-0.09f, -0.34f, 0.08f)), (0.35f, new(-0.045f, -0.15f, 0.07f)), (0.65f, new(-0.012f, -0.04f, 0.05f)), (0.85f, new(0, 0.006f, 0.02f)), (1, default));
+    static readonly Track SlingTurns = new((0, new(-0.75f, 0.55f, -0.45f)), (0.35f, new(-0.4f, 0.42f, -0.3f)), (0.65f, new(0.04f, 0.16f, 0.1f)), (0.85f, new(0.05f, 0.03f, 0.08f)), (1, default));
+    // A pistol out of its holster: up the side, level at the chest, then pressed out.
+    static readonly Track Holster = new((0, new(0.14f, -0.3f, 0.3f)), (0.25f, new(0.13f, -0.2f, 0.27f)), (0.5f, new(0.05f, -0.05f, 0.2f)), (0.75f, new(0.012f, 0, 0.1f)), (1, default));
+    static readonly Track HolsterTurns = new((0, new(-1.4f, 0, 0.15f)), (0.25f, new(-1.0f, 0, 0.18f)), (0.5f, new(-0.16f, 0.12f, 0.32f)), (0.75f, new(0.035f, 0.04f, 0.12f)), (1, default));
+
     /// <summary>How far a hand has gone from its usual grip to its other shapes.</summary>
-    void Fingers(int piece, float first, float second)
+    void Fingers(int piece, float first, float second, float third = 0)
     {
         if (_arms[piece].GetChildCount() == 0 || _arms[piece].GetChild(0) is not MeshInstance3D hand || hand.GetBlendShapeCount() == 0) return;
         hand.SetBlendShapeValue(0, Mathf.Clamp(first, 0, 1));
-        if (hand.GetBlendShapeCount() > 1) hand.SetBlendShapeValue(1, Mathf.Clamp(second, 0, 1 - Mathf.Clamp(first, 0, 1)));
+        third = hand.GetBlendShapeCount() > 2 ? Mathf.Clamp(third, 0, 1) : 0;
+        hand.SetBlendShapeValue(0, Mathf.Clamp(first, 0, 1) * (1 - third));
+        if (hand.GetBlendShapeCount() > 1) hand.SetBlendShapeValue(1, Mathf.Clamp(second, 0, 1 - Mathf.Clamp(first, 0, 1)) * (1 - third));
+        if (hand.GetBlendShapeCount() > 2) hand.SetBlendShapeValue(2, third);
     }
 
     void Arm(int first, Vector3 shoulder, Vector3 hand, Vector3 bend, Basis gun)
@@ -427,13 +602,14 @@ public partial class GunView : Node3D
         var (joint, end) = Limb.Reach(shoulder.N(), wrist.N(), UpperArm, LowerArm, bend.N());
         var (elbow, reached) = (joint.G(), end.G());
         Bone(_arms[first], shoulder, elbow);
-        Bone(_arms[first + 1], elbow, reached);
+        // The forearm turns with the hand, as the two bones in it do, so the cuff stays square to the wrist.
+        Bone(_arms[first + 1], elbow, reached, (gun.X.Normalized() + Vector3.Right * 0.3f).Normalized());
         _arms[first + 2].Transform = new(gun, reached + (hand - wrist));
     }
 
-    static void Bone(Node3D box, Vector3 from, Vector3 to)
+    static void Bone(Node3D box, Vector3 from, Vector3 to, Vector3? right = null)
     {
-        var q = Limb.Along(from.N(), to.N(), System.Numerics.Vector3.UnitX);
+        var q = Limb.Along(from.N(), to.N(), (right ?? Vector3.Right).N());
         box.Transform = new(new Basis(new Quaternion(q.X, q.Y, q.Z, q.W)), (from + to) / 2);
     }
 }
