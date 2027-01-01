@@ -50,7 +50,7 @@ public partial class GunView : Node3D
 
     GrenadeStats? _held;
     MeshInstance3D? _grenade;
-    float _free, _wound, _crawl;
+    float _free, _wound, _crawl, _elbow;
     bool _pulled, _let;
     Vector3 _rightAt, _leftAt;
     Quaternion _rightTurn = Quaternion.Identity, _leftTurn = Quaternion.Identity;
@@ -401,6 +401,7 @@ public partial class GunView : Node3D
         var turn = rest;
         float close = _small ? 0.85f : 0, open = 0;
         _model.Magazine.Transform = Transform3D.Identity;
+        _elbow = 0;
         if (reload > 0 && _model.Belted) BeltHands(reload, ref left, ref turn, ref close, ref open);
         else if (reload > 0)
         {
@@ -479,7 +480,7 @@ public partial class GunView : Node3D
         Fingers(5, close, open);
         Fingers(2, free > 0.5f ? 0 : _flashLeft > 0 ? 1 : Mathf.Max(0, _bolt), 0);
         Arm(0, new(0.2f, -0.24f - 0.02f * aim, 0.12f), right.Lerp(_rightAt, free), new(0.55f, -1, 0.1f), new(rightTurn.Slerp(_rightTurn, free)));
-        Arm(3, new(-0.2f, -0.26f, 0.06f), off.Lerp(_leftAt, leftFree), new(-0.5f, -1, 0.1f), new(offTurn.Slerp(_leftTurn, leftFree)));
+        Arm(3, new Vector3(-0.2f, -0.26f, 0.06f) + new Vector3(-0.04f, -0.02f, 0) * _elbow, off.Lerp(_leftAt, leftFree), new Vector3(-0.5f, -1, 0.1f).Lerp(new(-1, -0.42f, 0.3f), _elbow), new(offTurn.Slerp(_leftTurn, leftFree)));
     }
 
     /// <summary>The left hand through a belt change: lift the cover, swap the box, lay the belt on the tray, and press the cover down.</summary>
@@ -498,6 +499,8 @@ public partial class GunView : Node3D
         left = left.Lerp(_model.Guard, home) + new Vector3(-0.03f, -0.02f, 0) * Mathf.Sin(home * Mathf.Pi);
         turn = rest.Slerp(OnTop, toLatch).Slerp(AtMagazine, toBox).Slerp(AtPouch, Between(r, 0.23f, 0.32f)).Slerp(AtMagazine, Between(r, 0.375f, 0.48f))
             .Slerp(OnTop, toTray).Slerp(rest, home);
+        // Over the top of the gun, the elbow comes up and out so that the hand can lie flat.
+        _elbow = Mathf.Max(toLatch * (1 - toBox), toTray * (1 - home));
         float taken = During(r, 0.17f, 0.2f, 0.6f, 0.625f);
         close = Mathf.Max(taken, 0.6f * During(r, 0.63f, 0.645f, 0.68f, 0.7f));
         open = Mathf.Max(0.8f * During(r, 0.04f, 0.09f, 0.12f, 0.16f), 0.9f * During(r, 0.7f, 0.735f, 0.79f, 0.84f)) * (1 - close);
@@ -557,13 +560,14 @@ public partial class GunView : Node3D
         var (joint, end) = Limb.Reach(shoulder.N(), wrist.N(), UpperArm, LowerArm, bend.N());
         var (elbow, reached) = (joint.G(), end.G());
         Bone(_arms[first], shoulder, elbow);
-        Bone(_arms[first + 1], elbow, reached);
+        // The forearm turns with the hand, as the two bones in it do, so the cuff stays square to the wrist.
+        Bone(_arms[first + 1], elbow, reached, (gun.X.Normalized() + Vector3.Right * 0.3f).Normalized());
         _arms[first + 2].Transform = new(gun, reached + (hand - wrist));
     }
 
-    static void Bone(Node3D box, Vector3 from, Vector3 to)
+    static void Bone(Node3D box, Vector3 from, Vector3 to, Vector3? right = null)
     {
-        var q = Limb.Along(from.N(), to.N(), System.Numerics.Vector3.UnitX);
+        var q = Limb.Along(from.N(), to.N(), (right ?? Vector3.Right).N());
         box.Transform = new(new Basis(new Quaternion(q.X, q.Y, q.Z, q.W)), (from + to) / 2);
     }
 }
