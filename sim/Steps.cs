@@ -16,6 +16,8 @@ public struct Steps
     public float RightTurn, LeftTurn;
     /// <summary>How far the body leans into gathering speed, braking and turning: east and south, in radians.</summary>
     public Vector2 Push;
+    /// <summary>How far the legs are behind the body's speed, east and south. The game's people stop and turn back within a few frames, and a stride that changed as fast would throw the feet about.</summary>
+    public Vector2 Late;
 
     public readonly bool Any => First > 0;
 
@@ -74,7 +76,7 @@ public struct Steps
     {
         Steps from = a.Steps, to = b.Steps;
         if (!from.Any || !to.Any) return t < 0.5f ? from : to;
-        var mixed = to with { Right = Vector3.Lerp(from.Right, to.Right, t), Left = Vector3.Lerp(from.Left, to.Left, t), Push = Vector2.Lerp(from.Push, to.Push, t), RightTurn = float.Lerp(from.RightTurn, to.RightTurn, t), LeftTurn = float.Lerp(from.LeftTurn, to.LeftTurn, t) };
+        var mixed = to with { Right = Vector3.Lerp(from.Right, to.Right, t), Left = Vector3.Lerp(from.Left, to.Left, t), Push = Vector2.Lerp(from.Push, to.Push, t), Late = Vector2.Lerp(from.Late, to.Late, t), RightTurn = float.Lerp(from.RightTurn, to.RightTurn, t), LeftTurn = float.Lerp(from.LeftTurn, to.LeftTurn, t) };
         // Yaw is told from the view, which turns too.
         mixed.Yaw = from.Yaw + MathF.IEEERemainder(to.Yaw - from.Yaw, MathF.Tau) * t;
         // The same moment is a little earlier, and one that was not there before is only starting.
@@ -102,6 +104,8 @@ public struct Steps
 public sealed class Walker
 {
     const float Fade = 0.26f, Look = 0.1f;
+    /// <summary>How quickly legs take up a new speed, a second.</summary>
+    const float Catch = 10;
     /// <summary>Standing, the hips let the chest turn this far before the feet follow.</summary>
     const float Twist = 0.85f;
     /// <summary>To the left it is less, since the hips already stand turned the other way.</summary>
@@ -128,7 +132,7 @@ public sealed class Walker
     bool _turning, _started;
     float _rest;                      // how far the hips still have to go in a turn on the spot
     int _lead;                        // which foot goes first in one
-    Vector3 _was, _went;
+    Vector3 _was, _went, _pace;
     Vector2 _push;
 
     /// <param name="wanted">The velocity asked for, which the body is on its way to.</param>
@@ -140,11 +144,13 @@ public sealed class Walker
         {
             (_steps, _right, _left, _started) = (new() { First = (p.Height < Between(m) ? Moves.Kneel : Moves.Ready).From + 0.001f }, default, default, true);
             (_hips, _cycle, _look, _spin, _turning, _air, _jump, _tuckRight, _tuckLeft) = (p.Yaw + Bladed, p.Stride, 0, 0, false, 0, null, 0, 0);
-            (_went, _push) = (going, default);
+            (_went, _pace, _push) = (going, going, default);
         }
         _was = p.Position;
         if (dt <= 0) { Write(ref p); return; }
         Lean(going, p.Grounded, dt);
+        _pace = going + (_pace - going) * MathF.Exp(-Catch * dt);
+        _steps.Late = new(_pace.X - going.X, _pace.Z - going.Z);
 
         // Walking into a wall gets nobody anywhere, and looks like it.
         _stuck = speed < wanted.Length() * 0.3f ? _stuck + dt : 0;

@@ -457,6 +457,28 @@ public class BallisticsTests
         Assert.InRange(lowest, 0.11f, 0.3f);
     }
 
+    public static TheoryData<Command, Command> Changes => new()
+    {
+        { new() { Forward = 1 }, new() { Forward = -1 } }, { new() { Right = -1 }, new() { Right = 1 } }, { new() { Right = -1, Aim = true }, new() { Right = 1, Aim = true } },
+        { new() { Forward = 1, Sprint = true }, new() { Stance = Stance.Crouch } }, { new() { Forward = 1, Sprint = true }, new() }, { new() { Forward = 1 }, new() }, { new(), new() { Weapon = 2 } },
+    };
+
+    /// <summary>However suddenly somebody changes their mind, no foot, knee or hand is somewhere else from one frame to the next. Starting and stopping here is harder than real legs could, but they still have to get there.</summary>
+    [Theory, MemberData(nameof(Changes))]
+    public void NothingJumpsWhenTheMovementChanges(Command first, Command then)
+    {
+        var m = Rifleman.Movement;
+        for (int phase = 0; phase < 6; phase++)
+        {
+            float at = 2 + phase * 0.1f;
+            var did = Going(t => t < at ? first : then, 4).Select(p => Hitbox.Parts(p, m).Select(part => part.Centre - p.Position).ToArray()).ToArray();
+            for (int i = (int)(at * 60); i < did.Length; i++)
+                for (int part = 0; part < did[i].Length; part++)
+                    // What it did beyond carrying on as it was going.
+                    Assert.InRange((did[i][part] - 2 * did[i - 1][part] + did[i - 2][part]).Length(), 0, 0.15f);
+        }
+    }
+
     /// <summary>A hit shoves the hips along with the chest and folds the body forward, while the feet stay where they stand.</summary>
     [Fact]
     public void AHitFoldsTheBodyOverItsFeet()
