@@ -304,6 +304,21 @@ public partial class Gallery(Main game) : Node
     {
         const float dt = 1 / 30f;
         var world = BoxWorld.Flat();
+        if (shot == "followstairs")
+            for (int k = 0; k < 9; k++)
+            {
+                // Eight steps up to a landing, and eight down again further on.
+                var (from, to) = k < 8 ? (new System.Numerics.Vector3(198.8f, 0, 198), new System.Numerics.Vector3(201.2f, 0.18f * (k + 1), 207 - 0.3f * k)) : (new System.Numerics.Vector3(198.8f, 0, 198), new System.Numerics.Vector3(201.2f, 1.44f, 204.6f));
+                for (int side = 0; side < (k < 8 ? 2 : 1); side++)
+                {
+                    if (side == 1) (from, to) = (new System.Numerics.Vector3(198.8f, 0, 195.6f + 0.3f * k), new System.Numerics.Vector3(201.2f, 0.18f * (k + 1), 198));
+                    world.Add(from, to);
+                    var size = (to - from).G();
+                    var block = new MeshInstance3D { Mesh = new BoxMesh { Size = size }, Position = ((from + to) / 2).G(), MaterialOverride = new StandardMaterial3D { AlbedoColor = new("8a7f6c") } };
+                    place.AddChild(block);
+                }
+            }
+
         var m = kit.Movement;
         // Until when, and what they do. Yaw 0 is up the street.
         (float Until, Command Does)[] acts = shot switch
@@ -311,6 +326,7 @@ public partial class Gallery(Main game) : Node
             "follow" => [(0.8f, new()), (2.6f, new() { Forward = 1, Aim = true }), (4.6f, new() { Forward = 1 }), (5.5f, new()), (7.2f, new() { Forward = 1, Sprint = true }), (8.4f, new() { Aim = true }), (10, new() { Forward = -1, Aim = true }), (11, new())],
             "followprofile" => [(0.8f, new()), (3.4f, new() { Forward = 1, Aim = true }), (6, new() { Forward = 1 }), (7, new()), (9, new() { Forward = 1, Sprint = true }), (11, new() { Forward = -1 }), (12, new())],
             "followidle" => [(9, new()), (12, new() { Aim = true })],
+            "followstairs" => [(0.6f, new()), (5.2f, new() { Forward = 1 }), (6, new())],
             "followturn" => [(0.5f, new()), (1.6f, new() { Forward = 1 }), (2.5f, new() { Right = 1 }), (3.4f, new() { Forward = -1 }), (4.3f, new() { Right = -1 }), (5.4f, new() { Forward = 1, Sprint = true }), (6.4f, new() { Forward = 1, Sprint = true, Yaw = 1.6f }), (7, new() { Yaw = 1.6f, Aim = true }), (8, new() { Forward = 1, Yaw = 1.6f, Aim = true }), (9, new() { Yaw = -0.5f, Aim = true }), (10, new() { Forward = 1, Yaw = -0.5f })],
             "followhit" => [(6.6f, new() { Aim = true }), (9.5f, new() { Forward = 1 }), (10.5f, new())],
             "followback" => [(0.5f, new()), (3, new() { Forward = -1 }), (5.5f, new() { Forward = -1, Aim = true }), (7.5f, new() { Forward = -1, Right = 1 }), (8.5f, new())],
@@ -360,7 +376,7 @@ public partial class Gallery(Main game) : Node
                 if (plays.CurrentAnimation != clip) plays.Play(clip, 0.2);
             }
             at = (at + state.Velocity.G() * dt * 0.9f).Lerp(state.Position.G(), 1 - Mathf.Exp(-dt * 7));
-            (eye.Position, eye.Fov) = (at + (shot == "followprofile" ? twin is null ? new Vector3(3.2f, 1, 0) : new Vector3(4.7f, 1, 0.85f) : new Vector3(shot == "followside" ? 0.6f : 2.6f, 1.25f, shot == "followside" ? -2.9f : -1.3f)), 50);
+            (eye.Position, eye.Fov) = (at + (shot == "followprofile" ? twin is null ? new Vector3(3.2f, 1, 0) : new Vector3(4.7f, 1, 0.85f) : (shot == "followstairs" ? new Vector3(3.4f, 1.1f, 0) : new Vector3(shot == "followside" ? 0.6f : 2.6f, 1.25f, shot == "followside" ? -2.9f : -1.3f))), 50);
             eye.LookAt(at + new Vector3(0, shot == "followprone" ? 0.6f : 0.88f, shot == "followprofile" && twin is not null ? 0.85f : 0));
             await frame();
         }
