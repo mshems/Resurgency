@@ -257,6 +257,8 @@ public partial class Gallery(Main game) : Node
         bool over = OS.GetCmdlineUserArgs().Contains("--vault");
         bool pistol = OS.GetCmdlineUserArgs().Contains("--sidearm");
         if (pistol) acts = [(1.6f, new() { Weapon = 2 }), (1.8f, new() { Weapon = 2, Reload = true }), (5, new() { Weapon = 2 }), (5.2f, new() { Weapon = 2, Reload = true }), (8, new() { Weapon = 2 })];
+        // Crouching, leaning round both sides, hip and aimed, and a jump from standing.
+        if (OS.GetCmdlineUserArgs().Contains("--stances")) acts = [(1, new()), (1.9f, new() { Stance = Stance.Crouch }), (2.7f, new()), (3.4f, new() { Lean = 1 }), (4, new()), (4.7f, new() { Lean = -1 }), (5.2f, new()), (5.8f, new() { Aim = true }), (6.5f, new() { Aim = true, Lean = 1 }), (7.2f, new() { Aim = true, Lean = -1 }), (7.8f, new() { Aim = true }), (8.3f, new()), (8.35f, new() { Jump = true }), (9.6f, new())];
         if (over)
         {
             // A low wall ahead, walked up to and gone over.
@@ -311,7 +313,7 @@ public partial class Gallery(Main game) : Node
             }
             if (result.Fired && t >= from) Effects.Case(place, gun.Gun, Style.Now!, inHand.Weapon.Look.Shape == Shape.Pistol);
             var at = Movement.Eye(state, kit.Movement, yaw).G();
-            (eye.Position, eye.Rotation) = (at, new(pitch, yaw, 0));
+            (eye.Position, eye.Rotation) = (at, new(pitch, yaw, -state.Lean * Mathf.DegToRad(kit.Movement.LeanDeg)));
             if (!OS.GetCmdlineUserArgs().Contains("--plain"))
             {
                 var pose = Pose.Of(state, arms, yaw, pitch);
