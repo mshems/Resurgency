@@ -524,6 +524,38 @@ public class BallisticsTests
         }
     }
 
+    /// <summary>With nothing going on, people look about and stand on one leg and then the other, slowly and on boots that stay put. Aiming, they hold still.</summary>
+    [Fact]
+    public void PeopleStandingAboutAreNotStatues()
+    {
+        var m = Rifleman.Movement;
+        var stands = Going(_ => new(), 3).Last();
+        (float Hips, float Looks, float Boots, float Fastest) Over(Pose pose)
+        {
+            var (hips, looks, boots, fastest) = (new List<float>(), new List<float>(), 0f, 0f);
+            Part[]? first = null, last = null;
+            for (float t = 0; t < 40; t += 1 / 60f)
+            {
+                var parts = Hitbox.Parts(pose with { Breath = 1 + t * 1.6f }, m);
+                hips.Add(parts[3].Centre.X);
+                var way = Vector3.Transform(-Vector3.UnitZ, parts[0].Turn);
+                looks.Add(MathF.Atan2(way.X, -way.Z));
+                first ??= parts;
+                foreach (int boot in new[] { 12, 15 }) boots = MathF.Max(boots, Vector3.Distance(parts[boot].Centre, first[boot].Centre));
+                if (last is not null) for (int i = 0; i < 16; i++) fastest = MathF.Max(fastest, Vector3.Distance(parts[i].Centre, last[i].Centre) * 60);
+                last = parts;
+            }
+            return (hips.Max() - hips.Min(), looks.Max() - looks.Min(), boots, fastest);
+        }
+        var idle = Over(stands with { Ease = 1 });
+        Assert.InRange(idle.Hips, 0.05f, 0.2f);
+        Assert.InRange(idle.Looks, 0.6f, 2);
+        Assert.True(idle.Boots < 0.01f, $"boots move {idle.Boots:0.000} m");
+        Assert.True(idle.Fastest < 0.25f, $"{idle.Fastest:0.00} m/s");
+        var aims = Over(stands with { Aim = 1 });
+        Assert.True(aims.Hips < 0.06f && aims.Looks < 0.1f, $"aiming: hips {aims.Hips:0.000} m, head {aims.Looks:0.00}");
+    }
+
     /// <summary>A round close by has people tuck their heads in, with both hands still on the weapon and both feet where they were.</summary>
     [Theory, InlineData(Stance.Stand, false), InlineData(Stance.Stand, true), InlineData(Stance.Crouch, true), InlineData(Stance.Prone, false)]
     public void ARoundCloseByHasPeopleDuck(Stance stance, bool aim)
