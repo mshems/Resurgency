@@ -83,6 +83,8 @@ public partial class GunView : Node3D
     // Time with nothing to do, how far through a small habit the hands are, and how much of it shows.
     float _bored, _habit, _shown, _regrip;
     int _habits;
+    // A jolt from the legs that has yet to reach the hands.
+    (Vector3 Shove, Vector3 Turn) _jar;
     bool _bare;
     MeshInstance3D? _touch;
     Quaternion _level = Quaternion.Identity;
@@ -223,6 +225,7 @@ public partial class GunView : Node3D
     {
         (_sink, _leaned, _air, _float, _brace, _pull, _calm, _down) = (0, p.Lean, 0, 0, 0, 0, 9, 0);
         (_bored, _habit, _shown) = (0, 0, 0);
+        _jar = default;
         (_back.At, _back.Going, _twist.At, _twist.Going, _weight.At, _weight.Going) = (default, default, default, default, default, default);
         (_climb.At, _climb.Going, _lag.At, _lag.Going, _went) = (default, default, default, default, default);
         (_height, _reload, _grounded, _fall, _step, _away) = (p.Height, 0, true, 0, p.Stride, 0);
@@ -288,13 +291,19 @@ public partial class GunView : Node3D
         if (p.Grounded && !_grounded)
         {
             float hard = Mathf.Min(_fall, 8);
-            _weight.Push(new Vector3(0.006f, -0.017f, 0.004f) * hard * heavy);
+            // Knees and arms give, so it reaches the gun over a few hundredths of a second, and a heavy gun does not go that much further.
+            float give = Mathf.Pow(heavy, 0.55f);
+            _jar.Shove += new Vector3(0.006f, -0.017f, 0.004f) * (hard * give);
             // The muzzle dips and the weapon rolls as the arms take its weight.
-            _twist.Push(new Vector3(-0.012f, 0.004f, 0.018f) * hard * heavy);
+            _jar.Turn += new Vector3(-0.012f, 0.004f, 0.018f) * (hard * give);
             // The head drops with the knees and comes back up.
             _head.Push(new Vector3(-0.009f, 0, 0.0035f) * hard);
         }
-        if (!p.Grounded && _grounded && p.Velocity.Y > 1) { _weight.Push(new(0, -0.045f, 0.012f)); _twist.Push(new Vector3(-0.03f, 0, -0.03f) * heavy); _head.Push(new(0.014f, 0, -0.006f)); }
+        if (!p.Grounded && _grounded && p.Velocity.Y > 1) { _jar.Shove += new Vector3(0, -0.045f, 0.012f); _jar.Turn += new Vector3(-0.03f, 0, -0.03f) * Mathf.Pow(heavy, 0.55f); _head.Push(new(0.014f, 0, -0.006f)); }
+        float felt = 1 - Mathf.Exp(-dt * 26);
+        _weight.Push(_jar.Shove * felt);
+        _twist.Push(_jar.Turn * felt);
+        _jar = (_jar.Shove * (1 - felt), _jar.Turn * (1 - felt));
         // The last moment of a fall is cut short by the ground, so the speed is remembered from just before it.
         (_grounded, _fall) = (p.Grounded, p.Grounded || p.Vault > 0 ? 0 : Mathf.Max(-p.Velocity.Y, _fall - 10 * dt));
         // Setting off, stopping and changing direction leave the gun behind for a moment.
