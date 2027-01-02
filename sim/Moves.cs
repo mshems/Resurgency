@@ -300,7 +300,8 @@ public static class Moves
     }
 
     /// <summary>The frame of someone going steadily like this, at this share of a stride.</summary>
-    public static int Steady(Vector2 going, float phase, bool low)
+    /// <param name="round">Only among those who go on and on.</param>
+    public static int Steady(Vector2 going, float phase, bool low, bool round = false)
     {
         int best = low ? Kneel.From : Ready.From;
         if (going.Length() < 0.3f) return best;
@@ -308,6 +309,7 @@ public static class Moves
         foreach (var take in (low ? Low : Tall)[1..])
             for (int i = take.From; i < take.End; i++)
             {
+                if (round && !IsSteady(i)) break;
                 ref var f = ref Frames[i];
                 var off = Vector2.DistanceSquared(f.Going, going) + 6 * MathF.Pow(MathF.IEEERemainder(f.Phase - phase, 1), 2) + 0.05f * f.Turning * f.Turning;
                 if (off < least) (best, least) = (i, off);

@@ -1047,6 +1047,9 @@ public static class Hitbox
             float toe = leg.Ankle.Y + 0.05f + Vector3.Transform(Ball, sole).Y;
             foot.Y += (0.015f + 0.03f * _bent) * Smooth((toe - 0.01f) / 0.05f) * MathF.Min(1, _speed);
             foot.Y += side > 0 ? p.Treads.X : p.Treads.Y;
+            // Hips that drop in the middle of a stride take a heel that is swung up behind down with them. Left up there, it would be level with the hip, and the knee would flip over.
+            float top = MathF.Max(0.1f, hip.Y - 0.3f);
+            if (foot.Y > top) foot.Y = float.Lerp(top + 0.08f * MathF.Tanh((foot.Y - top) / 0.08f), foot.Y, MathF.Max(flat, Over));
             if (!p.Grounded && !p.Steps.Any) foot = new(0.1f * side, 0.2f + 0.08f * side, 0.1f * side);
             var knee = leg.Knee;
             foot += side > 0 ? _stepRight : _stepLeft;

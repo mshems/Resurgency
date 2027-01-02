@@ -145,7 +145,9 @@ public sealed class Walker
     float _tall;                      // how tall the body was a moment ago
     float _rest;                      // how far the hips still have to go in a turn on the spot
     int _lead;                        // which foot goes first in one
-    Vector3 _was, _went, _pace;
+    Vector3 _was, _went, _pace, _meant;
+    bool _sets;                       // off, and has not taken a step yet
+    float _first;                     // how long the first step still has
     Vector2 _push;
 
     /// <param name="wanted">The velocity asked for, which the body is on its way to.</param>
@@ -185,9 +187,12 @@ public sealed class Walker
         bool low = p.Height < Between(m) || _sinks && speed < 1;
         if (low != _low) (_low, _look) = (low, 0);
         // Nobody waits to set off.
-        if (moving && !_moves) _look = 0;
+        if (moving && !_moves) (_look, _sets) = (0, true);
+        if (!moving) _sets = false;
+        // The first step is seen through, unless they think better of it: another recording half way has the other foot in the air, and the step would hang between the two.
+        if (_first > 0 && ((_first -= dt) <= 0 || Vector3.DistanceSquared(wanted, _meant) > 1)) (_first, _look) = (0, 0);
         _moves = moving;
-        if (_look <= 0 && free && _jump is null) { _look = Look; Choose(going, wanted, moving, low); }
+        if (_look <= 0 && free && _jump is null) { _look = Look; Choose(going, wanted, moving, low, p.Grounded && p.Vault <= 0 && wanted.LengthSquared() > 0.1f); }
 
         float bent = Math.Clamp((m.StandHeight - p.Height) / (m.StandHeight - m.CrouchHeight), 0, 1);
         if (p.Grounded) _cycle += Movement.StrideRate(speed, Movement.Ahead(going, p.Yaw)) * dt;
@@ -371,7 +376,7 @@ public sealed class Walker
 
     float Top => _steps.Third > 0 ? _steps.Third : _steps.Second > 0 ? _steps.Second : _steps.First;
 
-    void Choose(Vector3 going, Vector3 wanted, bool moving, bool low)
+    void Choose(Vector3 going, Vector3 wanted, bool moving, bool low, bool leaves)
     {
         float now = _steps.Third > 0 ? _steps.Third : _steps.Second > 0 ? _steps.Second : _steps.First;
         var take = Moves.Of((int)now);
@@ -405,21 +410,34 @@ public sealed class Walker
         // Already in a loop, but one that goes another way.
         if (meant != frame && Moves.IsSteady((int)now) && Moves.Of(meant) != take) off = 0;
         frame = meant;
-        if (Moves.Of(frame) == take && MathF.Abs(frame - now) < 7) return;
-        if (!ended && off > stay * 0.82f - 0.05f) return;
-        if (take == Moves.Ready || take == Moves.Kneel)
+        // Whatever they were finishing, be it a stop or a turn, whoever sets off now takes a first step.
+        bool sets = leaves && _sets;
+        _sets = false;
+        if (!sets && Moves.Of(frame) == take && MathF.Abs(frame - now) < 7) return;
+        if (!sets && !ended && off > stay * 0.82f - 0.05f) return;
+        if (sets || leaves && (take == Moves.Ready || take == Moves.Kneel))
         {
             // From standing, recorded people shift their weight first. The game's are off at once, and the foot behind has to come along, or both would trail after the body.
+            ref var stands = ref Moves.Frames[(int)now];
+            bool right = Vector2.Dot(new(stands.Right.Ankle.X - stands.Left.Ankle.X, stands.Left.Ankle.Z - stands.Right.Ankle.Z), want) < 0;
+            bool Lifts(float at) => (right ? Moves.Frames[(int)at].RightDown : Moves.Frames[(int)at].LeftDown) < 0.5f;
+            // Some only shuffle about where they stand. They are no help to somebody who leaves: that one goes straight into the stride it is going to be.
+            if ((Moves.After(frame, Through) is not { } then || Moves.Frames[(int)then].Going.Length() < 0.5f * want.Length()) && Moves.Going(Moves.Steady(want, 0, low, true), _eighth) is var loop && Moves.IsSteady(loop))
+            {
+                frame = loop;
+                for (int i = 0; i < Moves.Of(loop).Count && !(Lifts(frame) && !Lifts(loop)); i++) (loop, frame) = (frame, (int)(Moves.After(frame + 0.001f, 1 / Moves.Rate) ?? frame));
+            }
             for (float at = frame; at - frame < Early && Moves.After(at, 1 / 60f) is { } next && next > at; at = next)
-                if (Moves.Frames[(int)at].RightDown < 0.5f || Moves.Frames[(int)at].LeftDown < 0.5f) { frame = (int)at; break; }
+                if (Lifts(at)) { frame = (int)at; break; }
             Show(frame + 0.001f, Hurry);
+            (_first, _look, _meant) = (Through, Through, wanted);
             return;
         }
         Show(frame + 0.001f);
     }
 
-    /// <summary>How many recorded moments the first step may skip, and how soon it shows.</summary>
-    const float Early = 14, Hurry = 0.18f;
+    /// <summary>How many recorded moments the first step may skip, how soon it shows, and how long it is left alone.</summary>
+    const float Early = 14, Hurry = 0.18f, Through = 0.3f;
 
     void Show(float frame, float fade = Fade)
     {
