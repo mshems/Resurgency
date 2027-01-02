@@ -31,10 +31,14 @@ public sealed partial class Ragdoll : Node
     readonly Quaternion[] _start = new Quaternion[Pieces], _fold = new Quaternion[Pieces];
     readonly bool[] _behind = new bool[Pieces];
     readonly World3D _world;
-    readonly float _legs, _holds, _lets;
+    readonly float _legs, _holds;
+    float _lets;
     readonly bool _cut, _reaches;
     readonly int _weak;
     Rid _gun, _grip;
+    /// <summary>Half the weapon's length, and for how long it has stood on its end.</summary>
+    readonly float _gunHalf;
+    float _stood;
     Transform3D _gunWas, _gunAt, _gunIn;
     float _time;
     bool _done;
@@ -120,6 +124,7 @@ public sealed partial class Ragdoll : Node
 
         _gun = PhysicsServer3D.BodyCreate();
         (_gunWas, _gunAt, _gunIn) = (gun.At, gun.At, gun.At);
+        _gunHalf = gun.Half.Z;
         Make(_gun, 3.6f, gun.At, velocity + push * 0.4f, default, 0.5f);
         var box = new BoxShape3D { Size = gun.Half * 2 };
         _shapes.Add(box);
@@ -319,6 +324,19 @@ public sealed partial class Ragdoll : Node
             if (_behind[i] && !Blocked(_at[i].Origin)) { _behind[i] = false; PhysicsServer3D.BodySetCollisionMask(_bodies[i], World | Layer); }
         }
         (_gunWas, _gunAt) = (_gunAt, PhysicsServer3D.BodyGetState(_gun, PhysicsServer3D.BodyState.Transform).AsTransform3D());
+        // A weapon that would be left standing on its end slips out of the hand and goes over.
+        var along = _gunAt.Basis.Z.Normalized();
+        bool stands = Mathf.Abs(along.Y) > 0.7f && _gunAt.Origin.Y - Mathf.Min(_at[FootR].Origin.Y, _at[FootL].Origin.Y) < _gunHalf * Mathf.Abs(along.Y) + 0.13f;
+        if (stands && _time > 0.3f) _stood += dt;
+        if (_stood > 0.1f && Mathf.Abs(along.Y) > 0.35f)
+        {
+            _lets = Mathf.Min(_lets, _time);
+            var upward = along.Y > 0 ? along : -along;
+            var lean = upward with { Y = 0 };
+            if (lean.Length() < 0.05f) lean = _at[Hips].Basis.X with { Y = 0 };
+            var gun = PhysicsServer3D.BodyGetDirectState(_gun);
+            gun.AngularVelocity += Vector3.Up.Cross(lean.Normalized()) * (9 * dt);
+        }
         if (_grip != default && _time >= _lets) { PhysicsServer3D.FreeRid(_grip); _grip = default; }
         if (_follow > 0) Guide(dt);
         Muscles();

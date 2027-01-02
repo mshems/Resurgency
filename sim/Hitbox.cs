@@ -622,6 +622,18 @@ public static class Hitbox
                 Chest = Quaternion.Normalize(Between(was, Spine) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.08f * load - 0.2f * drive) * Chest);
                 Pelvis = Quaternion.Normalize(Spin(-0.3f * load + 0.35f * drive) * Pelvis);
             }
+            float dig = p.Throw > 0 ? 0 : Smooth((p.Away - 0.3f) / 0.7f) * (1 - Smooth(p.Steps.Thrown)) * up;
+            if (dig > 0)
+            {
+                // Changing weapons, the right shoulder goes down and back with the hand that reaches for the hip, over knees that give a little.
+                var down = new Vector3(0.03f, -0.035f, 0.01f) * (dig * (1 - 0.5f * bent));
+                (Neck, Head, Rest) = (Neck + down, Head + down, Rest + down);
+                var was = Spine;
+                Hip += new Vector3(-0.02f, 0, 0.01f) * dig;
+                Spine = Vector3.Normalize(Neck - Hip);
+                Hip = Neck - Spine * Long;
+                Chest = Quaternion.Normalize(Between(was, Spine) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -0.09f * dig) * Spin(-0.24f * dig) * Chest);
+            }
             if (p.Reload > 0)
             {
                 // Knees give a little, the left shoulder goes down and back with the hand that fetches the magazine, and the chest meets the push that seats it.
