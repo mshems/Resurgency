@@ -337,20 +337,27 @@ public partial class GunModel
         });
         _view = new ShaderMaterial { Shader = GD.Load<Shader>("res://look/scope.gdshader"), RenderPriority = 100 };
         _view.SetShaderParameter("radius", LensRadius);
-        _reticle.AddChild(new MeshInstance3D { Position = new(0, 0, Eyepiece), Mesh = new QuadMesh { Size = new(1.6f, 1.6f) }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, MaterialOverride = _view, CustomAabb = new(Vector3.One * -3, Vector3.One * 6) });
+        _reticle.AddChild(new MeshInstance3D { Position = new(0, 0, Eyepiece), Mesh = new QuadMesh { Size = Vector2.One * (LensRadius * 2.2f) }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, MaterialOverride = _view, CustomAabb = new(Vector3.One * -3, Vector3.One * 6) });
     }
 
     /// <summary>Where a scope ends toward the eye, and how wide its glass is.</summary>
     public const float Eyepiece = 0.09f;
     const float LensRadius = 0.0225f;
     static readonly Dictionary<Shader, Shader> SeenThrough = [];
-    ShaderMaterial? _view;
+    ShaderMaterial? _view, _around;
+    CanvasLayer? _edge;
     readonly List<ShaderMaterial> _cut = [];
 
     /// <summary>For the weapon in the player's own hands: what is between a scope's glass and the target is left out while looking through it, the weapon and the arms alike.</summary>
     public void SeeThrough(IEnumerable<Node3D> arms)
     {
         if (_view is null) return;
+        _around = new ShaderMaterial { Shader = GD.Load<Shader>("res://look/around.gdshader") };
+        var sheet = new ColorRect { Material = _around, MouseFilter = Control.MouseFilterEnum.Ignore };
+        sheet.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        // Over the view and under everything written on it.
+        AddChild(_edge = new CanvasLayer { Layer = -1, Visible = false });
+        _edge.AddChild(sheet);
         var done = new Dictionary<ShaderMaterial, ShaderMaterial>();
         foreach (var node in arms.Append(this).SelectMany(n => n.FindChildren("*", nameof(MeshInstance3D), true, false)).Cast<MeshInstance3D>())
             for (int i = 0; i < node.Mesh.GetSurfaceCount(); i++)
@@ -377,10 +384,23 @@ public partial class GunModel
             }
     }
 
+    /// <summary>Keeps the soft edge round the glass once the camera is where it will be for this frame.</summary>
+    public override void _Process(double delta)
+    {
+        if (_edge is null || _around is null) return;
+        _edge.Visible = _reticle.IsVisibleInTree();
+        if (!_edge.Visible || GetViewport().GetCamera3D() is not { } camera) return;
+        var screen = GetViewport().GetVisibleRect().Size;
+        var middle = camera.UnprojectPosition(GlobalTransform * new Vector3(0, 0, Eyepiece));
+        _around.SetShaderParameter("centre", middle / screen);
+        _around.SetShaderParameter("radius", camera.UnprojectPosition(GlobalTransform * new Vector3(0, LensRadius, Eyepiece)).DistanceTo(middle) / screen.Y);
+    }
+
     /// <summary>How settled the eye is behind the glass, and how far a shot has thrown it off, in lens widths.</summary>
     public void Look(float aim, Vector2 slip)
     {
         _view?.SetShaderParameter("aim", aim);
+        _around?.SetShaderParameter("aim", aim);
         _view?.SetShaderParameter("slip", slip);
         foreach (var cut in _cut)
         {

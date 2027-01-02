@@ -109,7 +109,7 @@ public partial class Hud : CanvasLayer
     ColorRect _fog = null!;
     Label _grenades = null!;
     /// <summary>How deep in smoke the player stands, 0 to 1.</summary>
-    public float Fog { set => _fog.Color = _fog.Color with { A = value * 0.97f }; }
+    public float Fog { set => _fog.Color = _fog.Color with { A = value }; }
     public string Grenades { set => _grenades.Text = value; }
 
     Label _round = null!, _news = null!;
