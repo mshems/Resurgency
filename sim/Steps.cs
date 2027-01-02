@@ -19,6 +19,9 @@ public struct Steps
     /// <summary>How far the legs are behind the body's speed, east and south. The game's people stop and turn back within a few frames, and a stride that changed as fast would throw the feet about.</summary>
     public Vector2 Late;
 
+    /// <summary>1 to 0 while the right hand leaves the weapon it hung up to throw, for somebody who wants the other one straight after.</summary>
+    public float Thrown;
+
     public readonly bool Any => First > 0;
 
     public readonly Stand Stand
@@ -76,7 +79,7 @@ public struct Steps
     {
         Steps from = a.Steps, to = b.Steps;
         if (!from.Any || !to.Any) return t < 0.5f ? from : to;
-        var mixed = to with { Right = Vector3.Lerp(from.Right, to.Right, t), Left = Vector3.Lerp(from.Left, to.Left, t), Push = Vector2.Lerp(from.Push, to.Push, t), Late = Vector2.Lerp(from.Late, to.Late, t), RightTurn = float.Lerp(from.RightTurn, to.RightTurn, t), LeftTurn = float.Lerp(from.LeftTurn, to.LeftTurn, t) };
+        var mixed = to with { Right = Vector3.Lerp(from.Right, to.Right, t), Left = Vector3.Lerp(from.Left, to.Left, t), Push = Vector2.Lerp(from.Push, to.Push, t), Late = Vector2.Lerp(from.Late, to.Late, t), RightTurn = float.Lerp(from.RightTurn, to.RightTurn, t), LeftTurn = float.Lerp(from.LeftTurn, to.LeftTurn, t), Thrown = float.Lerp(from.Thrown, to.Thrown, t) };
         // Yaw is told from the view, which turns too.
         mixed.Yaw = from.Yaw + MathF.IEEERemainder(to.Yaw - from.Yaw, MathF.Tau) * t;
         // The same moment is a little earlier, and one that was not there before is only starting.
@@ -152,6 +155,7 @@ public sealed class Walker
         Lean(going, p.Grounded, dt);
         _pace = going + (_pace - going) * MathF.Exp(-Catch * dt);
         _steps.Late = new(_pace.X - going.X, _pace.Z - going.Z);
+        _steps.Thrown = p.Throw > 0 ? p.Sidearm ? 0 : Math.Clamp((p.Away - 0.45f) * 2, 0, 1) : MathF.Max(0, _steps.Thrown - dt / 0.2f);
 
         // Walking into a wall gets nobody anywhere, and looks like it.
         _stuck = speed < wanted.Length() * 0.3f ? _stuck + dt : 0;
