@@ -127,14 +127,15 @@ public partial class Figure : Node3D
 
     /// <summary>A round went past close by: head and shoulders go down and away from it before anybody has time to think, and come back up once it is quiet.</summary>
     /// <param name="near">1 right beside the head, 0 too far off to matter.</param>
-    public void Passed(Vector3 away, float near)
+    /// <param name="stays">How much longer than for a round they stay down, in seconds.</param>
+    public void Passed(Vector3 away, float near, float stays = 0)
     {
         if (near <= 0) return;
         var aside = away with { Y = 0 };
         var goes = (aside.LengthSquared() > 1e-6f ? aside.Normalized() * 0.022f : default) + new Vector3(0, -0.085f, 0);
         // One after another they keep somebody down, but no further.
         _shy = (_shy * 0.6f + goes * near).LimitLength(0.09f);
-        _alert = 0.16f + 0.2f * near;
+        _alert = Mathf.Max(_alert, 0.16f + (0.2f + stays) * near);
     }
 
     public void Fired(Kit kit)

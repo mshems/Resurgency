@@ -503,6 +503,9 @@ public partial class Main : Node3D
 
     void Shake(Vector3 at, BlastStats blast)
     {
+        // Everybody near enough to feel it ducks, whoever threw it. Further off than that it is only loud.
+        foreach (var (figure, _) in _figures.Values)
+            figure.Passed(figure.Middle - at, Mathf.Clamp(1.5f - figure.Middle.DistanceTo(at) / (blast.RadiusM * 1.5f), 0, 1), 0.5f);
         var near = 1 - Mathf.Clamp(_camera.GlobalPosition.DistanceTo(at) / (blast.RadiusM * 2.2f), 0, 1);
         if (!Playing) return;
         _sounds.Stun(at, blast.RadiusM);
