@@ -239,12 +239,13 @@ public partial class Gallery(Main game) : Node
         }
     }
 
-    /// <summary>A player's own view through the real rules: drawing, aiming, firing, reloading, running, landing and switching. Film it at 60 frames a second, or at 30 with --half.</summary>
+    /// <summary>A player's own view through the real rules: drawing, aiming, firing, reloading, running, landing and switching. Film it at 60 frames a second, or at 30 with --half. For a quick look, --every 4 draws one tick in four and --scale 0.4 draws it coarsely.</summary>
     async Task Handling(Camera3D eye, Node3D place, GunView gun, Kit kit, Func<Task> frame)
     {
         const float dt = 1 / 60f;
-        bool bare = OS.GetCmdlineUserArgs().Contains("--bare"), half = OS.GetCmdlineUserArgs().Contains("--half");
-        int ticks = 0;
+        bool bare = OS.GetCmdlineUserArgs().Contains("--bare");
+        int ticks = 0, every = int.Parse(OS.GetCmdlineUserArgs().SkipWhile(a => a != "--every").Skip(1).FirstOrDefault(OS.GetCmdlineUserArgs().Contains("--half") ? "2" : "1"));
+        GetViewport().Scaling3DScale = float.Parse(OS.GetCmdlineUserArgs().SkipWhile(a => a != "--scale").Skip(1).FirstOrDefault("1"));
         var world = BoxWorld.Flat();
         (float Until, Command Does)[] acts =
         [
@@ -261,6 +262,8 @@ public partial class Gallery(Main game) : Node
         if (OS.GetCmdlineUserArgs().Contains("--stances")) acts = [(1, new()), (1.9f, new() { Stance = Stance.Crouch }), (2.7f, new()), (3.4f, new() { Lean = 1 }), (4, new()), (4.7f, new() { Lean = -1 }), (5.2f, new()), (5.8f, new() { Aim = true }), (6.5f, new() { Aim = true, Lean = 1 }), (7.2f, new() { Aim = true, Lean = -1 }), (7.8f, new() { Aim = true }), (8.3f, new()), (8.35f, new() { Jump = true }), (9.6f, new())];
         // Setting off, walking, stopping short, backing up, and walking aimed.
         if (OS.GetCmdlineUserArgs().Contains("--walking")) acts = [(1, new()), (2.6f, new() { Forward = 1 }), (3.3f, new()), (4.3f, new() { Forward = -1 }), (4.8f, new()), (5.2f, new() { Aim = true }), (6.6f, new() { Aim = true, Forward = 1 }), (7.2f, new() { Aim = true })];
+        // Crawling on, round a turn, firing on the way, then backward and sideways.
+        if (OS.GetCmdlineUserArgs().Contains("--crawling")) acts = [(0.2f, new()), (1.5f, new() { Stance = Stance.Prone }), (5, new() { Stance = Stance.Prone, Forward = 1 }), (6.6f, new() { Stance = Stance.Prone, Forward = 1, Yaw = 0.9f }), (6.8f, new() { Stance = Stance.Prone, Forward = 1, Yaw = 0.9f, Fire = true }), (8.6f, new() { Stance = Stance.Prone, Forward = 1, Yaw = 0.9f }), (9.2f, new() { Stance = Stance.Prone, Yaw = 0.9f }), (12, new() { Stance = Stance.Prone, Yaw = 0.9f, Forward = -1 }), (14.5f, new() { Stance = Stance.Prone, Yaw = 0.9f, Right = 1 })];
         if (over)
         {
             // A low wall ahead, walked up to and gone over.
@@ -326,7 +329,7 @@ public partial class Gallery(Main game) : Node
             eye.Position += new Basis(Vector3.Up, yaw) * gun.Head;
             eye.Basis *= Basis.FromEuler(gun.Nod);
             eye.Fov = Mathf.RadToDeg(2 * Mathf.Atan(Mathf.Tan(Mathf.DegToRad(37)) / float.Lerp(1, inHand.Weapon.Zoom, arms.InHand.Aim))) * (1 + gun.Widen);
-            if (t >= from && (!half || ticks++ % 2 == 0)) await frame();
+            if (t >= from && ticks++ % every == 0) await frame();
         }
     }
 

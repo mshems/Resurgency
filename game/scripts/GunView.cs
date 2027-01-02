@@ -74,8 +74,9 @@ public partial class GunView : Node3D
     public Steps Body;
     /// <summary>How far the head is from where it rides on average, in the view's own space. The camera is moved by this.</summary>
     public Vector3 Head { get; private set; }
-    Vector3 _vaultAt, _groundAt, _planted;
-    float _plantedYaw;
+    Vector3 _vaultAt, _groundAt, _planted, _from;
+    float _plantedYaw, _pull, _raised, _calm = 9;
+    bool _reaching;
     MeshInstance3D? _touch;
     Quaternion _level = Quaternion.Identity;
     bool _pulled, _let;
@@ -198,7 +199,7 @@ public partial class GunView : Node3D
         (_shot, _shotLasts) = (0, Mathf.Min(_small ? 0.24f : 0.3f, 57 / kit.Weapon.RoundsPerMinute));
         _shotTurn = _model.Scoped ? 0 : Mathf.Min(0.18f, (_small ? 0.135f : kit.Weapon.Automatic ? 0.017f : 0.026f) * r.PitchDeg) * strong;
         _punch = Mathf.Min(0.03f, _punch + 0.006f + 0.1f * r.KickBackM);
-        _bolt = 1;
+        (_bolt, _calm) = (1, 0);
         _flashLeft = kit.Weapon.Loudness < 0.6f ? 0 : 0.03f;
     }
 
@@ -213,7 +214,7 @@ public partial class GunView : Node3D
     /// <summary>Clears motion left over from the last life.</summary>
     public void Settle(in PlayerState p)
     {
-        (_sink, _leaned, _air, _float, _brace) = (0, p.Lean, 0, 0, 0);
+        (_sink, _leaned, _air, _float, _brace, _pull, _calm) = (0, p.Lean, 0, 0, 0, 0, 9);
         (_back.At, _back.Going, _twist.At, _twist.Going, _weight.At, _weight.Going) = (default, default, default, default, default, default);
         (_climb.At, _climb.Going, _lag.At, _lag.Going, _went) = (default, default, default, default, default);
         (_height, _reload, _grounded, _fall, _step, _away) = (p.Height, 0, true, 0, p.Stride, 0);
@@ -363,6 +364,10 @@ public partial class GunView : Node3D
         // Lying down, the weapon rests lower on the elbows, and crawling drags it from one elbow to the other.
         float prone = Mathf.Clamp((m.CrouchHeight - p.Height) / Mathf.Max(0.01f, m.CrouchHeight - m.ProneHeight), 0, 1) * (1 - low);
         _crawl = Mathf.Lerp(_crawl, p.Grounded ? prone * Mathf.Clamp(p.Speed / Mathf.Max(0.1f, m.ProneSpeed), 0, 1) : 0, 1 - Mathf.Exp(-dt * 8));
+        // The left arm does the pulling, and only when it has nothing better to do: any use of the gun brings the hand straight back. It sets off at the start of a reach.
+        _calm += dt;
+        bool used = g.Aim > 0 || g.Reload > 0 || g.Away > 0 || Throw > 0 || _tossed || _calm < 0.8f, pulls = !used && prone > 0.9f && _crawl > 0.4f && (_pull > 0 || p.Stride > Lift);
+        _pull = pulls ? Mathf.Lerp(_pull, 1, 1 - Mathf.Exp(-dt * 7)) : _pull < 0.01f ? 0 : Mathf.Lerp(_pull, 0, 1 - Mathf.Exp(-dt * (used ? 18 : 8)));
         float reach = Mathf.Sin(p.Stride), plant = Mathf.Abs(Mathf.Cos(p.Stride)), crawl = _crawl * (1 - aim * 0.75f);
         bob += new Vector3(reach * 0.034f, -plant * 0.02f - 0.012f, plant * 0.02f) * crawl + new Vector3(-0.006f, -0.014f, 0.012f) * prone * loose;
         var drag = new Vector3(-0.05f * plant, 0.09f * reach, 0.2f * reach) * crawl + new Vector3(0, 0, -0.07f) * prone * loose + pump + carried;
@@ -379,6 +384,10 @@ public partial class GunView : Node3D
         float braced = Ease(_brace) * loose;
         bob += new Vector3(0.03f, -0.012f, 0.03f) * braced;
         drag += new Vector3(0.24f, -0.14f, -0.28f) * braced;
+        // While the left hand holds the ground the right lifts the gun and slides it forward, then leans on it while the left reaches.
+        float pulled = Ease(_pull) * loose, slid = Mathf.Max(0, reach);
+        bob += new Vector3(0.016f, -0.012f + 0.03f * slid, 0.01f + 0.05f * Mathf.Cos(p.Stride)) * pulled;
+        drag += new Vector3(0.1f + 0.07f * slid, 0.05f, -0.26f - 0.1f * reach) * pulled;
         float across = _across = Mathf.Lerp(_across, going.X, 1 - Mathf.Exp(-dt * 9));
 
         float reload = g.Reload;
@@ -422,16 +431,18 @@ public partial class GunView : Node3D
         // Free aim and sway turn the whole gun around the eye, which is where rounds are aimed from.
         // The view's own nodding is taken out again, so the sights stay on what will be hit.
         Basis = Basis.FromEuler(Nod).Inverse() * Basis.FromEuler(new(g.FreeAim.Y + g.Sway.Y, g.FreeAim.X + g.Sway.X, 0)) * Basis.FromScale(new(Presence, Presence, 1));
-        if (_brace > 0.01f && IsInsideTree() && GetParent() is Node3D camera)
+        if (Mathf.Max(_brace, _pull) > 0.01f && IsInsideTree() && GetParent() is Node3D camera)
         {
+            if (_pull > 0.01f) Crawl(p, camera.GlobalPosition, look.X);
+            else _raised = 0;
             // The left hand picks one spot on the ground ahead of the shoulder and stays on it while the body moves over it. The view has yet to nod, so that is counted in.
             if (_planted == default) (_planted, _plantedYaw) = (camera.GlobalPosition + new Basis(Vector3.Up, look.X) * new Vector3(-0.2f, 0, _sink < 0 ? -0.66f : -0.6f), look.X);
             _planted.Y = p.Position.Y;
             var seen = camera.GlobalBasis * Basis.FromEuler(Nod) * Basis;
             _level = (seen.Orthonormalized().Inverse() * new Basis(Vector3.Up, _plantedYaw)).GetRotationQuaternion();
-            _groundAt = seen.Inverse() * (_planted + new Vector3(0, 0.014f, 0) - camera.GlobalPosition);
+            _groundAt = seen.Inverse() * (_planted + new Vector3(0, 0.014f + _raised, 0) - camera.GlobalPosition);
         }
-        else _planted = default;
+        else (_planted, _reaching) = (default, false);
         // Where the top of a wall being vaulted is, as the arms see it.
         _vault = p.Vault;
         _over = Mathf.Lerp(_over, p.Vault > 0 ? Mathf.Sin(p.Vault * Mathf.Pi) : 0, 1 - Mathf.Exp(-dt * 14));
@@ -592,6 +603,38 @@ public partial class GunView : Node3D
         _falling = _gun.Basis * new Vector3(0, -0.5f, 0.05f);
     }
 
+    // How far through a crawl's cycle the left hand lets go of the ground. It comes down again at the end of it.
+    const float Lift = 3.8f;
+
+    /// <summary>The left hand of a crawl. It stays on one spot while the body is pulled past it, then swings ahead to the next.</summary>
+    void Crawl(in PlayerState p, Vector3 eye, float yaw)
+    {
+        var facing = new Basis(Vector3.Up, yaw);
+        var going = new Vector3(p.Velocity.X, 0, p.Velocity.Z);
+        float rate = Mathf.Max(1, Movement.StrideRate(p.Speed)), through = Mathf.Clamp((p.Stride - Lift) / (Mathf.Tau - Lift), 0, 1);
+        // Half of the pull is ahead of the middle and half behind, whichever way it goes.
+        var ahead = facing.Inverse() * (going * ((1 - through) * (Mathf.Tau - Lift) + Lift / 2) / rate).LimitLength(0.9f);
+        // It never crosses under the gun.
+        var next = eye + facing * new Vector3(Mathf.Clamp(-0.21f + 0.5f * ahead.X, -0.42f, -0.16f), 0, -0.37f + ahead.Z);
+        if (p.Stride > Lift)
+        {
+            if (!_reaching && _planted == default) (_planted, _plantedYaw) = (eye + facing * new Vector3(-0.2f, 0, -0.3f), yaw);
+            if (!_reaching) _from = _planted;
+            _reaching = true;
+            _planted = _from.Lerp(next, Ease(Mathf.Pow(through, 1.35f)));
+            _plantedYaw = Mathf.LerpAngle(_plantedYaw, yaw, through);
+            _raised = 0.1f * Mathf.Sin(Mathf.Sqrt(through) * Mathf.Pi);
+        }
+        else
+        {
+            if (_planted == default) (_planted, _plantedYaw) = (next, yaw);
+            (_reaching, _raised) = (false, 0);
+            // Turning on the spot drags the hand round rather than twisting the arm.
+            var aside = facing.Inverse() * (_planted - eye);
+            _planted = eye + facing * (aside with { X = Mathf.Clamp(aside.X, -0.5f, -0.12f) });
+        }
+    }
+
     void MoveHands(float reload, float aim, float away, float dt)
     {
         // An empty gun holds its bolt back until it is released.
@@ -737,18 +780,18 @@ public partial class GunView : Node3D
             _leftTurn = OnWall;
             (leftFree, flat) = (Mathf.Max(leftFree, plant), plant);
         }
-        else if (_brace > 0.01f && Throw <= 0)
+        else if (Mathf.Max(_brace, _pull) > 0.01f && Throw <= 0)
         {
             // Down to the ground, as far as the arm goes with the shoulder behind it.
             const float far = 0.82f;
-            float planted = Ease(_brace) * (1 - aim);
+            float planted = Ease(Mathf.Max(_brace, _pull)) * (1 - aim);
             var shoulder = new Vector3(-0.2f, -0.26f, 0.06f);
             var down = _groundAt - shoulder;
             _leftAt = shoulder + down.LimitLength(far);
             // The wrist is bent back until the palm meets the ground, and the elbow goes out to the side to take the weight.
-            _leftTurn = _level * Reaching.Slerp(OnGround, 1 - Mathf.Clamp((down.Length() - far) / 0.2f, 0, 1));
+            _leftTurn = _level * Reaching.Slerp(OnGround, 1 - Mathf.Clamp((down.Length() - far) / 0.2f + _raised * 9, 0, 1));
             (leftFree, flat, aside) = (Mathf.Max(leftFree, planted), planted, planted);
-            Touch(off.Lerp(_leftAt, Ease(leftFree)).DistanceTo(_groundAt));
+            Touch(off.Lerp(_leftAt, Ease(leftFree)).DistanceTo(_groundAt) + _raised);
         }
         float free = Ease(_free);
         leftFree = Mathf.Max(Ease(leftFree), Throw > 0 ? free : Mathf.Min(free, 1));
