@@ -423,7 +423,7 @@ public partial class Gallery(Main game) : Node
             "followwaist1" or "followwaist2" or "followwaistb1" or "followwaistb2" => [(1, new()), (2, new() { Aim = true }), (3, new() { Aim = true, Yaw = 0.9f }), (4, new() { Aim = true, Yaw = -0.5f }), (5.5f, new() { Forward = 1 }), (6.5f, new() { Right = 1, Aim = true }), (7.5f, new() { Forward = 1, Sprint = true }), (9, new() { Stance = Stance.Crouch, Aim = true }), (10, new() { Stance = Stance.Crouch, Forward = 1 }), (12, new() { Stance = Stance.Prone })],
             "followlieup" => [(0.1f, new() { Stance = Stance.Prone }), (1.5f, new() { Stance = Stance.Prone }), (3, new() { Stance = Stance.Prone, Aim = true, Pitch = 0.6f }), (4.5f, new() { Stance = Stance.Prone, Aim = true, Pitch = 1.3f }), (6, new() { Stance = Stance.Prone, Aim = true, Pitch = -0.2f })],
             "followdown" => [(0.5f, new()), (2.2f, new() { Stance = Stance.Prone }), (3.8f, new()), (4.6f, new() { Stance = Stance.Crouch }), (6, new() { Stance = Stance.Prone }), (7.4f, new() { Stance = Stance.Crouch })],
-            "followidle" => [(9, new()), (12, new() { Aim = true })],
+            "followidle" => [(18, new()), (20, new() { Aim = true })],
             "followstairs" => [(0.6f, new()), (5.2f, new() { Forward = 1 }), (6, new())],
             "followdrop" => [(0.5f, new()), (1.7f, new() { Forward = 1 }), (3.5f, new())],
             "followvault" => [(0.6f, new()), (5.4f, new() { Forward = 1 }), (6.2f, new())],

@@ -576,11 +576,15 @@ public static class Hitbox
                 ahead += 0.3f * Over - 0.4f * Over * Smooth((_phase + 0.1f) / 0.45f) * Smooth(p.VaultDrop / 0.5f);
                 roll -= 0.22f * Grip;
             }
+            // With nothing going on, people stand on one leg more than on the other, and change over every few seconds.
+            float idle = _still * (1 - bent) * Smooth(p.Ease) * (1 - Smooth(p.Aim)), rests = idle * MathF.Tanh(3.5f * (MathF.Sin(p.Breath * 0.27f) + 0.45f * MathF.Sin(p.Breath * 0.113f + 1)));
             // The head follows how the hips rise, sink and sway, so far as the view from it allows.
-            var bob = new Vector3(_stand.Hips.X * 0.7f, float.Lerp(_stand.Hips.Y, Math.Clamp(_stand.Hips.Y + Moves.Lowness, -0.05f, 0.05f) * move, bent), _stand.Hips.Z * 0.5f) * up + new Vector3(MathF.Sin(p.Breath * 0.37f) * 0.006f + MathF.Tanh(1.8f * MathF.Sin(p.Breath * 0.083f + 0.7f)) * 0.022f, MathF.Sin(p.Breath) * 0.007f, 0) * _still;
+            var sway = new Vector3(MathF.Sin(p.Breath * 0.37f) * 0.006f + MathF.Tanh(1.8f * MathF.Sin(p.Breath * 0.083f + 0.7f)) * 0.022f, MathF.Sin(p.Breath) * 0.007f, 0) * _still;
+            var bob = new Vector3(_stand.Hips.X * 0.7f, float.Lerp(_stand.Hips.Y, Math.Clamp(_stand.Hips.Y + Moves.Lowness, -0.05f, 0.05f) * move, bent), _stand.Hips.Z * 0.5f) * up + sway;
             // Nobody on watch stares straight ahead: the head goes from one thing to the next and rests there, and the shoulders follow a little. With the weapon up, eyes stay on the sights.
             float watch = (0.38f * MathF.Tanh(2.2f * MathF.Sin(p.Breath * 0.19f)) + 0.16f * MathF.Sin(p.Breath * 0.071f + 2) + 0.05f * MathF.Sin(p.Breath * 0.53f)) * _still * (1 - Smooth(p.Aim)) * (p.Breath == 0 ? 0 : 1);
 
+            watch += idle * (0.26f * MathF.Tanh(3 * MathF.Sin(p.Breath * 0.41f + 2)) - 0.12f * MathF.Sin(p.Breath * 0.071f + 2));
             // Crawling rolls the shoulders from one elbow to the other.
             // A shot brings the weapon up at once, and it stays up until things have been quiet for a while.
             Crawl = Smooth(p.Ease) * Smooth((Tip - 0.6f) / 0.4f) * Smooth(_speed / (0.7f * m.ProneSpeed)) * (1 - Smooth(p.Aim)) * (1 - Smooth(p.Away)) * (1 - Smooth(MathF.Min(p.Reload, 1 - p.Reload) * 8)) * (p.Sidearm ? 0 : 1);
@@ -619,7 +623,8 @@ public static class Hitbox
             Neck += new Vector3(crawl * 0.03f, 0, 0);
             Hip = Neck - Spine * Long;
             if (Hip.Y < 0.12f) Hip = Hip with { Y = 0.12f };
-            _stands = Hip;
+            // Feet stay where they are under a body that sways.
+            _stands = Hip - sway with { Y = 0 };
             if (cast > 0)
             {
                 // The weight goes back over the right foot, and then the whole body drives off it after the grenade. The feet stay where they are.
@@ -649,6 +654,18 @@ public static class Hitbox
             if (drop > 0 && p.Pitch > 0)
                 // Looking up lying down takes the back as well as the neck: the chest comes up off the ground, over the elbows.
                 Chest = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.5f * MathF.Tanh(p.Pitch) * drop) * Chest);
+            if (rests != 0)
+            {
+                // The hips go out over the leg that stands, higher on that side, and the shoulders level up above them.
+                var onto = new Vector3(0.014f * rests, -0.006f * MathF.Abs(rests), 0);
+                (Neck, Head, Rest) = (Neck + onto, Head + onto, Rest + onto);
+                var was = Spine;
+                Hip += new Vector3(0.042f * rests, 0, 0);
+                Spine = Vector3.Normalize(Neck - Hip);
+                Hip = Neck - Spine * Long;
+                Chest = Quaternion.Normalize(Quaternion.Slerp(Quaternion.Identity, Between(was, Spine), 0.5f) * Chest);
+                Pelvis = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.07f * rests) * Pelvis);
+            }
             float leap = p.Steps.Leaping * (p.Grounded ? 0.5f : 1) * (1 - move);
             if (p.Steps.Sunk > 0 || leap > 0)
             {

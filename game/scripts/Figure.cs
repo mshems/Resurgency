@@ -25,6 +25,10 @@ public partial class Figure : Node3D
     float _catch = 9;
     int _foot;
     Vector3 _reach;
+    // Standing about, people put a foot somewhere else now and then: how long until the next, how far along this one is, and where each has come to stand.
+    float _restless = 4 + GD.Randf() * 9, _shuffle = 1, _idle;
+    bool _shifts;
+    Vector3 _from, _standsRight, _standsLeft;
     Vector3 _went, _gain;
     float _slowing, _sink, _fell, _stood, _climb, _calm = 9, _ease = 1;
     Num.Vector2 _treads;
@@ -337,6 +341,7 @@ public partial class Figure : Node3D
         _held *= Mathf.Exp(-dt * 2.1f);
         _bent = _bent.Lerp(_held, 1 - Mathf.Exp(-dt * 19));
         _catch += dt;
+        Fidget(pose, dt);
         // Pulling up short, the knees take it: the body sinks as it brakes and comes back up once it stands.
         float braking = going.Length() < _slowing ? Mathf.Min(1, _gain.Length() / 14) : 0;
         _slowing = going.Length() + 0.01f;
@@ -349,6 +354,23 @@ public partial class Figure : Node3D
         return ((_knock.At + (_gain * 0.005f).LimitLength(0.045f) + new Vector3(0, -0.075f * _sink, 0)).LimitLength(0.11f) + new Vector3(0, _climb, 0) + _ducked + Pain.LimitLength(0.32f)).N();
     }
 
+    void Fidget(in Pose pose, float dt)
+    {
+        bool idle = _ease >= 1 && pose.Grounded && (pose.Velocity with { Y = 0 }).Length() < 0.1f && pose.Height > _movement.StandHeight - 0.05f;
+        _idle = Mathf.MoveToward(_idle, idle ? 1 : 0, dt * 3);
+        if (_idle <= 0) { (_standsRight, _standsLeft, _shuffle) = (default, default, 1); return; }
+        if (_shuffle < 1)
+        {
+            _shuffle = Mathf.Min(1, _shuffle + dt / 0.45f);
+            return;
+        }
+        if (!idle || (_restless -= dt) > 0) return;
+        (_restless, _shuffle, _shifts) = (7 + GD.Randf() * 10, 0, !_shifts);
+        ref var stands = ref _shifts ? ref _standsRight : ref _standsLeft;
+        _from = stands;
+        stands = new Vector3(GD.Randf() - 0.5f, 0, GD.Randf() - 0.5f).LimitLength(0.5f) * 0.13f;
+    }
+
     Vector3 Pain => _hurt.At + _bent;
 
     /// <summary>A pose with everything added that this figure feels: breath, rest, and the last hit. Rounds are tested against the same.</summary>
@@ -359,6 +381,12 @@ public partial class Figure : Node3D
         // Hurt, the arms go slack for a moment: the muzzle drops and swings off with the body before it is brought back up.
         pose.Jolt = new(_kick.At.X - Mathf.Min(0.5f, Pain.Length() * 1.9f), Mathf.Clamp(Pain.X * 1.8f, -0.4f, 0.4f), _kick.At.Z);
         float still = 1 - Mathf.SmoothStep(0.3f, 0.9f, (pose.Velocity with { Y = 0 }).Length());
+        if (_idle > 0 && still > 0)
+        {
+            Vector3 Stands(bool moves, Vector3 to) => (moves && _shuffle < 1 ? _from.Lerp(to, Mathf.SmoothStep(0, 1, _shuffle)) + Vector3.Up * (0.05f * Mathf.Sin(_shuffle * Mathf.Pi)) : to) * (still * _idle);
+            pose.Steps.Right += Stands(_shifts, _standsRight).N();
+            pose.Steps.Left += Stands(!_shifts, _standsLeft).N();
+        }
         if (_catch >= 0.95f || still <= 0 || !pose.Grounded || pose.Height < (_movement.CrouchHeight + _movement.StandHeight) / 2) return pose;
         float there = Mathf.SmoothStep(0, 0.17f, _catch) * (1 - Mathf.SmoothStep(0.65f, 0.92f, _catch));
         var off = (_reach * there + Vector3.Up * (0.07f * 4 * there * (1 - there))) * still;
