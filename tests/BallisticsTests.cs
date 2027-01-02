@@ -518,6 +518,25 @@ public class BallisticsTests
             }
     }
 
+    /// <summary>Whoever stops after a run ahead to the left does not stand there with both boots on one spot until the hips have turned: the foot that is worst off steps first.</summary>
+    [Fact]
+    public void StoppingTheFeetDoNotStayTogether()
+    {
+        var m = Rifleman.Movement;
+        float together = 0;
+        for (int phase = 0; phase < 12; phase++)
+        {
+            float at = 2 + phase * 0.06f;
+            foreach (var p in Going(t => t < at ? new() { Forward = 1, Right = -1 } : new(), at + 1.5f).Skip((int)(at * 60)))
+            {
+                var parts = Hitbox.Parts(p, m);
+                var apart = parts[12].Centre - parts[15].Centre;
+                if (MathF.Abs(apart.Y) < 0.1f && (apart with { Y = 0 }).Length() < 0.15f) together += 1 / 60f / 12;
+            }
+        }
+        Assert.True(together < 0.12f, $"the boots are in each other for {together:0.00} s");
+    }
+
     /// <summary>However far the arms go round in a throw or in a change of weapons, neither sleeve nor hand spins about itself on the way: taking hold, winding up, letting go and coming back to the rifle. A pistol is drawn and put away in a fifth of a second, so that is a little quicker.</summary>
     [Theory, InlineData(0), InlineData(1), InlineData(2), InlineData(3)]
     public void ArmsDoNotFlip(int how)
