@@ -375,6 +375,69 @@ public class BallisticsTests
         for (int i = 0; i < 16; i++) if (i is not (12 or 15)) Assert.True(worst[i].By < (i < 4 ? 0.15f : 0.26f), worst[i].When);
     }
 
+    /// <summary>A wrist bends back about 80 degrees and no further: the hand on a rifle's grip carries on from the forearm.</summary>
+    [Fact]
+    public void TheWristIsNotBentTooFarWhenAiming()
+    {
+        var m = Rifleman.Movement;
+        foreach (float height in new[] { m.StandHeight, m.CrouchHeight, m.ProneHeight })
+            foreach (bool sidearm in new[] { false, true })
+            {
+                var pose = new Pose { Height = height, Aim = 1, Grounded = true, Sidearm = sidearm };
+                var forearm = Vector3.Transform(-Vector3.UnitY, Hitbox.Parts(pose, m)[6].Turn);
+                var hand = Vector3.Transform(Vector3.Normalize(new Vector3(-0.05f, -0.12f, -1)), Hitbox.Hands(pose, m).Right.Turn);
+                float bend = MathF.Acos(Math.Clamp(Vector3.Dot(forearm, hand), -1, 1)) * 180 / MathF.PI;
+                Assert.True(bend < 82, $"{bend:0} degrees at {height:0.00} m, sidearm {sidearm}");
+            }
+    }
+
+    /// <summary>Somebody who keeps changing direction at a run puts their boots down and leaves them there, without floating along instead.</summary>
+    [Fact]
+    public void BootsDoNotSlideWhenChangingDirection()
+    {
+        var m = Rifleman.Movement;
+        const float dt = 1 / 60f;
+        float slid = 0, stood = 0;
+        int air = 0, all = 0;
+        for (int seed = 0; seed < 8; seed++)
+        {
+            var (r, world, s, arms, walker) = (new Random(seed), BoxWorld.Flat(), PlayerState.Spawn(default, m), Arms.Fresh(Rifleman), new Walker());
+            Command c = default;
+            var ball = new Vector3[2];
+            bool[] was = [false, false];
+            float next = 0;
+            for (float t = 0; t < 60; t += dt)
+            {
+                if (t >= next) (next, c) = (t + 0.4f + r.NextSingle(), new() { Forward = r.Next(3) - 1, Right = r.Next(3) - 1 });
+                Movement.Step(ref s, c, m, Rifleman.CarriedKg, world, dt);
+                Arms.Step(ref arms, c, s, Rifleman, world, dt);
+                var pose = Pose.Of(s, arms, 0, 0);
+                walker.Step(ref pose, s.Wish, m, dt);
+                if (t < 1 || s.Velocity.Length() < 2.4f) { was[0] = was[1] = false; continue; }
+                var parts = Hitbox.Parts(pose, m);
+                float lowest = 9;
+                for (int i = 0; i < 2; i++)
+                {
+                    var boot = parts[12 + 3 * i];
+                    var at = boot.Centre + Vector3.Transform(new(0, -0.045f, -0.065f), boot.Turn);
+                    bool down = Hitbox.Foot(pose, m, i == 0 ? 1 : -1).Down;
+                    lowest = MathF.Min(lowest, at.Y);
+                    if (down && was[i])
+                    {
+                        float by = ((at - ball[i]) with { Y = 0 }).Length();
+                        stood += dt;
+                        if (by > 0.3f * dt && at.Y < 0.02f) slid += by;
+                    }
+                    (ball[i], was[i]) = (at, down);
+                }
+                all++;
+                if (lowest > 0.03f) air++;
+            }
+        }
+        Assert.True(slid / stood < 0.2f, $"{slid / stood:0.000} m of sliding for each second a boot is down");
+        Assert.True(air < 0.4f * all, $"both boots up {(float)air / all:0.000} of the time");
+    }
+
     /// <summary>Legs are long enough for their steps: boots on the ground, as drawn, are not pulled along, and feet come down under a bent knee instead of far ahead.</summary>
     [Theory, InlineData(1, 0, false, Stance.Stand), InlineData(1, 0, true, Stance.Stand), InlineData(-1, 0, false, Stance.Stand), InlineData(0, 1, false, Stance.Stand), InlineData(1, 0, false, Stance.Crouch)]
     public void BootsStayWhereTheyComeDown(float forward, float right, bool sprint, Stance stance)
