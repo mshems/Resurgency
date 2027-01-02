@@ -491,6 +491,45 @@ public class BallisticsTests
         }
     }
 
+    /// <summary>However far the arms go round in a throw, neither sleeve nor hand spins about itself on the way: taking hold, winding up, letting go and coming back to the rifle.</summary>
+    [Theory, InlineData(0), InlineData(1), InlineData(2)]
+    public void ArmsDoNotFlipInAThrow(int how)
+    {
+        var (m, world) = (Rifleman.Movement, BoxWorld.Flat());
+        foreach (bool toss in new[] { false, true })
+        {
+            var (s, arms, walker) = (PlayerState.Spawn(default, m), Arms.Fresh(Rifleman), new Walker());
+            (Part[] Parts, (Vector3 Palm, Quaternion Turn)[] Hands)? was = null;
+            for (float t = 0; t < 4; t += 1 / 60f)
+            {
+                var c = new Command { Stance = how == 2 ? Stance.Crouch : Stance.Stand, Forward = how == 1 ? 1 : 0, Grenade = t is > 2 and < 2.1f ? 1 : 0, Aim = toss && t is > 2 and < 2.7f };
+                Movement.Step(ref s, c, m, 12, world, 1 / 60f);
+                Arms.Step(ref arms, c, s, Rifleman, world, 1 / 60f);
+                var p = Pose.Of(s, arms, 0, 0);
+                walker.Step(ref p, s.Wish, m, 1 / 60f);
+                var (right, left) = Hitbox.Hands(p, m);
+                var now = (Parts: Hitbox.Parts(p, m).ToArray(), Hands: new[] { right, left });
+                if (was is { } old && t > 1.9f)
+                {
+                    foreach (int i in new[] { 5, 6, 8, 9 })
+                    {
+                        // Only the part of the turn that is about the bone.
+                        var turn = now.Parts[i].Turn * Quaternion.Conjugate(old.Parts[i].Turn);
+                        float roll = MathF.Abs(2 * MathF.Atan2(Vector3.Dot(new(turn.X, turn.Y, turn.Z), Vector3.Transform(Vector3.UnitY, now.Parts[i].Turn)), turn.W));
+                        roll = MathF.Min(roll, MathF.Tau - roll) * 180 / MathF.PI;
+                        Assert.True(roll < 38, $"part {i} spins {roll:0} degrees in a tick at {t:0.00} s, toss {toss}");
+                    }
+                    for (int i = 0; i < 2; i++)
+                    {
+                        float turned = 2 * MathF.Acos(MathF.Min(1, MathF.Abs(Quaternion.Dot(now.Hands[i].Turn, old.Hands[i].Turn)))) * 180 / MathF.PI;
+                        Assert.True(turned < 45, $"hand {i} turns {turned:0} degrees in a tick at {t:0.00} s, toss {toss}");
+                    }
+                }
+                was = now;
+            }
+        }
+    }
+
     /// <summary>Changing a magazine is not done with one forearm: the shoulders go with the hand that fetches it, smoothly and on still boots.</summary>
     [Theory, InlineData(false), InlineData(true)]
     public void AReloadTakesTheWholeBody(bool sidearm)
