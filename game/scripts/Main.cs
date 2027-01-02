@@ -123,6 +123,7 @@ public partial class Main : Node3D
         foreach (var o in _objectives) AddChild(o);
         AddChild(_thrown);
         _thrown.Heard += _sounds.PlayAt;
+        _thrown.Left += _gunView.Empty;
         _thrown.Shook += Shake;
         _thrown.MineWent += (g, key) =>
         {
@@ -961,6 +962,7 @@ public partial class Main : Node3D
             _camera.Basis *= Basis.FromEuler(_gunView.Nod);
             _camera.Fov *= 1 + _gunView.Widen;
         }
+        _thrown.Hand = (alive && _gunView.InHand, _gunView.Palm);
         _hud.Shaken = alive ? _nerves.Level : 0;
         // Standing in smoke, the hands and the weapon show through a thin veil, and nothing beyond them does.
         float smoke = _thrown.Draw(_camera.GlobalPosition, _now);

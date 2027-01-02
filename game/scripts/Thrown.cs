@@ -15,6 +15,40 @@ public partial class Thrown : Node3D
         public required byte From, Key;
         public bool Mine;
         public float Spin, Late;
+        public readonly Parting Parting = new();
+    }
+
+    /// <summary>The player's own hand: whether the grenade is still drawn in it, and where it is or was.</summary>
+    public (bool Holds, Transform3D At) Hand;
+    /// <summary>The player's own grenade has left that hand, and is drawn in the air from now on.</summary>
+    public event Action? Left;
+
+    /// <summary>A grenade flies from the moment it is let go of, which is a little before the arm is seen to come round. Until then it stays in the hand, and from there it catches up with itself.</summary>
+    public sealed class Parting
+    {
+        const float Within = 0.24f;
+        float _age, _out = -1;
+        Vector3 _behind;
+        Quaternion _held;
+
+        /// <summary>Whether it has only now left.</summary>
+        public bool Fresh => _out == 0;
+
+        /// <summary>Where to draw it, or null while it is still in the hand.</summary>
+        public Transform3D? Shown(bool holds, Transform3D hand, Transform3D really, Vector3 going, float dt)
+        {
+            _age += dt;
+            if (_out < 0)
+            {
+                if (holds && _age < 0.25f) return null;
+                // It has already gone one step further than where the hand last showed it.
+                (_out, _behind, _held) = (0, (hand.Origin + going * dt - really.Origin).LimitLength(4), hand.Basis.GetRotationQuaternion());
+            }
+            else _out += dt;
+            float left = 1 - Mathf.Min(1, _out / Within);
+            left = left * left * (3 - 2 * left);
+            return new(new Basis(really.Basis.GetRotationQuaternion().Slerp(_held, left)), really.Origin + _behind * left);
+        }
     }
 
     static readonly GradientTexture2D Soft = new()
@@ -93,8 +127,11 @@ public partial class Thrown : Node3D
             g.Step(world, dt);
             if (g.Knocked) Heard?.Invoke("clink", g.Position.G());
             item.Spin += g.Velocity.Length() * dt * 2.2f;
-            item.Model.Position = g.Position.G();
-            item.Model.Rotation = new(item.Spin, item.Spin * 0.3f, 0.4f);
+            var really = new Transform3D(Basis.FromEuler(new(item.Spin, item.Spin * 0.3f, 0.4f)), g.Position.G());
+            var shown = item.Mine ? item.Parting.Shown(Hand.Holds, Hand.At, really, g.Velocity.G(), dt) : really;
+            item.Model.Visible = shown is not null;
+            item.Model.Transform = shown ?? really;
+            if (item.Mine && shown is not null && item.Parting.Fresh) Left?.Invoke();
             if (!g.Burst) continue;
             item.Model.Visible = item.Warning.Visible = false;
             if (!item.Mine) continue;
