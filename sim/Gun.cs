@@ -64,6 +64,7 @@ public struct Arms
     public float ReadyTime, Recover;  // seconds since reaching for it, and left after a throw
     public bool Loose;                // let go early: throw as soon as it is ready
     public float Throw;               // how far the arm is: up to 0.5 while readying, on to 1 after letting go, 0 when not throwing
+    public bool Thrown;               // the weapon is away because of a throw, or on its way back from one
     public int Last;                  // the grenade that motion is for, from 1
 
     /// <param name="grenade">Counted from 1.</param>
@@ -132,6 +133,7 @@ public struct Arms
                 g = ref next;
             }
         }
+        a.Thrown = a.Throw > 0 || a.Thrown && g.Away > 0 && a.Wanted == a.Held;
         var result = Gun.Step(ref g, c, p, kit.Held(a.Held), world, dt);
         if (thrown > 0)
         {

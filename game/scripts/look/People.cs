@@ -141,6 +141,14 @@ public static class People
         s.Band(f, [.. Enumerable.Range(0, n).Select(i => At(i, wide / 2))], [.. Enumerable.Range(0, n).Select(i => At(i, -wide / 2))], middle with { Y = y }, 0.012f, c);
     }
 
+    /// <summary>A patch sewn on the outside of a sleeve, half sunk in it so that its edges lie on the cloth as well as its middle.</summary>
+    static void Badge(Shapes s, float side, Color c)
+    {
+        var back = s.Place.AffineInverse();
+        float sleeve = Model.Of("jacket").At.Select(p => back * p).Where(p => Mathf.Abs(p.Y) < 0.03f && Mathf.Abs(p.Z) < 0.02f && p.X * side is > 0 and < 0.11f).Max(p => p.X * side);
+        s.Box(Surface.Cloth, new((sleeve - 0.0045f) * side, 0, 0), new(0.014f, 0.055f, 0.05f), c, 0.004f);
+    }
+
     /// <summary>A strap over a line of points, flat against the body.</summary>
     static void Strap(Shapes s, Color c, float wide, params Vector3[] path) => s.Tube(Surface.Cloth, path, [wide], c, 8, false, 0.35f);
 
@@ -184,8 +192,12 @@ public static class People
                 break;
             case 4 or 7:
                 float arm = index == 4 ? 1 : -1;
-                if (!o.Foe) { Belt(s, F, -0.05f, 0.035f, team.Darkened(0.12f), 0.003f, 0.11f); s.Box(F, new(0.064f * arm, 0.0f, 0), new(0.008f, 0.055f, 0.065f), gear.Lightened(0.05f), 0.003f); }
+                if (!o.Foe) Badge(s, arm, gear.Lightened(0.05f));
                 if (worn && !o.Foe) s.Blob(F, new(0.012f * arm, 0.015f, 0), new(0.074f, 0.075f, 0.082f), gear, 0.3f, 18, 9);
+                break;
+            case 5 or 8:
+                // The armband goes round the middle of the arm, clear of the folds that come and go by the shoulder.
+                if (!o.Foe) Belt(s, F, 0.015f, 0.035f, team.Darkened(0.12f), 0.003f, 0.11f);
                 break;
             case 6 or 9:
                 // Cuffs, and a watch on the left.
