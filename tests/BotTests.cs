@@ -250,6 +250,32 @@ public class BotTests
         Assert.True(stepping < looked * 0.3f, $"they shuffle about {100f * stepping / looked:0.0}% of the time");
     }
 
+    /// <summary>Somebody right behind a friend steps out before firing, and shoots over one who is down low.</summary>
+    [Theory]
+    [InlineData(1.75f)]
+    [InlineData(1.0f)]
+    public void BotsDoNotShootThroughAFriend(float height)
+    {
+        int shots = 0, through = 0;
+        for (int seed = 0; seed < 6; seed++)
+        {
+            var bot = new Fighter(seed: seed).At(new Vector3(0, 0, 8), MathF.PI);
+            var (friend, enemy) = (new Vector3(0, 0, 9.2f), Someone(new Vector3(0, 0, 29)));
+            (bot.Brain.Near, bot.Brain.Friends) = ([friend], [(friend, height)]);
+            for (double now = Dt; now < 8; now += Dt)
+            {
+                var eye = Movement.Eye(bot.State, Kit.Movement, bot.Last.Yaw);
+                var shot = bot.Tick(now, enemy);
+                if (!shot.Fired) continue;
+                shots++;
+                var at = eye + shot.Direction * ((friend.Z - eye.Z) / shot.Direction.Z);
+                if (MathF.Abs(at.X - friend.X) < 0.25f && at.Y < height) through++;
+            }
+        }
+        Assert.True(shots > 20, $"only {shots} shots");
+        Assert.True(through <= shots * 0.02f, $"{through} of {shots} shots go through the friend");
+    }
+
     [Fact]
     public void DefendersFallBackToTheNextPointFiringAsTheyGo()
     {
