@@ -14,6 +14,7 @@ public struct Pose
     public float Breath;              // radians; only ever set for drawing: breathing, shifting weight and looking about while standing
     public float Away;                // 1 with the weapon in hand all the way put away, while switching or throwing
     public float Throw;               // as in Arms, and 1 from there until the weapon is back in hand
+    public float Toss;                // as in Arms: 1 for one tossed from below
     public Vector3 Give;              // only ever set for drawing: how far a knock or a change of pace has thrown the chest, a few centimetres
     public Vector3 Jolt;              // only ever set for drawing: how far firing or a hit has the weapon turned up and to the left, in radians, and then pushed back, in metres. The hands go with it
     public float Duck;                // only ever set for drawing: 0 to 1, chin down and shoulders up from a round that went past close by
@@ -26,7 +27,7 @@ public struct Pose
     public bool Sidearm;              // holding the short weapon
     public Steps Steps;               // which recorded movement the legs and back follow
 
-    public static Pose Of(in PlayerState p, in Arms a, float yaw, float pitch) => Of(p, a.InHand, yaw, pitch) with { Sidearm = a.Held == 1, Throw = a.Thrown && a.Throw == 0 ? 1 : a.Throw, Grenade = a.Throw > 0 ? a.Last : 0 };
+    public static Pose Of(in PlayerState p, in Arms a, float yaw, float pitch) => Of(p, a.InHand, yaw, pitch) with { Sidearm = a.Held == 1, Throw = a.Thrown && a.Throw == 0 ? 1 : a.Throw, Grenade = a.Throw > 0 ? a.Last : 0, Toss = a.Toss };
 
     public static Pose Of(in PlayerState p, in GunState g, float yaw, float pitch) => new()
     {
@@ -49,6 +50,7 @@ public struct Pose
         if (a.Vault > 0 && b.Vault > a.Vault) (pose.Vault, pose.VaultAt, pose.VaultRise, pose.VaultDrop) = (float.Lerp(a.Vault, b.Vault, t), b.VaultAt, b.VaultRise, b.VaultDrop);
         if (a.Sidearm == b.Sidearm) pose.Away = float.Lerp(a.Away, b.Away, t);
         if (a.Throw > 0 && b.Throw > a.Throw) pose.Throw = float.Lerp(a.Throw, b.Throw, t);
+        pose.Toss = float.Lerp(a.Toss, b.Toss, t);
         // A reload that starts or ends between two updates has nothing to blend with.
         if (a.Reload > 0 && b.Reload > a.Reload) pose.Reload = float.Lerp(a.Reload, b.Reload, t);
         pose.Stride = a.Stride + MathF.IEEERemainder(b.Stride - a.Stride, MathF.Tau) * t;
@@ -415,7 +417,7 @@ public static class Hitbox
             if (standing > 0 && toss.Free > 0)
             {
                 // It points at the target while the other winds up, and is pulled in hard to bring the shoulders round.
-                float aims = Smooth((toss.At - 0.5f) / 0.4f) * standing, pulls = Smooth((toss.At - 1) / 0.6f);
+                float aims = Smooth((toss.At - 0.5f) / 0.4f) * standing * toss.Points, pulls = Smooth((toss.At - 1) / 0.6f);
                 var to = Vector3.Lerp(From(-0.13f, 0.05f, -0.56f), On(new(-0.31f, -0.45f, 0.06f)), pulls) + Vector3.Transform(new(-0.08f, -0.1f, 0), chest) * MathF.Sin(pulls * MathF.PI);
                 hand = Vector3.Lerp(hand, to, aims * toss.Trail);
                 bend = Vector3.Lerp(bend, Vector3.Transform(new(-0.45f, -0.1f, 1), body.Chest), aims * toss.Trail * pulls);
@@ -446,7 +448,16 @@ public static class Hitbox
             // The arm hangs on the chest and goes where that takes it. By itself it only swings down and back, up behind the head, and over.
             float much = standing * toss.Trail * Smooth((toss.At - 0.04f) / 0.26f);
             if (much <= 0) return (hand, bend);
-            return (Vector3.Lerp(hand, On(Heave.Hand(toss.At)), much), Vector3.Lerp(bend, Vector3.Transform(Heave.Elbow(toss.At), chest), much * Smooth((toss.At - 0.25f) / 0.3f)));
+            var at = Vector3.Lerp(hand, On(toss.Hand), much);
+            if (toss.Points < 1)
+            {
+                // Getting up or down in the middle of a toss, or changing one's mind about it, it goes round the shoulder from one way of throwing to the other, and not through it: an arm folded to nothing has its elbow anywhere.
+                var (shoulder, right) = (On(new(0.215f, 0, 0)), Vector3.Transform(Vector3.UnitX, chest));
+                float clear = MathF.Max((1 - toss.Points) * Smooth(MathF.Min(standing, 1 - standing) * 6), Smooth(4 * toss.Points * (1 - toss.Points)));
+                var away = at - shoulder + right * (0.1f * clear);
+                at = shoulder + away * MathF.Max(1, float.Lerp(1, 0.36f / MathF.Max(away.Length(), 0.05f), clear));
+            }
+            return (at, Vector3.Lerp(bend, Vector3.Transform(toss.Elbow, chest), much * Smooth((toss.At - 0.25f) / 0.3f)));
         }
 
         // Lying down: to the pin, back beside the head, over the top, and down across the body.
@@ -473,6 +484,8 @@ public static class Hitbox
         public readonly float At;
         /// <summary>1 while the body belongs to the throw, and back to 0 as it recovers. The arm is done sooner.</summary>
         public readonly float Free, Trail;
+        /// <summary>How much of it is a toss from below instead: the knees give, the arm swings back past the hip and through, and the right foot stays where it is.</summary>
+        readonly float _toss;
         /// <summary>How far the shoulders and the hips are turned to the left.</summary>
         public readonly float Shoulders, Pelvis;
         public readonly Vector3 Chest, Hips, Right, Left;
@@ -487,37 +500,44 @@ public static class Hitbox
             bool again = p.Throw is > 0 and <= 0.5f;
             float bow = again ? 1 : p.Throw > 0 ? Steps.Bow(p) : p.Steps.Bowed, back = 1 - bow;
             At = p.Throw > 0 ? p.Throw * 2 : 2;
-            float at = At, left = again ? 1 : Smooth(bow);
+            float at = At, left = again ? 1 : Smooth(bow), toss = _toss = Smooth(p.Toss);
+            float Or(float thrown, float tossed) => float.Lerp(thrown, tossed, toss);
+            Vector3 Both(Vector3 thrown, Vector3 tossed) => Vector3.Lerp(thrown, tossed, toss);
+            // Where each part ends up: on its way back from there, and wound up.
+            float hipsOn = Or(0.95f, 0.3f), chestOn = Or(1.05f, 0.3f), foldOn = Or(-0.4f, -0.08f);
+            Vector3 hipsTo = Both(new(-0.05f, 0, -0.15f), new(-0.02f, 0, -0.06f)), chestTo = Both(new(-0.09f, -0.06f, -0.16f), new(-0.03f, -0.07f, -0.1f)), foldTo = Both(new(-0.02f, -0.1f, -0.14f), default);
+            Vector3 rearTo = Both(new(0.03f, 0, 0.2f), default), throughTo = Both(new(0.02f, 0, -0.3f), default), strideTo = Both(new(-0.05f, 0, -0.21f), new(-0.02f, 0, -0.14f));
+            float lifts = 1 - toss, turns = Or(0.75f, 0.1f);
             (Free, Trail) = (again ? Part(at, 0, 0.2f) : left, again ? 1 : 1 - Part(back, 0.22f, 0.55f));
             float coil = Part(at, 0.12f, 0.85f), hips = Part(at, 0.94f, 1.36f), weight = Part(at, 0.94f, 1.5f), chest = Part(at, 1.06f, 1.56f), fold = Part(at, 1.24f, 1.85f);
-            Pelvis = -0.38f * coil * (1 - hips) + 0.95f * hips * left;
-            Shoulders = -1.25f * coil * (1 - chest) + 1.05f * chest * left;
-            Hips = new Vector3(0.04f, 0, 0.07f) * (coil * (1 - weight)) + new Vector3(-0.05f, 0, -0.15f) * (weight * left);
-            Chest = new Vector3(0.06f, -0.095f, 0.17f) * (coil * (1 - weight)) + new Vector3(-0.09f, -0.06f, -0.16f) * (weight * left) + new Vector3(-0.02f, -0.1f, -0.14f) * (fold * left);
+            Pelvis = Or(-0.38f, -0.15f) * coil * (1 - hips) + hipsOn * hips * left;
+            Shoulders = Or(-1.25f, -0.45f) * coil * (1 - chest) + chestOn * chest * left;
+            Hips = Both(new(0.04f, 0, 0.07f), new(0.02f, 0, 0.07f)) * (coil * (1 - weight)) + hipsTo * (weight * left);
+            Chest = Both(new(0.06f, -0.095f, 0.17f), new(0.03f, -0.11f, -0.02f)) * (coil * (1 - weight)) + chestTo * (weight * left) + foldTo * (fold * left);
             // For a moment the hips are ahead and the chest is still laid back, like a bow.
-            Fold = 0.1f * coil * (1 - chest) + 0.14f * hips * (1 - chest) - 0.4f * fold * left;
-            Tilt = -0.1f * coil * (1 - chest) + 0.24f * chest * (1 - 0.6f * fold) * left;
+            Fold = Or(0.1f, -0.1f) * coil * (1 - chest) + 0.14f * hips * (1 - chest) * lifts + foldOn * fold * left;
+            Tilt = -0.1f * coil * (1 - chest) + Or(0.24f, 0.04f) * chest * (1 - 0.6f * fold) * left;
             // Feet: back, out, through, and back to where they were.
             float rear = Part(at, 0.06f, 0.42f), stride = Part(at, 0.46f, 0.92f), through = Part(at, 1.3f, 1.95f), home = Part(back, 0.26f, 0.68f), last = Part(back, 0.58f, 1);
             static float Lift(float t) => 4 * t * (1 - t);
-            Right = new Vector3(0.03f, 0, 0.2f) * (rear * (1 - through)) + new Vector3(0.02f, 0, -0.3f) * (through * (1 - home)) + new Vector3(0, 0.05f * Lift(rear) + 0.11f * Lift(through) + 0.06f * Lift(home), 0);
-            Left = new Vector3(-0.05f, 0, -0.21f) * (stride * (1 - last)) + new Vector3(0, 0.1f * Lift(stride) + 0.06f * Lift(last), 0);
-            RightTurn = -0.25f * rear * (1 - hips) + 0.75f * hips * (1 - home);
+            Right = rearTo * (rear * (1 - through)) + throughTo * (through * (1 - home)) + new Vector3(0, (0.05f * Lift(rear) + 0.11f * Lift(through) + 0.06f * Lift(home)) * lifts, 0);
+            Left = strideTo * (stride * (1 - last)) + new Vector3(0, Or(0.1f, 0.06f) * Lift(stride) + 0.06f * Lift(last), 0);
+            RightTurn = -0.25f * rear * (1 - hips) * lifts + turns * hips * (1 - home);
             LeftTurn = 0.2f * stride * (1 - last);
-            Toes = Part(at, 0.98f, 1.3f) * (1 - Part(at, 1.55f, 1.95f));
+            Toes = Part(at, 0.98f, 1.3f) * (1 - Part(at, 1.55f, 1.95f)) * Or(1, 0.5f);
             if (!again || p.Steps.Bowed <= 0) return;
             // What is left of the last one.
             float still = Smooth(p.Steps.Bowed), up = 1 - p.Steps.Bowed;
             (home, last) = (Part(up, 0.26f, 0.68f), Part(up, 0.58f, 1));
-            Pelvis += 0.95f * still;
-            Shoulders += 1.05f * still;
-            Hips += new Vector3(-0.05f, 0, -0.15f) * still;
-            Chest += new Vector3(-0.11f, -0.16f, -0.3f) * still;
-            Fold -= 0.4f * still;
-            Tilt += 0.096f * still;
-            Right += new Vector3(0.02f, 0, -0.3f) * (1 - home) + new Vector3(0, 0.06f * Lift(home), 0);
-            Left += new Vector3(-0.05f, 0, -0.21f) * (1 - last) + new Vector3(0, 0.06f * Lift(last), 0);
-            RightTurn += 0.75f * (1 - home);
+            Pelvis += hipsOn * still;
+            Shoulders += chestOn * still;
+            Hips += hipsTo * still;
+            Chest += (chestTo + foldTo) * still;
+            Fold += foldOn * still;
+            Tilt += Or(0.24f, 0.04f) * 0.4f * still;
+            Right += throughTo * (1 - home) + new Vector3(0, 0.06f * Lift(home) * lifts, 0);
+            Left += strideTo * (1 - last) + new Vector3(0, 0.06f * Lift(last), 0);
+            RightTurn += turns * (1 - home);
             LeftTurn += 0.2f * (1 - last);
             Free = MathF.Max(Free, still);
         }
@@ -530,10 +550,20 @@ public static class Hitbox
             (1.4f, new(0.3f, 0.48f, -0.24f), new(0.9f, -0.2f, -0.2f)), (1.6f, new(0.12f, 0.08f, -0.53f), new(0.9f, 0.2f, -0.1f)), (1.8f, new(-0.12f, -0.32f, -0.38f), new(0.7f, 0.2f, -0.5f)), (2, new(-0.17f, -0.42f, -0.28f), new(0.6f, 0, -0.7f)),
         ];
 
-        public static Vector3 Hand(float at) => Along(at, false);
-        public static Vector3 Elbow(float at) => Along(at, true);
+        // Tossed from below: down past the hip, back, and through underneath until the arm points ahead.
+        static readonly (float At, Vector3 Hand, Vector3 Elbow)[] Under =
+        [
+            (0.3f, new(0.05f, -0.24f, -0.28f), new(0.7f, -0.7f, 0.2f)), (0.5f, new(0.26f, -0.45f, -0.16f), new(0.5f, -0.1f, 0.9f)), (0.7f, new(0.31f, -0.5f, 0.06f), new(0.4f, 0, 1)),
+            (0.85f, new(0.31f, -0.5f, 0.24f), new(0.4f, 0.1f, 1)), (1, new(0.3f, -0.45f, 0.33f), new(0.4f, 0.2f, 1)), (1.2f, new(0.28f, -0.53f, 0.02f), new(0.4f, 0, 1)),
+            (1.4f, new(0.2f, -0.2f, -0.48f), new(0.6f, -0.9f, 0.3f)), (1.6f, new(0.15f, 0.06f, -0.5f), new(0.6f, -1, 0)), (1.8f, new(0.12f, -0.02f, -0.44f), new(0.6f, -1, 0)), (2, new(0.08f, -0.16f, -0.36f), new(0.7f, -0.9f, 0.1f)),
+        ];
 
-        static Vector3 Along(float at, bool elbow)
+        public Vector3 Hand => Vector3.Lerp(Along(Keys, At, false), Along(Under, At, false), _toss);
+        public Vector3 Elbow => Vector3.Lerp(Along(Keys, At, true), Along(Under, At, true), _toss);
+        /// <summary>How much the left arm points the way: not for a toss.</summary>
+        public float Points => 1 - _toss;
+
+        static Vector3 Along((float At, Vector3 Hand, Vector3 Elbow)[] Keys, float at, bool elbow)
         {
             Vector3 Key(int i) => elbow ? Keys[i].Elbow : Keys[i].Hand;
             int k = 0;
