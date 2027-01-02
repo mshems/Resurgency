@@ -524,6 +524,23 @@ public class BallisticsTests
         }
     }
 
+    /// <summary>A round close by has people tuck their heads in, with both hands still on the weapon and both feet where they were.</summary>
+    [Theory, InlineData(Stance.Stand, false), InlineData(Stance.Stand, true), InlineData(Stance.Crouch, true), InlineData(Stance.Prone, false)]
+    public void ARoundCloseByHasPeopleDuck(Stance stance, bool aim)
+    {
+        var m = Rifleman.Movement;
+        var still = Going(_ => new() { Stance = stance, Aim = aim }, 3).Last();
+        var ducks = still with { Duck = 1, Give = new(0, -0.085f, 0) };
+        var (before, after) = (Hitbox.Parts(still, m), Hitbox.Parts(ducks, m));
+        Assert.InRange(before[0].Centre.Y - after[0].Centre.Y, 0.03f, 0.2f);
+        foreach (int boot in new[] { 12, 15 }) Assert.True(Vector3.Distance(before[boot].Centre, after[boot].Centre) < 0.03f);
+        var (gun, turn) = Hitbox.Weapon(still, m);
+        var (gun2, turn2) = Hitbox.Weapon(ducks, m);
+        float Off(Vector3 a, Vector3 b) => Vector3.Distance(Vector3.Transform(a - gun, Quaternion.Conjugate(turn)), Vector3.Transform(b - gun2, Quaternion.Conjugate(turn2)));
+        Assert.True(Off(Hitbox.Hands(still, m).Right.Palm, Hitbox.Hands(ducks, m).Right.Palm) < 0.02f);
+        Assert.True(Off(Hitbox.Hands(still, m).Left.Palm, Hitbox.Hands(ducks, m).Left.Palm) < 0.02f);
+    }
+
     /// <summary>After a throw, the body comes back up while the weapon does. It does not snap upright the moment the grenade is gone.</summary>
     [Theory, InlineData(Stance.Stand), InlineData(Stance.Crouch)]
     public void AThrowerComesBackUpSlowly(Stance stance)

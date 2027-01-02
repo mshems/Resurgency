@@ -440,6 +440,7 @@ public partial class Gallery(Main game) : Node
             "followreload" => [(0.2f, new() { Aim = true }), (0.3f, new() { Aim = true, Fire = true }), (3.6f, new() { Reload = true }), (4.4f, new() { Stance = Stance.Crouch, Weapon = 2 }), (4.9f, new() { Stance = Stance.Crouch }), (5, new() { Stance = Stance.Crouch, Aim = true, Fire = true }), (7.4f, new() { Stance = Stance.Crouch, Reload = true }), (8.6f, new() { Stance = Stance.Prone, Weapon = 1 }), (9.2f, new() { Stance = Stance.Prone }), (9.3f, new() { Stance = Stance.Prone, Aim = true, Fire = true }), (12.8f, new() { Stance = Stance.Prone, Reload = true })],
             "followfire" => [(0.5f, new() { Aim = true }), (1.5f, new() { Aim = true, Fire = true }), (2.1f, new() { Aim = true }), (2.3f, new() { Aim = true, Fire = true }), (2.7f, new() { Aim = true }), (2.9f, new() { Aim = true, Fire = true }), (3.5f, new() { Aim = true, Stance = Stance.Crouch }), (4.3f, new() { Aim = true, Fire = true, Stance = Stance.Crouch }), (5, new() { Aim = true, Stance = Stance.Crouch })],
             "followbusy" => [(0.4f, new() { Aim = true }), (0.5f, new() { Aim = true, Fire = true }), (0.6f, new() { Reload = true, Forward = 1 }), (3.6f, new() { Forward = 1 }), (4.4f, new() { Forward = 1, Grenade = 1 }), (5.4f, new() { Forward = 1 }), (6.2f, new() { Stance = Stance.Crouch, Grenade = 2 }), (7.2f, new() { Stance = Stance.Crouch }), (7.3f, new() { Stance = Stance.Crouch, Fire = true, Aim = true }), (7.4f, new() { Stance = Stance.Crouch, Reload = true }), (10.2f, new() { Stance = Stance.Crouch, Forward = 1 }), (11, new() { Stance = Stance.Prone }), (12, new() { Stance = Stance.Prone, Grenade = 2 }), (13, new() { Stance = Stance.Prone })],
+            "followflinch" => [(3.2f, new() { Aim = true }), (4.6f, new()), (6.4f, new() { Forward = 1 }), (8, new() { Stance = Stance.Crouch, Aim = true })],
             "followhit" => [(6.6f, new() { Aim = true }), (9.5f, new() { Forward = 1 }), (10.5f, new())],
             "followback" => [(0.5f, new()), (3, new() { Forward = -1 }), (5.5f, new() { Forward = -1, Aim = true }), (7.5f, new() { Forward = -1, Right = 1 }), (8.5f, new())],
             "followside" => [(0.6f, new() { Aim = true }), (2.6f, new() { Right = 1, Aim = true }), (4.8f, new() { Right = -1, Aim = true }), (5.8f, new() { Right = 1 }), (6.8f, new() { Right = -1 }), (7.8f, new() { Forward = 1, Right = 1 }), (8.8f, new() { Forward = -1 }), (10, new() { Aim = true })],
@@ -482,6 +483,9 @@ public partial class Gallery(Main game) : Node
                 // Shown every tick, as it is in the game: what only lasts one would be missed.
                 if (k == 0) figure.Show(pose, true, kit, dt / 2);
             }
+            if (shot == "followflinch")
+                foreach (var (when, near) in new[] { (0.8f, 1f), (1.9f, 0.4f), (2.0f, 0.8f), (2.1f, 0.6f), (2.2f, 1f), (2.35f, 0.7f), (3.8f, 1f), (5.4f, 1f), (7.2f, 1f) })
+                    if (t <= when && t + dt > when) figure.Passed(new Vector3(1, 0, 0.3f), near);
             if (shot == "followhit")
                 foreach (var (when, zone) in new[] { (1f, Zone.Chest), (2.2f, Zone.Stomach), (3.4f, Zone.Shoulders), (4.6f, Zone.Legs), (5.8f, Zone.Head), (8, Zone.Chest), (8.8f, Zone.Legs) })
                     if (t <= when && t + dt > when) figure.Struck(new Vector3(0.2f, 0, 1.3f), zone);

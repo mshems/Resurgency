@@ -16,6 +16,7 @@ public struct Pose
     public float Throw;               // as in Arms, and 1 from there until the weapon is back in hand
     public Vector3 Give;              // only ever set for drawing: how far a knock or a change of pace has thrown the chest, a few centimetres
     public Vector3 Jolt;              // only ever set for drawing: how far firing or a hit has the weapon turned up and to the left, in radians, and then pushed back, in metres. The hands go with it
+    public float Duck;                // only ever set for drawing: 0 to 1, chin down and shoulders up from a round that went past close by
     public Vector2 Treads;            // only ever set for drawing: how far the ground under the right foot and the left is above where the body stands
     public int Grenade;               // which one is being thrown, from 1
     public bool Sprinting, Grounded;
@@ -309,7 +310,7 @@ public static class Hitbox
     {
         // The left shoulder comes forward to reach the handguard, and both rise a little to the weapon.
         float up = (1 - Smooth(p.Away)) * (1 - body.Tip), raise = Smooth(p.Aim) * up;
-        var shoulder = body.Neck + Vector3.Transform(new((0.215f - 0.012f * raise) * side, (side > 0 ? 0.03f : 0.016f) * raise, side > 0 ? 0.01f * up - 0.03f * raise : -0.03f * up), body.Chest) + new Vector3(0, 0, side > 0 ? 0 : -0.05f * body.Tip);
+        var shoulder = body.Neck + Vector3.Transform(new((0.215f - 0.012f * raise) * side, (side > 0 ? 0.03f : 0.016f) * raise + 0.025f * p.Duck, side > 0 ? 0.01f * up - 0.03f * raise : -0.03f * up), body.Chest) + new Vector3(0, 0, side > 0 ? 0 : -0.05f * body.Tip);
         var (palm, hold, turned) = side > 0 ? (Grip, 1f, 0f) : SupportHand(p.Reload, p.Sidearm);
         // On their elbows, people hold it further back.
         if (side < 0 && !p.Sidearm) palm.Z += 0.125f * body.Tip * (1 - Smooth(MathF.Min(p.Reload, 1 - p.Reload) * 8));
@@ -701,6 +702,15 @@ public static class Hitbox
                 Chest = Quaternion.CreateFromAxisAngle(Vector3.UnitX, give.Z * 0.8f + give.Y * 1.5f) * Spin(-give.X * 4) * Chest;
                 // A head is heavy and the neck is not ready for it: it goes further than the chest does, and drops with a blow that folds the body.
                 snap = Quaternion.CreateFromAxisAngle(Vector3.UnitX, give.Z * 1.2f + give.Y * 1.8f) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -give.X * 2.2f);
+            }
+            if (p.Duck > 0)
+            {
+                // The chin goes to the chest and the back rounds. Someone lying down has only the head to put down.
+                // With a cheek on the stock there is less room for it.
+                float tuck = p.Duck * (1 - 0.6f * Smooth(p.Aim));
+                Head += new Vector3(0, -0.03f - 0.03f * drop, -0.025f * up) * tuck;
+                Chest = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.UnitX, -0.16f * p.Duck * up) * Chest);
+                snap = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -0.42f * tuck) * snap;
             }
             // Eyes go down to the magazine well during a reload, and up again while the hand finds the next one by itself, and the cheek to the stock when aiming. Otherwise the head keeps level while the shoulders turn under it.
             float cheek = Smooth(p.Aim) * (p.Sidearm ? 0.3f : 1) * up;
