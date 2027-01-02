@@ -444,6 +444,24 @@ public class BallisticsTests
         }
     }
 
+    /// <summary>Aimed up at a roof or down a stairwell, the rifle stays in front of the face with its butt by the shoulder.</summary>
+    [Theory, InlineData(Stance.Stand), InlineData(Stance.Crouch), InlineData(Stance.Prone)]
+    public void AnAimedRifleStaysInTheShoulder(Stance stance)
+    {
+        var m = Rifleman.Movement;
+        var level = Going(_ => new() { Aim = true, Stance = stance }, 3).Last();
+        float most = stance == Stance.Prone ? 0.5f : 1.3f;
+        for (float pitch = -most; pitch <= most; pitch += 0.1f)
+        {
+            var p = level with { Pitch = pitch };
+            var parts = Hitbox.Parts(p, m);
+            var (gun, turn) = Hitbox.Weapon(p, m);
+            var shoulder = parts[4].Centre + Vector3.Transform(new(0, parts[4].Half.Y - 0.02f, 0), parts[4].Turn);
+            Assert.InRange(Vector3.Distance(gun + Vector3.Transform(new(0, -0.02f, 0.33f), turn), shoulder), 0, 0.3f);
+            Assert.InRange(Vector3.Dot(gun - parts[0].Centre, Vector3.Transform(-Vector3.UnitZ, turn)), 0.15f, 0.5f);
+        }
+    }
+
     /// <summary>Walking crouched, the trailing knee passes over the ground, not along it.</summary>
     [Theory, InlineData(1f, 0f), InlineData(-1f, 0f), InlineData(0f, 1f), InlineData(0f, -1f)]
     public void KneesStayClearOfTheGroundWalkingCrouched(float forward, float right)
