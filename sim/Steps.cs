@@ -141,7 +141,7 @@ public sealed class Walker
     float _falling, _sinking;
     float _hips, _cycle, _look, _quiet, _spin, _stuck, _air, _fade = Fade, _tuckRight, _tuckLeft, _flown;
     Moves.Take? _jump;
-    bool _turning, _started, _low, _sinks, _rises;
+    bool _moves, _turning, _started, _low, _sinks, _rises;
     float _tall;                      // how tall the body was a moment ago
     float _rest;                      // how far the hips still have to go in a turn on the spot
     int _lead;                        // which foot goes first in one
@@ -184,6 +184,9 @@ public sealed class Walker
         // On the way down from standing still the legs go low from the start: standing ones would bend their knees wide and only then gather them in.
         bool low = p.Height < Between(m) || _sinks && speed < 1;
         if (low != _low) (_low, _look) = (low, 0);
+        // Nobody waits to set off.
+        if (moving && !_moves) _look = 0;
+        _moves = moving;
         if (_look <= 0 && free && _jump is null) { _look = Look; Choose(going, wanted, moving, low); }
 
         float bent = Math.Clamp((m.StandHeight - p.Height) / (m.StandHeight - m.CrouchHeight), 0, 1);
@@ -404,8 +407,19 @@ public sealed class Walker
         frame = meant;
         if (Moves.Of(frame) == take && MathF.Abs(frame - now) < 7) return;
         if (!ended && off > stay * 0.82f - 0.05f) return;
+        if (take == Moves.Ready || take == Moves.Kneel)
+        {
+            // From standing, recorded people shift their weight first. The game's are off at once, and the foot behind has to come along, or both would trail after the body.
+            for (float at = frame; at - frame < Early && Moves.After(at, 1 / 60f) is { } next && next > at; at = next)
+                if (Moves.Frames[(int)at].RightDown < 0.5f || Moves.Frames[(int)at].LeftDown < 0.5f) { frame = (int)at; break; }
+            Show(frame + 0.001f, Hurry);
+            return;
+        }
         Show(frame + 0.001f);
     }
+
+    /// <summary>How many recorded moments the first step may skip, and how soon it shows.</summary>
+    const float Early = 14, Hurry = 0.18f;
 
     void Show(float frame, float fade = Fade)
     {

@@ -491,6 +491,21 @@ public class BallisticsTests
         }
     }
 
+    /// <summary>Setting off, the foot behind comes along at once: with both of them left standing, the body would run away from its own legs.</summary>
+    [Fact]
+    public void SettingOffTheBackFootComesAlong()
+    {
+        var m = Rifleman.Movement;
+        foreach (bool sprint in new[] { false, true })
+        {
+            var poses = Going(t => new() { Forward = t > 2 ? 1 : 0, Sprint = sprint }, 2.38f).ToArray();
+            // How far ahead of the hips the right boot is, which starts out behind them.
+            float Ahead(Pose p) { var parts = Hitbox.Parts(p, m); return parts[3].Centre.Z - parts[12].Centre.Z; }
+            Assert.True(Ahead(poses[110]) < -0.1f);
+            Assert.True(Ahead(poses.Last()) > -0.02f, $"after 0.38 s the back foot is still {-Ahead(poses.Last()):0.00} m behind, sprint {sprint}");
+        }
+    }
+
     /// <summary>However far the arms go round in a throw or in a change of weapons, neither sleeve nor hand spins about itself on the way: taking hold, winding up, letting go and coming back to the rifle. A pistol is drawn and put away in a fifth of a second, so that is a little quicker.</summary>
     [Theory, InlineData(0), InlineData(1), InlineData(2), InlineData(3)]
     public void ArmsDoNotFlip(int how)
