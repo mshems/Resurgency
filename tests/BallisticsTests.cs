@@ -502,8 +502,20 @@ public class BallisticsTests
             // How far ahead of the hips the right boot is, which starts out behind them.
             float Ahead(Pose p) { var parts = Hitbox.Parts(p, m); return parts[3].Centre.Z - parts[12].Centre.Z; }
             Assert.True(Ahead(poses[110]) < -0.1f);
-            Assert.True(Ahead(poses.Last()) > -0.02f, $"after 0.38 s the back foot is still {-Ahead(poses.Last()):0.00} m behind, sprint {sprint}");
+            float reached = poses.Skip(120).Max(Ahead);
+            Assert.True(reached > 0.15f, $"within 0.38 s the back foot only got {reached:0.00} m ahead, sprint {sprint}");
         }
+        // Whichever way they go, the hips never get far ahead of both feet.
+        foreach (var (forward, right, aim, stance) in new[] { (1, -1, false, Stance.Stand), (1, 1, false, Stance.Stand), (-1, 0, false, Stance.Stand), (-1, 0, true, Stance.Stand), (-1, 0, false, Stance.Crouch), (0, 1, false, Stance.Crouch) })
+            // From a fresh stance, and from having just stopped after a run ahead to the left.
+            foreach (bool ran in new[] { false, true })
+            foreach (var p in Going(t => t < 0.9f && ran ? new() { Forward = 1, Right = -1, Stance = stance } : new() { Forward = t > 2 ? forward : 0, Right = t > 2 ? right : 0, Aim = aim, Stance = stance }, 2.9f).Skip(122))
+            {
+                var parts = Hitbox.Parts(p, m);
+                var way = Vector3.Normalize(new(right, 0, -forward));
+                float behind = MathF.Min(Vector3.Dot(parts[3].Centre - parts[12].Centre, way), Vector3.Dot(parts[3].Centre - parts[15].Centre, way));
+                Assert.True(behind < 0.24f, $"both feet trail by {behind:0.00} m, going {forward} ahead and {right} to the right, aiming {aim}, {stance}, after a run {ran}");
+            }
     }
 
     /// <summary>However far the arms go round in a throw or in a change of weapons, neither sleeve nor hand spins about itself on the way: taking hold, winding up, letting go and coming back to the rifle. A pistol is drawn and put away in a fifth of a second, so that is a little quicker.</summary>
@@ -1004,9 +1016,9 @@ public class BallisticsTests
     public void NothingJumpsWhenTheMovementChanges(Command first, Command then)
     {
         var m = Rifleman.Movement;
-        for (int phase = 0; phase < 6; phase++)
+        for (int phase = 0; phase < 40; phase++)
         {
-            float at = 2 + phase * 0.1f;
+            float at = 2 + phase / 60f;
             var did = Going(t => t < at ? first : then, 4).Select(p => Hitbox.Parts(p, m).Select(part => part.Centre - p.Position).ToArray()).ToArray();
             for (int i = (int)(at * 60); i < did.Length; i++)
                 for (int part = 0; part < did[i].Length; part++)
