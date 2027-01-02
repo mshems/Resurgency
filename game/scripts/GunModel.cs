@@ -28,7 +28,7 @@ public partial class GunModel : Node3D
     /// <summary>Where a hand takes the cover to lift it, wherever the cover is now.</summary>
     public Vector3 Latch => Cover.Transform * new Vector3(0, -0.034f, 0.105f);
     /// <summary>How far the cover is lifted, in radians.</summary>
-    public float Lifted { set => Cover.Transform = new Transform3D(Basis.Identity, Hinge) * new Transform3D(new Basis(Vector3.Right, -value), Vector3.Zero) * new Transform3D(Basis.Identity, -Hinge); }
+    public float Lifted { get; set { field = value; Cover.Transform = new Transform3D(Basis.Identity, Hinge) * new Transform3D(new Basis(Vector3.Right, -value), Vector3.Zero) * new Transform3D(Basis.Identity, -Hinge); } }
     /// <summary>Has a scope, which the eye goes closer to than to open sights.</summary>
     public bool Scoped { get; }
     public float Muzzle { get; private set; }

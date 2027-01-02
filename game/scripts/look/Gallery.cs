@@ -264,6 +264,8 @@ public partial class Gallery(Main game) : Node
         if (OS.GetCmdlineUserArgs().Contains("--walking")) acts = [(1, new()), (2.6f, new() { Forward = 1 }), (3.3f, new()), (4.3f, new() { Forward = -1 }), (4.8f, new()), (5.2f, new() { Aim = true }), (6.6f, new() { Aim = true, Forward = 1 }), (7.2f, new() { Aim = true })];
         // Crawling on, round a turn, firing on the way, then backward and sideways.
         if (OS.GetCmdlineUserArgs().Contains("--crawling")) acts = [(0.2f, new()), (1.5f, new() { Stance = Stance.Prone }), (5, new() { Stance = Stance.Prone, Forward = 1 }), (6.6f, new() { Stance = Stance.Prone, Forward = 1, Yaw = 0.9f }), (6.8f, new() { Stance = Stance.Prone, Forward = 1, Yaw = 0.9f, Fire = true }), (8.6f, new() { Stance = Stance.Prone, Forward = 1, Yaw = 0.9f }), (9.2f, new() { Stance = Stance.Prone, Yaw = 0.9f }), (12, new() { Stance = Stance.Prone, Yaw = 0.9f, Forward = -1 }), (14.5f, new() { Stance = Stance.Prone, Yaw = 0.9f, Right = 1 })];
+        // One thing in the middle of another: changing weapons and running through a reload, then reloading, throwing and crawling with a pistol while lying down.
+        if (OS.GetCmdlineUserArgs().Contains("--mixed")) acts = [(1, new()), (1.05f, new() { Reload = true }), (2.1f, new()), (4, new() { Weapon = 2 }), (5.5f, new() { Weapon = 1 }), (5.55f, new() { Reload = true }), (6.8f, new()), (8, new() { Forward = 1, Sprint = true }), (8.5f, new()), (9.8f, new() { Stance = Stance.Prone }), (9.85f, new() { Stance = Stance.Prone, Reload = true }), (13.4f, new() { Stance = Stance.Prone }), (14.4f, new() { Stance = Stance.Prone, Grenade = 1 }), (16, new() { Stance = Stance.Prone }), (17, new() { Stance = Stance.Prone, Weapon = 2 }), (20, new() { Stance = Stance.Prone, Weapon = 2, Forward = 1 })];
         if (over)
         {
             // A low wall ahead, walked up to and gone over.
@@ -293,6 +295,7 @@ public partial class Gallery(Main game) : Node
             if (t is > 15.4f and < 15.5f) arms.Primary.Rounds = 0;
             if (pistol && t is > 1.4f and < 1.5f) arms.Primary.Rounds = 0;
             if (pistol && t is > 4.7f and < 4.8f) arms.Primary.Rounds = 5;
+            if (OS.GetCmdlineUserArgs().Contains("--mixed") && arms.Primary.Reload <= 0) arms.Primary.Rounds = 5;
             // One press for each pistol round.
             if (c.Weapon == 2 && c.Fire) c.Fire = shots++ % 12 < 6;
             Movement.Step(ref state, c, kit.Movement, kit.CarriedKg, world, dt);

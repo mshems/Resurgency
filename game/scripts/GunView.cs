@@ -77,6 +77,10 @@ public partial class GunView : Node3D
     Vector3 _vaultAt, _groundAt, _planted, _from;
     float _plantedYaw, _pull, _raised, _calm = 9;
     bool _reaching;
+    // Where a reload had got to when it was broken off, how much of that is left, and whether the magazine was out of the gun.
+    (Vector3 Moved, Vector3 Turned, Vector3 Nod, Vector3 Left, Quaternion Hand, float Close, float Open, float Lifted) _was;
+    float _cut, _busy;
+    bool _bare;
     MeshInstance3D? _touch;
     Quaternion _level = Quaternion.Identity;
     bool _pulled, _let;
@@ -138,7 +142,7 @@ public partial class GunView : Node3D
     public void Rebuild(Kit kit, Color cloth)
     {
         _light.Visible = false;
-        (_empty, _reload, _flashLeft) = (false, 0, 0);
+        (_empty, _reload, _flashLeft, _cut, _bare) = (false, 0, 0, 0, false);
         _spent?.QueueFree();
         _spent = null;
         _slung?.QueueFree();
@@ -250,7 +254,9 @@ public partial class GunView : Node3D
         _swung.At.X += _lower - wanted;
         _lower = wanted;
         _swung.Step(dt);
-        float low = wanted + _swung.At.X * (1 - g.Aim);
+        // Busy with a magazine, the weapon stays up in front even on the run.
+        _busy = Mathf.Lerp(_busy, g.Reload is > 0 and < 0.88f ? 1 : 0, 1 - Mathf.Exp(-dt * 9));
+        float low = (wanted + _swung.At.X * (1 - g.Aim)) * (1 - 0.78f * _busy);
         _bolt = Mathf.Max(0, _bolt - dt * 16);
 
         // Weight: changing stance, jumping and landing push the gun, and it settles.
@@ -412,9 +418,19 @@ public partial class GunView : Node3D
             moved = new Vector3(-0.045f * up, 0.045f * up + hands.Moved.Y, hands.Moved.Z * 0.1f) + _model.Grip - Basis.FromEuler(turned) * _model.Grip;
         }
 
+        // Broken off half way, the gun and the hand come back from where they were instead of starting over.
+        var bow = reload > 0 ? HeadTurns[reload] : Vector3.Zero;
+        if (reload > 0) (_was.Moved, _was.Turned, _was.Nod, _cut, _bare) = (moved, turned, bow, reload < 0.85f ? 1 : 0, reload is > 0.19f and < 0.6f);
+        else
+        {
+            _cut = Mathf.Max(0, _cut - dt * 4);
+            (moved, turned, bow) = (_was.Moved * Ease(_cut), _was.Turned * Ease(_cut), _was.Nod * Ease(_cut));
+            if (_cut <= 0 && g.Away is <= 0 or > 0.95f) _bare = false;
+        }
+
         // The head follows the work: it tips toward the magazine, rolls with a run and leans into a sidestep.
         _tilt = Mathf.Lerp(_tilt, -0.0035f * across * (1 - aim * 0.6f), 1 - Mathf.Exp(-dt * 7));
-        var nod = _jolt.At + _head.At + (reload > 0 ? HeadTurns[reload] : Vector3.Zero)
+        var nod = _jolt.At + _head.At + bow
             + new Vector3((0.0012f + 0.004f * low) * fallLate, (0.0008f + 0.004f * low) * beat, -(0.0016f + 0.009f * low) * late) * pace * loose
             + new Vector3(-0.012f * Mathf.Sin(Ease(g.Away) * Mathf.Pi), 0, 0) + new Vector3(0, 0, _tilt + 0.004f * half)
             // Winding up for a throw, the head goes back and round with the shoulder.
@@ -640,7 +656,7 @@ public partial class GunView : Node3D
         // An empty gun holds its bolt back until it is released.
         bool held = _empty && reload is > 0 and < 0.82f;
         float rack = _model.Belted && _empty ? During(reload, 0.8f, 0.83f, 0.835f, 0.87f) : 0;
-        if (reload <= 0) _model.Lifted = 0;
+        if (reload <= 0) _model.Lifted = _was.Lifted * Ease(_cut);
 
         var left = _model.Guard;
         // Under a rifle's guard, or wrapped round the other hand on a pistol.
@@ -700,7 +716,13 @@ public partial class GunView : Node3D
             }
             _model.Magazine.Visible = !_empty || reload is < 0.2f or > 0.34f;
         }
-        else _model.Magazine.Visible = true;
+        else _model.Magazine.Visible = !_bare || _model.Belted;
+        if (reload > 0) (_was.Left, _was.Hand, _was.Close, _was.Open, _was.Lifted) = (left, turn, close, open, _model.Lifted);
+        else if (_cut > 0)
+        {
+            float still = Ease(_cut);
+            (left, turn, close, open) = (left.Lerp(_was.Left, still), rest.Slerp(_was.Hand, still), Mathf.Lerp(close, _was.Close, still), Mathf.Lerp(open, Mathf.Max(0.5f, _was.Open), still));
+        }
         _model.Bolt = _model.Belted ? 0.045f * Mathf.Max(_bolt, rack) : 0.045f * (held ? 1 : _bolt) + 0.006f * rack;
         var at = _gun.Transform;
         var (right, rightTurn) = (at * _model.Grip, at.Basis.GetRotationQuaternion());
