@@ -473,6 +473,8 @@ public static class Hitbox
             _leaned = lean * 0.28f;
             // Flat out, the whole body tips into it.
             ahead += 0.15f * Smooth((_speed - 4.7f) / 1.1f) * Smooth((-_going.Z - 0.5f) / 0.4f) * (1 - bent) * up;
+            // Backing away in a hurry, people bend over their knees, or the knees would lead and the chest trail behind them.
+            ahead += 0.24f * Smooth((_speed - 1) / 1.5f) * Smooth((_going.Z - 0.2f) / 0.6f) * (1 - bent) * up;
             // Aiming up arches the back and brings the hips forward, and aiming down rounds it: the shoulder goes with the weapon.
             float arch = p.Pitch * (p.Pitch > 0 ? 0.24f : 0.14f) * (0.3f + 0.7f * Smooth(p.Aim)) * up, lower = arch * (1 - 0.6f * bent);
             ahead -= lower;
