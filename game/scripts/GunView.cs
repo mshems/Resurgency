@@ -93,7 +93,7 @@ public partial class GunView : Node3D
     // The left hand as it was last drawn, and what is left of where it was when it was called to something else.
     (Vector3 At, Quaternion Turn) _hand = (default, Quaternion.Identity), _handSeam = (default, Quaternion.Identity);
     Quaternion _holds = Quaternion.Identity, _goes = Quaternion.Identity;
-    Vector3 _handGoing, _handCarry;
+    Vector3 _handGoing, _handCarry, _offWas;
     float _handLeft, _flat;
     int _errand = -1;
     // Time with nothing to do, how far through a small habit the hands are, and how much of it shows.
@@ -854,8 +854,8 @@ public partial class GunView : Node3D
             // Between rifle and pistol the left hand never leaves the rifle, and the right goes to the holster and back.
             leftFree = 0;
             float gone = Mathf.Lerp(Between(away, 0.34f, 0.68f), Between(away, 0.28f, 0.8f), _hung);
-            right = right.Lerp(AtHolster, gone) + new Vector3(0.03f, 0.01f, 0.02f) * Mathf.Sin(gone * Mathf.Pi);
-            rightTurn = rightTurn.Slerp(Eulers(new(-1.1f, 0, 0.1f)), gone);
+            right = right.Lerp(_tossed ? AtSide : AtHolster, gone) + new Vector3(0.03f, 0.01f, 0.02f) * Mathf.Sin(gone * Mathf.Pi);
+            rightTurn = rightTurn.Slerp(Eulers(new(_tossed ? -0.5f : -1.1f, 0, 0.1f)), gone);
         }
         else if (_slung is not null)
         {
@@ -884,8 +884,8 @@ public partial class GunView : Node3D
             _leftAt = off.Lerp(ring - new Basis(AtRing) * Tips, to) + new Vector3(-0.1f, -0.055f, 0.05f) * torn;
             _leftAt = _leftAt.Lerp(new Vector3(-0.11f, -0.17f, -0.47f).Lerp(new(-0.13f, -0.2f, -0.37f), under), out_).Lerp(new(-0.21f, -0.35f, -0.12f), Between(u, 0, 0.52f));
             _leftTurn = offTurn.Slerp(AtRing, to).Slerp(Pointing.Slerp(AtRing, under), out_);
-            // And it is back on the weapon before that comes into view.
-            float back = Between(u, 0.55f, 1);
+            // And it is back on a long weapon before that comes into view. A pistol is drawn by the other hand alone.
+            float back = _small ? 0 : Between(u, 0.55f, 1);
             (_leftAt, _leftTurn) = (_leftAt.Lerp(off, back), _leftTurn.Slerp(offTurn, back));
             (close, open, _pinch) = (0, Mathf.Max((1 - under) * out_ * 0.9f, 0.8f * During(r, 0.2f, 0.28f, 0.36f, 0.46f)), During(r, 0.36f, 0.46f, 0.73f, 0.87f));
             _spread = Between(u, LetGo - 0.05f, LetGo + 0.06f);
@@ -956,10 +956,11 @@ public partial class GunView : Node3D
         var (handAt, handTurn) = (off.Lerp(_leftAt, leftFree), Round(holds, goes, leftFree));
         // Called from one thing to another, it sets off from where it is.
         int errand = Throw > 0 ? 1 : _vault > 0 ? 2 : _down > 0 ? 3 : 0;
-        if (errand != _errand && _errand >= 0) (_handSeam, _handLeft, _handCarry) = ((_hand.At - handAt, (_hand.Turn * handTurn.Inverse()).Normalized()), 1, _handGoing.LimitLength(4));
+        if (errand != _errand && _errand >= 0) (_handSeam, _handLeft, _handCarry) = ((_hand.At - handAt, (_hand.Turn * handTurn.Inverse()).Normalized()), 1, (_handGoing - (errand < 2 ? (off - _offWas) / Mathf.Max(dt, 0.001f) : default)).LimitLength(4));
         _errand = errand;
         _handLeft = Mathf.MoveToward(_handLeft, 0, dt / 0.2f);
-        // What speed it had is not lost at once either.
+        _offWas = off;
+        // What speed it had, beyond that of the weapon it is going to, is not lost at once either.
         var wasAt = _hand.At;
         _hand = (handAt + (_handSeam.At + _handCarry * (0.2f * (1 - _handLeft))) * Ease(_handLeft), (Quaternion.Identity.Slerp(_handSeam.Turn, Ease(_handLeft)) * handTurn).Normalized());
         _handGoing = (_hand.At - wasAt) / Mathf.Max(dt, 0.001f);
@@ -1075,12 +1076,12 @@ public partial class GunView : Node3D
     static readonly Track Ready = new((0, new(0.2f, -0.46f, -0.2f)), (0.12f, new(0.19f, -0.46f, -0.2f)), (0.38f, new(0.075f, -0.2f, -0.37f)), (0.54f, new(0.072f, -0.195f, -0.37f)), (0.62f, new(0.082f, -0.185f, -0.365f)), (0.7f, new(0.09f, -0.19f, -0.36f)), (1, new(0.09f, -0.19f, -0.36f)));
     static readonly Track ReadyTurns = new((0, new(-0.5f, 0, 0)), (0.12f, new(-0.5f, 0, 0)), (0.38f, new(0.25f, 0.45f, 0.35f)), (0.54f, new(0.27f, 0.47f, 0.35f)), (0.62f, new(0.3f, 0.38f, 0.25f)), (1, new(0.3f, 0.38f, 0.25f)));
     // Wound up: beside the head for a full throw, low by the hip for a toss.
-    static readonly (Vector3 At, Quaternion Turn) Over = (new(0.275f, 0.02f, -0.285f), Eulers(new(1.15f, 0.15f, -0.35f))), Under = (new(0.185f, -0.225f, -0.33f), Eulers(new(-0.35f, 0.1f, 0.15f)));
+    static readonly (Vector3 At, Quaternion Turn) Over = (new(0.275f, 0.02f, -0.285f), Eulers(new(0.85f, 0.15f, -0.3f))), Under = (new(0.185f, -0.225f, -0.33f), Eulers(new(-0.35f, 0.1f, 0.15f)));
     // Letting go: left behind for a moment as the chest comes round, over the top, out in front, then down across the body.
     static readonly Track Hurl = new((0, Over.At), (0.13f, new(0.285f, 0.045f, -0.25f)), (0.28f, new(0.215f, 0.09f, -0.38f)), (0.38f, new(0.135f, 0.06f, -0.56f)), (0.5f, new(0.035f, -0.06f, -0.63f)), (0.67f, new(-0.07f, -0.22f, -0.55f)), (0.84f, new(-0.125f, -0.32f, -0.43f)), (1, new(-0.125f, -0.38f, -0.34f)));
-    static readonly Track HurlTurns = new((0, new(1.15f, 0.15f, -0.35f)), (0.13f, new(1.35f, 0.14f, -0.38f)), (0.28f, new(0.85f, 0.08f, -0.2f)), (0.38f, new(0.35f, 0.05f, 0.1f)), (0.5f, new(0, 0.08f, 0.6f)), (0.67f, new(-0.35f, 0.2f, 0.95f)), (1, new(-0.75f, 0.35f, 1.1f)));
-    static readonly Track Lob = new((0, Under.At), (0.13f, new(0.2f, -0.3f, -0.27f)), (0.28f, new(0.19f, -0.25f, -0.44f)), (0.38f, new(0.168f, -0.175f, -0.56f)), (0.52f, new(0.14f, -0.08f, -0.63f)), (0.72f, new(0.13f, -0.1f, -0.61f)), (1, new(0.08f, -0.28f, -0.45f)));
-    static readonly Track LobTurns = new((0, new(-0.35f, 0.1f, 0.15f)), (0.13f, new(-0.6f, 0.08f, 0.14f)), (0.28f, new(-0.15f, 0, 0.1f)), (0.38f, new(0.25f, 0, 0.1f)), (0.52f, new(0.65f, 0, 0.1f)), (0.72f, new(0.6f, 0, 0.1f)), (1, new(0, 0, 0)));
+    static readonly Track HurlTurns = new((0, new(0.85f, 0.15f, -0.3f)), (0.13f, new(1.05f, 0.14f, -0.32f)), (0.28f, new(0.75f, 0.08f, -0.18f)), (0.38f, new(0.35f, 0.05f, 0.1f)), (0.5f, new(0, 0.08f, 0.6f)), (0.67f, new(-0.35f, 0.32f, 0.95f)), (1, new(-0.7f, 0.75f, 1)));
+    static readonly Track Lob = new((0, Under.At), (0.13f, new(0.2f, -0.3f, -0.27f)), (0.28f, new(0.19f, -0.25f, -0.44f)), (0.38f, new(0.168f, -0.175f, -0.56f)), (0.52f, new(0.14f, -0.08f, -0.63f)), (0.72f, new(0.13f, -0.1f, -0.61f)), (1, new(0.09f, -0.36f, -0.42f)));
+    static readonly Track LobTurns = new((0, new(-0.35f, 0.1f, 0.15f)), (0.13f, new(-0.6f, 0.08f, 0.14f)), (0.28f, new(-0.15f, 0, 0.1f)), (0.38f, new(0.25f, 0, 0.1f)), (0.52f, new(0.65f, 0, 0.1f)), (0.72f, new(0.55f, 0, 0.1f)), (1, new(-0.25f, 0, 0.1f)));
     // Where the thumb and forefinger of the left hand meet, in the hand's own space.
     static readonly Vector3 Tips = new(0.012f, 0.03f, -0.034f);
     static readonly Quaternion AtRing = Facing(new(0.9f, 0.1f, -0.4f), new(0.1f, 0.3f, 0.95f)), Pointing = Facing(new(0.15f, 0.25f, -0.95f), new(0.9f, -0.3f, 0.1f));
@@ -1099,6 +1100,8 @@ public partial class GunView : Node3D
     static readonly Track PressTurns = new((0, default), (0.35f, new(0.06f, 0.36f, 0.18f)), (0.7f, new(0.24f, 0.95f, 0.36f)), (1, new(0.36f, 1.28f, 0.44f)));
     static readonly Track Stow = new((0, default), (0.2f, new(-0.012f, 0.012f, 0.015f)), (0.55f, new(-0.07f, 0.002f, 0.02f)), (1, new(-0.17f, -0.05f, 0.02f)));
     static readonly Track StowTurns = new((0, default), (0.2f, new(0.06f, 0.12f, 0.16f)), (0.55f, new(0, 0.42f, 0.5f)), (1, new(-0.28f, 0.72f, 0.72f)));
+    // Or only down by the side, out of the way of a rifle on its way up after a throw.
+    static readonly Vector3 AtSide = new(0.17f, -0.42f, -0.14f);
     static readonly Vector3 AtHolster = new(0.22f, -0.5f, 0.02f);
     // A pistol out of its holster: up the side, level at the chest, then pressed out.
     static readonly Track Holster = new((0, new(0.14f, -0.3f, 0.3f)), (0.12f, new(0.125f, -0.17f, 0.24f)), (0.34f, new(0.06f, -0.05f, 0.18f)), (0.68f, new(0.012f, 0, 0.09f)), (1, default));
