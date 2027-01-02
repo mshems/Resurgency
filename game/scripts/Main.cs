@@ -98,9 +98,9 @@ public partial class Main : Node3D
     public Sounds Sounds => _sounds;
     public bool Playing => _client is { Joined: true, Me.Alive: true } && Kit is not null;
 
-    // In an exported build the config folder sits beside the game, so it stays editable.
+    // In an exported build the config folder sits beside the game, so it stays editable. On a Mac it is inside the app, which macOS may run from a place of its own.
     public static string ConfigFolder => OS.HasFeature("editor") ? ProjectSettings.GlobalizePath("res://config")
-        : Path.Combine(Path.GetDirectoryName(OS.GetExecutablePath())!, "config");
+        : Path.Combine(Path.GetDirectoryName(OS.GetExecutablePath())!, OS.HasFeature("macos") ? "../Resources/config" : "config");
 
     public override void _Ready()
     {
