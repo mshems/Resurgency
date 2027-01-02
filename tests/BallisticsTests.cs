@@ -426,6 +426,25 @@ public class BallisticsTests
         }
     }
 
+    /// <summary>A throw takes the whole body: the weight goes back, then forward after the grenade, on boots that stay where they are.</summary>
+    [Fact]
+    public void AThrowTakesTheWholeBody()
+    {
+        var m = Rifleman.Movement;
+        var (chest, boot) = (new List<float>(), new List<Vector3>());
+        var still = Going(_ => new(), 2).Last();
+        for (float t = 0; t <= 1; t += 0.05f)
+        {
+            var p = still with { Throw = t, Away = t > 0 ? 1 : 0 };
+            var parts = Hitbox.Parts(p, m);
+            chest.Add(parts[1].Centre.Z - p.Position.Z);
+            boot.Add(parts[15].Centre);
+        }
+        Assert.True(chest.Max() - chest[0] > 0.06f, $"leans back {chest.Max() - chest[0]:0.00} m");
+        Assert.True(chest[0] - chest.Min() > 0.08f, $"goes {chest[0] - chest.Min():0.00} m forward");
+        Assert.True(boot.Max(b => Vector3.Distance(b, boot[0])) < 0.05f, $"front boot moves {boot.Max(b => Vector3.Distance(b, boot[0])):0.00} m");
+    }
+
     /// <summary>An ankle folds about 35 degrees from square. Past that the heel comes up, however low somebody walks.</summary>
     [Theory, InlineData(Stance.Stand, false), InlineData(Stance.Stand, true), InlineData(Stance.Crouch, false)]
     public void AnklesAreNotFoldedFlat(Stance stance, bool sprint)
