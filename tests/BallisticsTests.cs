@@ -492,7 +492,7 @@ public class BallisticsTests
     }
 
     /// <summary>However far the arms go round in a throw, neither sleeve nor hand spins about itself on the way: taking hold, winding up, letting go and coming back to the rifle.</summary>
-    [Theory, InlineData(0), InlineData(1), InlineData(2)]
+    [Theory, InlineData(0), InlineData(1), InlineData(2), InlineData(3)]
     public void ArmsDoNotFlipInAThrow(int how)
     {
         var (m, world) = (Rifleman.Movement, BoxWorld.Flat());
@@ -502,7 +502,7 @@ public class BallisticsTests
             (Part[] Parts, (Vector3 Palm, Quaternion Turn)[] Hands)? was = null;
             for (float t = 0; t < 4; t += 1 / 60f)
             {
-                var c = new Command { Stance = how == 2 ? Stance.Crouch : Stance.Stand, Forward = how == 1 ? 1 : 0, Grenade = t is > 2 and < 2.1f ? 1 : 0, Aim = toss && t is > 2 and < 2.7f };
+                var c = new Command { Stance = how == 3 ? Stance.Prone : how == 2 ? Stance.Crouch : Stance.Stand, Forward = how == 1 ? 1 : 0, Grenade = t is > 2 and < 2.1f ? 1 : 0, Aim = toss && t is > 2 and < 2.7f };
                 Movement.Step(ref s, c, m, 12, world, 1 / 60f);
                 Arms.Step(ref arms, c, s, Rifleman, world, 1 / 60f);
                 var p = Pose.Of(s, arms, 0, 0);
@@ -591,6 +591,18 @@ public class BallisticsTests
         float flat = Rolled(still);
         Assert.True(Rolled(still with { Throw = 0.5f, Away = 1 }) - flat > 0.3f);
         Assert.True(Rolled(still with { Reload = 0.36f }) - flat < -0.15f);
+        // The hips and the upper leg go along, over a left hand that stays flat on the ground, and the body lands on its chest again.
+        var (before, wound) = (Hitbox.Parts(still, m), Hitbox.Parts(still with { Throw = 0.5f, Away = 1 }, m));
+        Assert.True(Vector3.Transform(Vector3.UnitX, wound[3].Turn).Y - Vector3.Transform(Vector3.UnitX, before[3].Turn).Y > 0.25f);
+        Assert.True(wound[10].Centre.Z < before[10].Centre.Z - 0.03f && wound[12].Centre.Z < before[12].Centre.Z - 0.15f, "the right knee does not come up");
+        Assert.InRange(wound[0].Centre.Y - before[0].Centre.Y, 0.05f, 0.14f);
+        var planted = Hitbox.Hands(still with { Throw = 0.5f, Away = 1 }, m).Left.Palm;
+        for (float t = 0.5f; t <= 1; t += 0.02f)
+        {
+            var palm = Hitbox.Hands(still with { Throw = t, Away = 1 }, m).Left.Palm;
+            Assert.True(Vector3.Distance(palm, planted) < 0.06f && palm.Y < 0.12f, $"the left hand is at {palm}, and was at {planted}, at {t:0.00}");
+        }
+        Assert.True(MathF.Abs(Rolled(still with { Throw = 0.9f, Away = 1 }) - flat) < 0.35f);
     }
 
     /// <summary>Everything the legs and back remember reaches the other players: one that stays behind is a movement nobody else sees, and a body that is hit where it is not.</summary>
