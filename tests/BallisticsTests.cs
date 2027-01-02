@@ -552,6 +552,12 @@ public class BallisticsTests
         Assert.InRange(idle.Looks, 0.6f, 2);
         Assert.True(idle.Boots < 0.01f, $"boots move {idle.Boots:0.000} m");
         Assert.True(idle.Fastest < 0.25f, $"{idle.Fastest:0.00} m/s");
+        // Lying down there is only the head to turn, and the boots lie still as well.
+        var lies = Going(_ => new() { Stance = Stance.Prone }, 3).Last();
+        var down = Over(lies with { Ease = 1 });
+        Assert.InRange(down.Looks, 0.4f, 1.4f);
+        Assert.True(down.Boots < 0.01f && down.Fastest < 0.25f, $"lying: boots move {down.Boots:0.000} m, {down.Fastest:0.00} m/s");
+        Assert.True(Over(lies with { Aim = 1 }).Looks < 0.1f);
         var aims = Over(stands with { Aim = 1 });
         Assert.True(aims.Hips < 0.06f && aims.Looks < 0.1f, $"aiming: hips {aims.Hips:0.000} m, head {aims.Looks:0.00}");
     }

@@ -584,7 +584,7 @@ public static class Hitbox
             // Nobody on watch stares straight ahead: the head goes from one thing to the next and rests there, and the shoulders follow a little. With the weapon up, eyes stay on the sights.
             float watch = (0.38f * MathF.Tanh(2.2f * MathF.Sin(p.Breath * 0.19f)) + 0.16f * MathF.Sin(p.Breath * 0.071f + 2) + 0.05f * MathF.Sin(p.Breath * 0.53f)) * _still * (1 - Smooth(p.Aim)) * (p.Breath == 0 ? 0 : 1);
 
-            watch += idle * (0.26f * MathF.Tanh(3 * MathF.Sin(p.Breath * 0.41f + 2)) - 0.12f * MathF.Sin(p.Breath * 0.071f + 2));
+            watch += _still * Smooth(p.Ease) * (1 - Smooth(p.Aim)) * (0.26f * MathF.Tanh(3 * MathF.Sin(p.Breath * 0.41f + 2)) - 0.12f * MathF.Sin(p.Breath * 0.071f + 2));
             // Crawling rolls the shoulders from one elbow to the other.
             // A shot brings the weapon up at once, and it stays up until things have been quiet for a while.
             Crawl = Smooth(p.Ease) * Smooth((Tip - 0.6f) / 0.4f) * Smooth(_speed / (0.7f * m.ProneSpeed)) * (1 - Smooth(p.Aim)) * (1 - Smooth(p.Away)) * (1 - Smooth(MathF.Min(p.Reload, 1 - p.Reload) * 8)) * (p.Sidearm ? 0 : 1);
@@ -665,6 +665,14 @@ public static class Hitbox
                 Hip = Neck - Spine * Long;
                 Chest = Quaternion.Normalize(Quaternion.Slerp(Quaternion.Identity, Between(was, Spine), 0.5f) * Chest);
                 Pelvis = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.07f * rests) * Pelvis);
+            }
+            // Lying still, the back rises and falls with each breath, and now and then the head comes up from the sights to look round.
+            float lies = drop * (1 - move) * (1 - Crawl) * (p.Breath == 0 ? 0 : 1), peers = lies * Smooth(p.Ease) * (1 - Smooth(p.Aim)) * (1 - Smooth(p.Away * 3)) * Smooth((MathF.Sin(p.Breath * 0.23f) + 0.5f * MathF.Sin(p.Breath * 0.097f) + 0.2f) / 0.5f);
+            if (lies > 0)
+            {
+                Chest = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.UnitX, (0.02f * MathF.Sin(p.Breath) + 0.07f * peers)) * Chest);
+                Head += new Vector3(0, 0.003f * MathF.Sin(p.Breath) + 0.02f * peers, 0);
+                watch += 0.5f * peers * MathF.Tanh(2.5f * MathF.Sin(p.Breath * 0.41f + 2));
             }
             float leap = p.Steps.Leaping * (p.Grounded ? 0.5f : 1) * (1 - move);
             if (p.Steps.Sunk > 0 || leap > 0)
