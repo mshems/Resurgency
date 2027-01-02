@@ -622,6 +622,19 @@ public static class Hitbox
                 Chest = Quaternion.Normalize(Between(was, Spine) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.08f * load - 0.2f * drive) * Chest);
                 Pelvis = Quaternion.Normalize(Spin(-0.3f * load + 0.35f * drive) * Pelvis);
             }
+            float leap = p.Steps.Leaping * (p.Grounded ? 0.5f : 1) * (1 - move);
+            if (p.Steps.Sunk > 0 || leap > 0)
+            {
+                // Off the ground, people curl up a little. Landing, they fold at the knees and the hips, over feet that have already stopped.
+                float much = up * (1 - 0.5f * bent), soft = p.Steps.Sunk * much, curl = leap * much;
+                var down = new Vector3(0, -soft, -0.4f * soft - 0.04f * curl);
+                (Neck, Head, Rest) = (Neck + down, Head + down, Rest + down);
+                var was = Spine;
+                Hip += new Vector3(0, 0, 0.5f * soft + 0.03f * curl);
+                Spine = Vector3.Normalize(Neck - Hip);
+                Hip = Neck - Spine * Long;
+                Chest = Quaternion.Normalize(Between(was, Spine) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -0.7f * soft) * Chest);
+            }
             float dig = p.Throw > 0 ? 0 : Smooth((p.Away - 0.3f) / 0.7f) * (1 - Smooth(p.Steps.Thrown)) * up;
             if (dig > 0)
             {

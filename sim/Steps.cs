@@ -22,6 +22,9 @@ public struct Steps
     /// <summary>1 to 0 while the right hand leaves the weapon it hung up to throw, for somebody who wants the other one straight after.</summary>
     public float Thrown;
 
+    /// <summary>How far the body has sunk onto its knees to take a landing, in metres.</summary>
+    public float Sunk;
+
     public readonly bool Any => First > 0;
 
     public readonly Stand Stand
@@ -79,7 +82,7 @@ public struct Steps
     {
         Steps from = a.Steps, to = b.Steps;
         if (!from.Any || !to.Any) return t < 0.5f ? from : to;
-        var mixed = to with { Right = Vector3.Lerp(from.Right, to.Right, t), Left = Vector3.Lerp(from.Left, to.Left, t), Push = Vector2.Lerp(from.Push, to.Push, t), Late = Vector2.Lerp(from.Late, to.Late, t), RightTurn = float.Lerp(from.RightTurn, to.RightTurn, t), LeftTurn = float.Lerp(from.LeftTurn, to.LeftTurn, t), Thrown = float.Lerp(from.Thrown, to.Thrown, t) };
+        var mixed = to with { Right = Vector3.Lerp(from.Right, to.Right, t), Left = Vector3.Lerp(from.Left, to.Left, t), Push = Vector2.Lerp(from.Push, to.Push, t), Late = Vector2.Lerp(from.Late, to.Late, t), RightTurn = float.Lerp(from.RightTurn, to.RightTurn, t), LeftTurn = float.Lerp(from.LeftTurn, to.LeftTurn, t), Thrown = float.Lerp(from.Thrown, to.Thrown, t), Sunk = float.Lerp(from.Sunk, to.Sunk, t) };
         // Yaw is told from the view, which turns too.
         mixed.Yaw = from.Yaw + MathF.IEEERemainder(to.Yaw - from.Yaw, MathF.Tau) * t;
         // The same moment is a little earlier, and one that was not there before is only starting.
@@ -131,6 +134,7 @@ public sealed class Walker
 
     Steps _steps;
     Foot _right, _left;
+    float _falling, _sinking;
     float _hips, _cycle, _look, _quiet, _spin, _stuck, _air, _fade = Fade, _tuckRight, _tuckLeft, _flown;
     Moves.Take? _jump;
     bool _turning, _started, _low, _sinks;
@@ -156,6 +160,7 @@ public sealed class Walker
         Lean(going, p.Grounded, dt);
         _pace = going + (_pace - going) * MathF.Exp(-Catch * dt);
         _steps.Late = new(_pace.X - going.X, _pace.Z - going.Z);
+        Soak(p, going, dt);
         _steps.Thrown = p.Throw > 0 ? p.Sidearm ? 0 : Math.Clamp((p.Away - 0.45f) * 2, 0, 1) : MathF.Max(0, _steps.Thrown - dt / 0.2f);
 
         // Walking into a wall gets nobody anywhere, and looks like it.
@@ -203,6 +208,21 @@ public sealed class Walker
         _steps.First = Moves.Steady(way / 1.2f, p.Stride / MathF.Tau, p.Height < 1.45f) + 0.001f;
         _steps.Yaw = MathF.IEEERemainder(_hips - p.Yaw, MathF.Tau);
         return _steps;
+    }
+
+    /// <summary>Coming down, the body goes on for a moment after the feet have stopped, as far as the speed it came down with takes it. Running on, much of that goes into the next step.</summary>
+    void Soak(in Pose p, Vector3 going, float dt)
+    {
+        if (p.Vault > 0) _falling = 0;
+        else if (!p.Grounded) _falling = MathF.Max(_falling, -p.Velocity.Y);
+        else if (_falling > 0)
+        {
+            if (_falling > 1.5f) _sinking += 1.5f * MathF.Min(_falling, 5) * (1 - 0.5f * MathF.Min(1, going.Length() / 4));
+            _falling = 0;
+        }
+        const float Stiff = 9.5f;
+        _sinking -= (Stiff * Stiff * _steps.Sunk + 2 * Stiff * _sinking) * dt;
+        _steps.Sunk = MathF.Max(0, _steps.Sunk + _sinking * dt);
     }
 
     /// <summary>A body leans the way its speed changes: forward to get going, back to stop, into a turn.</summary>
