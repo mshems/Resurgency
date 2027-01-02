@@ -514,6 +514,7 @@ public sealed partial class GameServer
             // Defenders restock at their point once it has been quiet for a while.
             soldier.Quiet = soldier.Brain.State == Bot.Doing.Guard && Vector3.Distance(p.Pose.Position, soldier.Brain.Post) < soldier.Brain.PostRadius + 4 ? soldier.Quiet + Dt : 0;
             if (soldier.Quiet > 10) { soldier.Quiet = 0; soldier.Arms.Resupply(kit); }
+            soldier.Brain.Near = [.. _players.Values.Where(h => h != p && h.Alive && Vector3.DistanceSquared(h.Pose.Position, p.Pose.Position) < 400).Select(h => h.Pose.Position)];
             var c = soldier.Brain.Tick(soldier.State, soldier.Arms, kit, p.Health, foes[p.Team], _now, Dt);
             if (!live && (_skirmish is not null || p.Team == 1)) (c.Forward, c.Right, c.Sprint) = (0, 0, false);
             Movement.Step(ref soldier.State, c, kit.Movement, kit.CarriedKg, _world!, Dt);

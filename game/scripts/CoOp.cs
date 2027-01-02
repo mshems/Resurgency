@@ -5,7 +5,8 @@ namespace Resurgency.Game;
 
 /// <summary>
 /// Plays a co-op round by itself, for recording and for checking that a round can be finished:
-/// godot --path game -- --assault --match depot [--seconds 90] [--overhead] [--then market]
+/// godot --path game -- --assault --match depot [--seconds 90] [--overhead] [--chase] [--then market]
+/// With --chase the camera goes along with one person after another, to see how everyone moves in a real fight.
 /// With --then it votes for that match when the round ends, and plays on. The local player is steered by the same bot code, so it gets shot, takes cover and reloads like anyone else.
 /// </summary>
 public partial class CoOp(Main game) : Node
@@ -39,6 +40,7 @@ public partial class CoOp(Main game) : Node
         if (_ticks++ > _most) { Finish(client); return; }
         if (_ticks == 2 && OS.GetCmdlineUserArgs().Contains("--overhead")) game.LookDown(true);
         if (_ticks == _voteAt) client.Vote(_next);
+        if (OS.GetCmdlineUserArgs().Contains("--chase")) Chase(client);
         if (_playing != client.Rules.MatchId) { (_playing, _world, _nav, _brain, _life) = (client.Rules.MatchId, null, null, null, -1); game.Script = () => new() { Yaw = game.View.X }; }
         _world ??= client.Rules.Map!.World();
         _nav ??= new NavGrid(_world, client.Rules.Map!, game.Kit.Movement);
@@ -87,6 +89,37 @@ public partial class CoOp(Main game) : Node
         foreach (var g in game.Thrown.Flying)
             if (g.Stats.Blast is { } blast && g.Age > 1 && System.Numerics.Vector3.Distance(g.Position, game.Player.Position) < blast.RadiusM) _brain.Avoid(g.Position, g.Stats.FuseS - g.Age + 0.4f);
         return _brain.Tick(game.Player, game.Arms, game.WholeKit, client.Me!.Health, seen, game.Now, 1 / 60f);
+    }
+
+    Camera3D? _chaser;
+    int _chased = -1;
+    Vector3 _near;
+
+    /// <summary>Films somebody else from beside and a little behind, and goes on to the next person every five seconds.</summary>
+    void Chase(Net.GameClient client)
+    {
+        if (_chaser is null) AddChild(_chaser = new Camera3D { Fov = 50 });
+        var all = client.Players.Values.Where(p => p.Id != client.Me!.Id && p.Alive && p.Track.Ready).OrderBy(p => p.Id).ToList();
+        if (all.Count == 0) return;
+        bool cut = _ticks % 300 == 0 || _chased < 0;
+        if (cut) _chased = (all.Find(p => p.Id > _chased && p.Track.At(game.Now).Velocity.Length() > 1) ?? all[0]).Id;
+        if (client.Players.Values.FirstOrDefault(p => p.Id == _chased) is not { Track.Ready: true } who) return;
+        var pose = who.Track.At(game.Now);
+        var at = pose.Position.G();
+        _near = cut ? at : _near.Lerp(at, 0.12f);
+        // The side with the most room round it.
+        System.Numerics.Vector3 from = (_near + Vector3.Up).N(), best = from;
+        float most = 0;
+        foreach (float turn in new[] { 1.9f, -1.9f, 1.2f, -1.2f, 2.8f })
+        {
+            var way = new Basis(Vector3.Up, (_ticks / 300) * 0.7f + turn) * new Vector3(0, 0.1f, -3.2f);
+            var hit = _world?.SweepBox(from, 0.15f, 0.3f, way.N()) ?? default;
+            float room = _world is null ? 1 : hit.Travel.Length() / way.Length();
+            if (room > most + 0.05f) (most, best) = (room, from + way.N() * room * 0.95f);
+        }
+        _chaser.Position = cut ? best.G() : _chaser.Position.Lerp(best.G(), 0.15f);
+        _chaser.LookAt(_near + Vector3.Up * 0.9f);
+        _chaser.Current = true;
     }
 
     void Finish(Net.GameClient client)

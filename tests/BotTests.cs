@@ -224,6 +224,32 @@ public class BotTests
         Assert.All(bots, b => Assert.True(Vector3.Distance(b.Who.State.Position, at) < 6.5f, $"still {Vector3.Distance(b.Who.State.Position, at):0.0} m away"));
     }
 
+    /// <summary>Bots sent to the same spot stand beside each other there, not inside one another, and then keep still.</summary>
+    [Fact]
+    public void BotsDoNotStandInsideEachOther()
+    {
+        var post = V(Assault.Points[0].At);
+        var bots = Nav.Around(post, 9, 6, new Random(3), besideCover: false).Select((at, i) => new Fighter(seed: i).At(at, i)).ToList();
+        foreach (var b in bots) (b.Brain.Post, b.Brain.PostRadius) = (post, 0.5f);
+        int inside = 0, looked = 0, stepping = 0;
+        for (double now = Dt; now < 30; now += Dt)
+        {
+            foreach (var b in bots)
+            {
+                b.Brain.Near = [.. bots.Where(o => o != b).Select(o => o.State.Position)];
+                b.Tick(now);
+            }
+            if (now < 8) continue;
+            looked += bots.Count;
+            inside += bots.Count(b => bots.Any(o => o != b && Vector3.Distance(o.State.Position, b.State.Position) < 0.45f));
+            stepping += bots.Count(b => b.State.Speed > 0.3f);
+        }
+        Assert.Equal(6, bots.Count);
+        Assert.All(bots, b => Assert.InRange(Vector3.Distance(b.State.Position, post), 0, 4));
+        Assert.True(inside < looked * 0.02f, $"{100f * inside / looked:0.0}% of the time somebody stands inside somebody else");
+        Assert.True(stepping < looked * 0.3f, $"they shuffle about {100f * stepping / looked:0.0}% of the time");
+    }
+
     [Fact]
     public void DefendersFallBackToTheNextPointFiringAsTheyGo()
     {
