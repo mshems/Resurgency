@@ -1,8 +1,7 @@
 shader_type spatial;
 render_mode unshaded, depth_test_disabled, cull_disabled, shadows_disabled, fog_disabled;
-// Looking through a scope. One sheet across the view at the eyepiece: clear glass with the reticle and the dark edge that slides in
-// when the eye is off centre, and everything round it out of focus.
-uniform sampler2D screen : hint_screen_texture, filter_linear_mipmap, repeat_disable;
+// The glass of a scope: clear, with the reticle and the dark edge that slides in when the eye is off centre.
+// It is laid over what is already drawn and never reads the picture back: that copy is made before smoke is drawn, and a scope would see through it.
 uniform float radius = 0.023;
 uniform float aim = 1.0;
 uniform vec2 slip = vec2(0.0);      // extra shift of the eye, in lens widths
@@ -47,27 +46,16 @@ void fragment() {
 	shade = max(shade, rim * 0.9);
 	shade = mix(1.0, shade, smoothstep(0.5, 1.0, aim));
 
-	vec2 uv = SCREEN_UV;
-	// Glass bends the picture a little near its edge, and the colors by different amounts.
-	vec2 bend = (at.xy / radius) * vec2(1.0, -1.0) * pow(min(r, 1.0), 4.0) * 0.006;
-	vec3 clear = vec3(textureLod(screen, uv - bend, 0.0).r, textureLod(screen, uv - bend * 0.6, 0.0).g, textureLod(screen, uv - bend * 0.2, 0.0).b);
-	clear = mix(clear, clear * vec3(0.96, 1.0, 1.01), 0.7);
-	clear = mix(clear, vec3(0.004), ink * 0.94);
-	clear = mix(clear, mark * 2.2, lit);
-	clear += mark * halo * 0.6;
-	clear = mix(clear, vec3(0.003, 0.003, 0.004), shade);
+	// Each of these is laid over the last, and what none of them covers is left as it is.
+	vec3 color = vec3(0.004);
+	float cover = ink * 0.94;
+	float glow = clamp(lit + halo * 0.6, 0.0, 1.0);
+	color = mix(color, mark * 2.2, glow / max(glow + cover * (1.0 - glow), 1e-4));
+	cover = glow + cover * (1.0 - glow);
+	color = mix(color, vec3(0.003, 0.003, 0.004), shade / max(shade + cover * (1.0 - shade), 1e-4));
+	cover = shade + cover * (1.0 - shade);
 	// A faint blue catch of light on the coating.
-	clear += vec3(0.006, 0.01, 0.018) * smoothstep(0.72, 0.97, r) * smoothstep(0.1, 0.9, dot(normalize(at.xy + vec2(1e-5)), vec2(-0.6, 0.8)));
-
-	// Round the scope: soft and darker, more so further out.
-	float away = smoothstep(1.0, 1.25, r);
-	float lod = mix(0.6, 3.2, away) * aim;
-	vec3 blur = vec3(0.0);
-	for (int i = 0; i < 8; i++) {
-		float turn = float(i) * 0.785398 + 0.3;
-		vec2 step_to = vec2(cos(turn), sin(turn) * VIEWPORT_SIZE.x / VIEWPORT_SIZE.y) * 0.006 * away * aim * (i % 2 == 0 ? 1.0 : 0.55);
-		blur += textureLod(screen, uv + step_to, lod).rgb;
-	}
-	blur *= 0.125 * mix(1.0, mix(0.62, 0.3, smoothstep(1.2, 3.4, r)), aim);
-	ALBEDO = mix(clear, blur, smoothstep(1.0 - soft, 1.0 + soft, r));
+	color += vec3(0.006, 0.01, 0.018) * smoothstep(0.72, 0.97, r) * smoothstep(0.1, 0.9, dot(normalize(at.xy + vec2(1e-5)), vec2(-0.6, 0.8)));
+	ALBEDO = color;
+	ALPHA = cover * (1.0 - smoothstep(1.0 - soft, 1.0 + soft, r));
 }
