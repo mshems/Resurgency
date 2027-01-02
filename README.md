@@ -8,6 +8,8 @@ Built so far: movement, online play, gunplay, loadouts, co-op rounds against bot
 
 **Windows:** unzip the build and run `Resurgency.exe`. Windows may warn that the program is unsigned; choose More info, then Run anyway.
 
+**Mac** (macOS 14 or newer, Apple silicon or Intel): unzip the build and move `Resurgency.app` to Applications. It is not signed with an Apple developer account, so macOS stops it the first time: open it once, then go to System Settings, Privacy & Security, and choose Open Anyway. Crouch with C, since Ctrl with a click counts as the right button.
+
 **Alone:** pick a match and choose Play alone. *Depot assault* and *Market assault* are rounds against bots: stand inside the ring at each of the three points until it is taken. Each round starts with a short countdown and ends with the scores, where number keys vote for the next match and for how good the bots are. Magazines are limited: a partly used one goes back in the pouch, and taking a point fills everything up again. *Depot skirmish* and *Market skirmish* are rounds between two sides over the same three points: hold all of them, or outlast the other side. The middle point has to be held before the far one can be taken, the fallen come back together in waves, and bots fill every place that players do not take. In the test yard, the COVER lane shows what each material stops, and the ARMOR lane has a dummy for each armor level.
 
 **With friends:** one person runs the server or chooses Host from this PC. Everyone else types that address, and the password if there is one, and chooses Join server. All copies must be able to play together; the menu shows which version yours is (see [Versions](#versions)).
@@ -111,5 +113,6 @@ Raise it once for each build that is shared, not for each merge, and never share
 ```sh
 ./check.sh             # every test, the scripted course, a two-player match at 100 ms delay with 2% loss, a whole co-op round, and a skirmish with 32 people
 ./build.sh windows     # makes build/Resurgency-<version>-windows.zip
+./build.sh mac         # makes build/Resurgency-<version>-mac.zip
 ./build.sh server      # makes build/Resurgency-<version>-server-linux.tar.gz
 ```
