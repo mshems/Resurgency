@@ -467,6 +467,19 @@ public class BallisticsTests
         Assert.True(turned > 0.15f, $"the chest turns {turned:0.00}");
     }
 
+    /// <summary>The shoulder goes down and back with the hand that reaches for the holster, and is there whichever weapon is counted as the one in hand.</summary>
+    [Fact]
+    public void ChangingWeaponsTakesTheShoulderAlong()
+    {
+        var m = Rifleman.Movement;
+        var still = Going(_ => new(), 2).Last();
+        var (held, away, other) = (Hitbox.Parts(still, m), Hitbox.Parts(still with { Away = 1 }, m), Hitbox.Parts(still with { Away = 1, Sidearm = true }, m));
+        Vector3 Shoulder(Part[] parts) => parts[4].Centre + Vector3.Transform(new(0, parts[4].Half.Y, 0), parts[4].Turn);
+        var moved = Shoulder(away) - Shoulder(held);
+        Assert.True(moved.Y < -0.03f && moved.Z > 0.01f, $"shoulder moves {moved}");
+        Assert.True(Vector3.Distance(away[1].Centre, other[1].Centre) < 0.01f);
+    }
+
     /// <summary>An ankle folds about 35 degrees from square. Past that the heel comes up, however low somebody walks.</summary>
     [Theory, InlineData(Stance.Stand, false), InlineData(Stance.Stand, true), InlineData(Stance.Crouch, false)]
     public void AnklesAreNotFoldedFlat(Stance stance, bool sprint)
