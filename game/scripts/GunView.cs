@@ -86,6 +86,11 @@ public partial class GunView : Node3D
     (Vector3 At, Vector3 Turn) _put, _seam, _slungPut;
     float _seamLeft, _loosened = -1;
     int _way = -1;
+    // The left hand as it was last drawn, and what is left of where it was when it was called to something else.
+    (Vector3 At, Quaternion Turn) _hand = (default, Quaternion.Identity), _handSeam = (default, Quaternion.Identity);
+    Quaternion _holds = Quaternion.Identity, _goes = Quaternion.Identity;
+    float _handLeft, _flat;
+    int _errand = -1;
     // Time with nothing to do, how far through a small habit the hands are, and how much of it shows.
     float _bored, _habit, _shown, _regrip;
     int _habits;
@@ -160,6 +165,7 @@ public partial class GunView : Node3D
         bool caught = _slung is not null && kit.Weapon.Look.Shape != Shape.Pistol;
         if (caught) _put = (_slungPut.At + Slung(_slungFor).Origin - _slungFrom.Origin, _slungPut.Turn);
         (_way, _seamLeft, _loosened) = (caught ? -2 : -1, 0, -1);
+        (_errand, _handLeft) = (-1, 0);
         _slung?.QueueFree();
         _slung = null;
         if (_swap && !_small && _model is not null && _model.GetParent() == _gun && kit.Weapon.Look.Shape == Shape.Pistol)
@@ -236,6 +242,7 @@ public partial class GunView : Node3D
     {
         (_sink, _leaned, _air, _float, _brace, _pull, _calm, _down) = (0, p.Lean, 0, 0, 0, 0, 9, 0);
         (_downGoing, _bowed, _way, _seamLeft, _loosened) = (0, 0, -1, 0, -1);
+        (_errand, _handLeft, _flat) = (-1, 0, 0);
         (_bored, _habit, _shown) = (0, 0, 0);
         _jar = default;
         (_back.At, _back.Going, _twist.At, _twist.Going, _weight.At, _weight.Going) = (default, default, default, default, default, default);
@@ -275,7 +282,7 @@ public partial class GunView : Node3D
         bool small = _small = w.Look.Shape == Shape.Pistol;
         _time += dt;
         float heavy = w.WeightKg / 3.5f;
-        var turn = look - _lastLook;
+        var turn = new Vector2(Mathf.AngleDifference(_lastLook.X, look.X), look.Y - _lastLook.Y);
         _lastLook = look;
         // Heavier guns trail further behind the view, and swing a little past it.
         _lag.At = (_lag.At - new Vector3(turn.X, turn.Y, 0) * 0.1f * heavy).LimitLength(0.05f);
@@ -925,12 +932,35 @@ public partial class GunView : Node3D
         }
         float free = Ease(_free);
         leftFree = Mathf.Max(Ease(leftFree), Throw > 0 ? free : Mathf.Min(free, 1));
-        Fingers(5, close, open, _pinch, flat);
+        _flat = Mathf.MoveToward(_flat, flat, dt * 12);
+        Fingers(5, close, open, _pinch, _flat);
         // The forefinger leaves the trigger to press the magazine catch.
         float press = reload > 0 && !_model.Belted ? 0.8f * During(reload, 0.14f, 0.175f, 0.2f, 0.25f) : 0;
         Fingers(2, free > 0.5f ? 0 : _flashLeft > 0 ? 1 : Mathf.Max(press, Mathf.Max(0, _bolt)), _spread * free, Throw > 0 ? free * (1 - _spread) : 0);
         Arm(0, new(0.2f, -0.24f - 0.02f * aim, 0.12f), right.Lerp(_rightAt, free), new(0.55f, -1, 0.1f), new(rightTurn.Slerp(_rightTurn, free)));
-        Arm(3, new Vector3(-0.2f, -0.26f, 0.06f) + new Vector3(-0.04f, -0.02f, 0) * _elbow, off.Lerp(_leftAt, leftFree), new Vector3(-0.5f, -1, 0.1f).Lerp(new(-1, -0.42f, 0.3f), _elbow).Lerp(new(-1, -0.75f, 0.2f), aside), new(offTurn.Slerp(_leftTurn, leftFree)));
+        // The wrist keeps turning the way round it started, even when the other way becomes the shorter one.
+        var (holds, goes) = (Alike(offTurn, _holds), Alike(_leftTurn, _goes));
+        if (leftFree is < 0.02f or > 0.98f) goes = Alike(goes, holds);
+        (_holds, _goes) = (holds, goes);
+        var (handAt, handTurn) = (off.Lerp(_leftAt, leftFree), Round(holds, goes, leftFree));
+        // Called from one thing to another, it sets off from where it is.
+        int errand = Throw > 0 ? 1 : _vault > 0 ? 2 : _down > 0 ? 3 : 0;
+        if (errand != _errand && _errand >= 0) (_handSeam, _handLeft) = ((_hand.At - handAt, (_hand.Turn * handTurn.Inverse()).Normalized()), 1);
+        _errand = errand;
+        _handLeft = Mathf.MoveToward(_handLeft, 0, dt / 0.2f);
+        _hand = (handAt + _handSeam.At * Ease(_handLeft), (Quaternion.Identity.Slerp(_handSeam.Turn, Ease(_handLeft)) * handTurn).Normalized());
+        Arm(3, new Vector3(-0.2f, -0.26f, 0.06f) + new Vector3(-0.04f, -0.02f, 0) * _elbow, _hand.At, new Vector3(-0.5f, -1, 0.1f).Lerp(new(-1, -0.42f, 0.3f), _elbow).Lerp(new(-1, -0.75f, 0.2f), aside), new(_hand.Turn));
+    }
+
+    /// <summary>The same turn, written the way that is nearer to another.</summary>
+    static Quaternion Alike(Quaternion q, Quaternion to) => q.Dot(to) < 0 ? -q : q;
+
+    /// <summary>Part of the way from one turn to another, the long way round if they are written so.</summary>
+    static Quaternion Round(Quaternion a, Quaternion b, float t)
+    {
+        float dot = Mathf.Clamp(a.Dot(b), -1, 1), angle = Mathf.Acos(dot), sin = Mathf.Sin(angle);
+        // All but opposite there is no one way round, so the shorter is as good as any.
+        return sin < 0.02f ? a.Slerp(b, t) : (a * (Mathf.Sin((1 - t) * angle) / sin) + b * (Mathf.Sin(t * angle) / sin)).Normalized();
     }
 
     /// <summary>The left hand through a belt change: lift the cover, swap the box, lay the belt on the tray, and press the cover down.</summary>

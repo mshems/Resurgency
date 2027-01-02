@@ -301,6 +301,13 @@ public partial class Gallery(Main game) : Node
         float eyeY = float.NaN;
         var walker = new Walker();
         var flying = new List<(Grenade, Node3D)>();
+        // A cloud of smoke a little way ahead, to look at over the sights and through a scope.
+        Thrown? cloud = null;
+        if (OS.GetCmdlineUserArgs().Contains("--smoky"))
+        {
+            place.AddChild(cloud = new());
+            cloud.Burst(kit.Grenades.First(g => g.Stats.Smoke is not null).Stats, state.Position + new System.Numerics.Vector3(-1.5f, 0.2f, -14), 0, 3);
+        }
         var (kick, yaw, pitch, shots) = (Vector2.Zero, 0f, 0f, 0);
         float from = float.Parse(OS.GetCmdlineUserArgs().SkipWhile(a => a != "--from").Skip(1).FirstOrDefault("0")), to = float.Parse(OS.GetCmdlineUserArgs().SkipWhile(a => a != "--to").Skip(1).FirstOrDefault("99"));
         for (float t = 0; t < Mathf.Min(to, acts[^1].Until); t += dt)
@@ -343,6 +350,7 @@ public partial class Gallery(Main game) : Node
                 shown.Rotation += new Vector3(7, 2, 0) * (dt * Mathf.Min(1, grenade.Velocity.Length() / 4));
             }
             if (result.Fired && t >= from) Effects.Case(place, gun.Gun, Style.Now!, inHand.Weapon.Look.Shape == Shape.Pistol);
+            cloud?.Draw(eye.GlobalPosition, t);
             var at = Movement.Eye(state, kit.Movement, yaw).G();
             // Steps are smoothed out just as they are in play.
             at.Y = eyeY = float.IsNaN(eyeY) ? at.Y : Mathf.Lerp(eyeY, at.Y, 1 - Mathf.Exp(-dt * 30));

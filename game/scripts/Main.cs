@@ -52,6 +52,11 @@ public partial class Main : Node3D
 
     PlayerState _player, _before;
     Arms _arms, _armsBefore;
+    // How much of the thickest smoke lies between the eye and the hands, and how much lies before everything else.
+    const float Veil = 0.45f, Thickest = 0.97f;
+    static readonly Color Smoky = new(0.73f, 0.75f, 0.76f);
+    MeshInstance3D _smoke = null!;
+    StandardMaterial3D _smokePaint = null!;
     readonly Walker _walker = new();
     Kit _kit = null!;
     int _shownWeapon;
@@ -107,6 +112,8 @@ public partial class Main : Node3D
         _camera.Position = _map is null ? new(-6, 5, 10) : new(-2.5f, 2.1f, 29);
         _camera.LookAt(_map is null ? new(4, 0, -14) : new(1.2f, 2.3f, 0));
         _camera.AddChild(_gunView);
+        _smokePaint = new() { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha, AlbedoColor = Smoky, DisableFog = true, RenderPriority = 20 };
+        _camera.AddChild(_smoke = new MeshInstance3D { Mesh = new QuadMesh { Size = new(14, 9) }, MaterialOverride = _smokePaint, Position = new(0, 0, -1.2f), Visible = false, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         _gunView.Visible = false;
         _gunView.Cue += _sounds.Play;
         AddChild(_hud);
@@ -955,7 +962,11 @@ public partial class Main : Node3D
             _camera.Fov *= 1 + _gunView.Widen;
         }
         _hud.Shaken = alive ? _nerves.Level : 0;
-        _hud.Fog = _thrown.Draw(_camera.GlobalPosition, _now);
+        // Standing in smoke, the hands and the weapon show through a thin veil, and nothing beyond them does.
+        float smoke = _thrown.Draw(_camera.GlobalPosition, _now);
+        _hud.Fog = smoke * Veil;
+        _smoke.Visible = smoke > 0.005f;
+        _smokePaint.AlbedoColor = Smoky with { A = 1 - (1 - smoke * Thickest) / (1 - smoke * Veil) };
         string Kind(bool blast, string key) => Left(blast) is > 0 and var n ? $"{key}  {n} {(blast ? "frag" : "smoke")}     " : "";
         _hud.Grenades = _inHand is null ? (Kind(true, "G") + Kind(false, "F")).TrimEnd() : $"{_inHand.Stats.Name}: let go to throw";
         _hud.Show(_player, Gun, Kit, _stance, _client.Me.Health, dt);
