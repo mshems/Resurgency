@@ -357,7 +357,8 @@ public class BallisticsTests
                 var ball = boot.Centre + Vector3.Transform(new(0, -0.045f, -0.065f), boot.Turn);
                 bool down = Hitbox.Foot(p, m, i == 0 ? 1 : -1).Down;
                 if (n > 180 && down && was[i]) { stood++; if (((ball - boots[i]) with { Y = 0 }).Length() * 60 > 0.3f) slid++; }
-                if (n > 180 && down && !was[i]) ahead.Add(Vector3.Dot(boot.Centre - parts[3].Centre, way));
+                // Bent low, the hips are out behind and the weight is under the belly.
+                if (n > 180 && down && !was[i]) ahead.Add(Vector3.Dot(boot.Centre - (stance == Stance.Crouch ? parts[2] : parts[3]).Centre, way));
                 (boots[i], was[i]) = (ball, down);
             }
             n++;
@@ -483,7 +484,7 @@ public class BallisticsTests
             var parts = Hitbox.Parts(p, m);
             return new[] { 10, 13 }.Min(thigh => (parts[thigh].Centre - Vector3.Transform(new(0, parts[thigh].Half.Y - 0.02f, 0), parts[thigh].Turn)).Y - p.Position.Y);
         });
-        Assert.InRange(lowest, 0.11f, 0.3f);
+        Assert.InRange(lowest, 0.16f, 0.3f);
     }
 
     public static TheoryData<Command, Command> Changes => new()
