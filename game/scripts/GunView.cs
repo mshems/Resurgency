@@ -80,6 +80,9 @@ public partial class GunView : Node3D
     // Where a reload had got to when it was broken off, how much of that is left, and whether the magazine was out of the gun.
     (Vector3 Moved, Vector3 Turned, Vector3 Nod, Vector3 Left, Quaternion Hand, float Close, float Open, float Lifted) _was;
     float _cut, _busy, _close, _down;
+    // Time with nothing to do, how far through a small habit the hands are, and how much of it shows.
+    float _bored, _habit, _shown, _regrip;
+    int _habits;
     bool _bare;
     MeshInstance3D? _touch;
     Quaternion _level = Quaternion.Identity;
@@ -219,6 +222,7 @@ public partial class GunView : Node3D
     public void Settle(in PlayerState p)
     {
         (_sink, _leaned, _air, _float, _brace, _pull, _calm, _down) = (0, p.Lean, 0, 0, 0, 0, 9, 0);
+        (_bored, _habit, _shown) = (0, 0, 0);
         (_back.At, _back.Going, _twist.At, _twist.Going, _weight.At, _weight.Going) = (default, default, default, default, default, default);
         (_climb.At, _climb.Going, _lag.At, _lag.Going, _went) = (default, default, default, default, default);
         (_height, _reload, _grounded, _fall, _step, _away) = (p.Height, 0, true, 0, p.Stride, 0);
@@ -437,6 +441,24 @@ public partial class GunView : Node3D
             (moved, turned, bow) = (_was.Moved * Ease(_cut), _was.Turned * Ease(_cut), _was.Nod * Ease(_cut));
             if (_cut <= 0 && g.Away is <= 0 or > 0.95f) _bare = false;
         }
+
+        // With nothing to do for a while, the left hand shifts its grip, or the gun is rolled over and looked at on both sides. Doing anything ends it at once.
+        bool idle = !used && p.Grounded && p.Speed < 0.1f && p.Vault <= 0 && g.Lowered <= 0 && g.Blocked <= 0 && fold < 0.05f && Mathf.Abs(trailing) < 0.05f && _down <= 0 && new Vector2(turn.X, turn.Y).Length() < 2.5f * dt;
+        _shown = Mathf.Lerp(_shown, idle || _habit > 0 && !used && p.Speed < 0.1f ? 1 : 0, 1 - Mathf.Exp(-dt * 13));
+        _bored = idle || _habit > 0 ? _bored + dt : 0;
+        bool checks = _habits % 3 == 1;
+        if (_habit <= 0 && _bored > 7 + 4 * Mathf.PosMod(_habits * 0.618f, 1)) _habit = 0.001f;
+        if (_habit > 0 && ((_habit += dt / (checks ? 2.9f : 1.15f)) >= 1 || _shown < 0.02f)) (_habit, _bored, _habits) = (0, 0, _habits + 1);
+        float shows = _shown * (1 - aim) * (reload > 0 ? 0 : 1);
+        if (_habit > 0 && checks)
+        {
+            moved += Glance[_habit] * shows;
+            turned += GlanceTurns[_habit] * (small ? 0.8f : 1) * shows;
+            bow += new Vector3(-0.014f, 0.006f, 0) * (During(_habit, 0.08f, 0.24f, 0.7f, 0.95f) * shows);
+        }
+        _regrip = _habit > 0 && !checks ? During(_habit, 0.05f, 0.4f, 0.55f, 0.95f) * shows : 0;
+        turned += new Vector3(-0.018f, 0.006f, 0.03f) * _regrip;
+        moved += new Vector3(0, -0.004f, 0.003f) * _regrip;
 
         // The head follows the work: it tips toward the magazine, rolls with a run and leans into a sidestep.
         _tilt = Mathf.Lerp(_tilt, -0.0035f * across * (1 - aim * 0.6f), 1 - Mathf.Exp(-dt * 7));
@@ -733,6 +755,9 @@ public partial class GunView : Node3D
             float still = Ease(_cut);
             (left, turn, close, open) = (left.Lerp(_was.Left, still), rest.Slerp(_was.Hand, still), Mathf.Lerp(close, _was.Close, still), Mathf.Lerp(open, Mathf.Max(0.5f, _was.Open), still));
         }
+        // The fingers open, the palm slides back along the guard, and they close again.
+        left += new Vector3(-0.006f, -0.012f, _small ? 0 : 0.04f) * _regrip;
+        open = Mathf.Max(open, 0.75f * Mathf.Min(1, _regrip * 1.6f));
         _model.Bolt = _model.Belted ? 0.045f * Mathf.Max(_bolt, rack) : 0.045f * (held ? 1 : _bolt) + 0.006f * rack;
         var at = _gun.Transform;
         var (right, rightTurn) = (at * _model.Grip, at.Basis.GetRotationQuaternion());
@@ -899,6 +924,9 @@ public partial class GunView : Node3D
     // Lowered for a throw: the muzzle swings across to the left and the whole of it goes down after it.
     static readonly Track Lower = new((0, default), (0.14f, new(-0.02f, -0.004f, 0.01f)), (0.45f, new(-0.13f, -0.15f, 0.04f)), (0.75f, new(-0.2f, -0.36f, 0.08f)), (1, new(-0.22f, -0.46f, 0.1f)));
     static readonly Track LowerTurns = new((0, default), (0.14f, new(0.03f, 0.14f, 0.16f)), (0.45f, new(-0.16f, 0.5f, 0.5f)), (0.75f, new(-0.45f, 0.62f, 0.62f)), (1, new(-0.6f, 0.65f, 0.65f)));
+    // A look at the gun: brought in and rolled to show its left side, then its right.
+    static readonly Track Glance = new((0, default), (0.18f, new(-0.035f, 0.035f, 0.03f)), (0.4f, new(-0.04f, 0.042f, 0.035f)), (0.56f, new(-0.05f, 0.04f, 0.03f)), (0.76f, new(-0.052f, 0.035f, 0.03f)), (0.92f, new(0, -0.005f, 0.002f)), (1, default));
+    static readonly Track GlanceTurns = new((0, default), (0.18f, new(0.14f, 0.26f, -0.5f)), (0.4f, new(0.17f, 0.32f, -0.58f)), (0.56f, new(0.12f, 0.5f, 0.42f)), (0.76f, new(0.15f, 0.55f, 0.5f)), (0.92f, new(-0.02f, -0.01f, -0.02f)), (1, default));
     // With a wall in front: drawn back to the chest and swung across it, muzzle up and to the left, clear of the wall and of most of the view.
     static readonly Track Press = new((0, default), (0.35f, new(0.006f, -0.006f, 0.08f)), (0.7f, new(0.025f, -0.035f, 0.14f)), (1, new(0.045f, -0.045f, 0.18f)));
     static readonly Track PressTurns = new((0, default), (0.35f, new(0.06f, 0.36f, 0.18f)), (0.7f, new(0.24f, 0.95f, 0.36f)), (1, new(0.36f, 1.28f, 0.44f)));
