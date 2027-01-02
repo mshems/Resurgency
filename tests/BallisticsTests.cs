@@ -508,6 +508,52 @@ public class BallisticsTests
         Assert.True(Rolled(still with { Reload = 0.36f }) - flat < -0.15f);
     }
 
+    /// <summary>Everything the legs and back remember reaches the other players: one that stays behind is a movement nobody else sees, and a body that is hit where it is not.</summary>
+    [Fact]
+    public void AllThatABodyRemembersIsSent()
+    {
+        foreach (var field in typeof(Steps).GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic))
+        {
+            object steps = new Steps();
+            field.SetValue(steps, field.FieldType == typeof(Vector3) ? new Vector3(0.2f) : field.FieldType == typeof(Vector2) ? new Vector2(0.2f) : 0.2f + (field.Name is "First" or "Second" or "Third" ? 3 : 0));
+            var w = new LiteNetLib.Utils.NetDataWriter();
+            Resurgency.Net.Protocol.Put(w, new Pose { Height = 1.75f, Steps = (Steps)steps });
+            object back = Resurgency.Net.Protocol.GetPose(new LiteNetLib.Utils.NetDataReader(w.CopyData())).Steps;
+            float Off(object a, object b) => a switch { Vector3 v => Vector3.Distance(v, (Vector3)b), Vector2 v => Vector2.Distance(v, (Vector2)b), _ => MathF.Abs((float)a - (float)b) };
+            Assert.True(Off(field.GetValue(steps)!, field.GetValue(back)!) < 0.08f, $"{field.Name} is not sent: {field.GetValue(back)} instead of {field.GetValue(steps)}");
+        }
+    }
+
+    /// <summary>After a throw, the body comes back up while the weapon does. It does not snap upright the moment the grenade is gone.</summary>
+    [Theory, InlineData(Stance.Stand), InlineData(Stance.Crouch)]
+    public void AThrowerComesBackUpSlowly(Stance stance)
+    {
+        var m = Rifleman.Movement;
+        foreach (int then in new[] { 0, 2 })
+        {
+            var (s, world, arms, walker) = (PlayerState.Spawn(default, m), BoxWorld.Flat(), Arms.Fresh(Rifleman), new Walker());
+            const float dt = 1 / 60f;
+            Quaternion? last = null;
+            float most = 0;
+            bool threw = false;
+            for (float t = 0; t < 5; t += dt)
+            {
+                // Straight after the throw, some want the other weapon.
+                var c = new Command { Stance = stance, Grenade = t > 2 && t < 2.8f ? 1 : 0, Weapon = threw && t > 3.2f && t < 3.3f ? then : 0 };
+                Movement.Step(ref s, c, m, Rifleman.CarriedKg, world, dt);
+                Arms.Step(ref arms, c, s, Rifleman, world, dt);
+                var p = Pose.Of(s, arms, 0, 0);
+                walker.Step(ref p, s.Wish, m, dt);
+                threw |= p.Throw > 0.8f;
+                var chest = Hitbox.Parts(p, m)[1].Turn;
+                if (threw && last is { } was) most = MathF.Max(most, 2 * MathF.Acos(MathF.Min(1, MathF.Abs(Quaternion.Dot(was, chest)))) * 180 / MathF.PI);
+                last = chest;
+            }
+            Assert.True(threw);
+            Assert.True(most < 5, $"{most:0.0} degrees in a tick, weapon {then}");
+        }
+    }
+
     /// <summary>Lying down, somebody who looks up arches their back. The neck alone cannot do it: it is bent back already.</summary>
     [Theory, InlineData(0.4f), InlineData(0.9f), InlineData(1.5f)]
     public void LookingUpLyingDownTakesTheBack(float pitch)
