@@ -222,8 +222,17 @@ public partial class Figure : Node3D
         _gun.Transform = new(basis, centre.G() + basis * (new Vector3(0, 0, _kick.At.Z) - _gun.Middle));
         _gun.Bolt = 0.045f * _bolt;
         _gun.Flash = alive && _flash > 0;
-        // The hand has the old magazine out of sight for the middle of a reload.
-        _gun.Magazine.Visible = _pose.Reload is < 0.2f or > 0.56f;
+        // The old magazine goes to the pouch in the hand, and the new one comes from there.
+        _gun.Magazine.Visible = _pose.Reload is < 0.31f or > 0.4f;
+        _gun.Magazine.Transform = Transform3D.Identity;
+        if (_pose.Reload is > 0.13f and < 0.6f)
+        {
+            var (palm, turned) = Hitbox.Hands(_pose, m).Left;
+            var (well, grip) = Hitbox.AtWell(_pose.Sidearm);
+            var middle = new Transform3D(Basis.Identity, -_gun.Middle);
+            var held = new Transform3D(new Basis(Turn(turned)), palm.G()) * new Transform3D(new Basis(Turn(grip)), well.G()).AffineInverse();
+            _gun.Magazine.Transform = (new Transform3D(new Basis(Turn(turn)), centre.G()) * middle).AffineInverse() * held * middle;
+        }
 
         bool walking = alive && _pose.Grounded && new Vector2(_pose.Velocity.X, _pose.Velocity.Z).Length() > 0.5f;
         return walking && Steps.Landed(last, _pose);

@@ -230,6 +230,13 @@ public static class Hitbox
         }
         hold += new Vector3(-0.03f, 0.03f, 0.03f) * load;
         turn *= Quaternion.CreateFromYawPitchRoll(0.15f * load, 0.4f * load, -0.5f * load);
+        if (p.Reload > 0)
+        {
+            // One hand alone holds it less steady: it sags while the other is at the pouch, and gives when the magazine is pulled out and when the new one is pushed home.
+            var (pull, reach, seat) = Work(p.Reload);
+            hold += new Vector3(0.01f * reach, -0.018f * pull - 0.025f * reach + 0.022f * seat, 0);
+            turn *= Quaternion.CreateFromYawPitchRoll(-0.06f * reach, -0.05f * pull - 0.16f * reach + 0.09f * seat, 0.14f * reach - 0.06f * seat);
+        }
         // Put away, the main weapon hangs across the front on its sling and the short one is at the hip.
         float away = Smooth(p.Sidearm ? (p.Away - 0.25f * body.Tip) / (1 - 0.25f * body.Tip) : p.Away);
         // The weapon rides with the chest, less so when it is held to the eye.
@@ -415,16 +422,32 @@ public static class Hitbox
         return (Vector3.Lerp(hand, path, busy), Vector3.Lerp(bend, new(0.75f, -0.7f, -0.05f), busy * Smooth((ready - 0.4f) / 0.4f) * (1 - Smooth((after - 0.3f) / 0.4f))));
     }
 
+    /// <summary>The parts of a reload that the rest of the body joins in with: tugging the old magazine out, reaching for a new one, and pushing it home.</summary>
+    static (float Pull, float Reach, float Seat) Work(float reload)
+    {
+        float Part(float from, float to) => Smooth((reload - from) / (to - from));
+        return (Part(0.12f, 0.18f) * (1 - Part(0.18f, 0.28f)), Part(0.18f, 0.34f) * (1 - Part(0.4f, 0.55f)), Part(0.55f, 0.61f) * (1 - Part(0.62f, 0.74f)));
+    }
+
+    /// <summary>Where the left hand has hold of a magazine that is in the weapon, in the weapon's own space.</summary>
+    public static (Vector3 At, Quaternion Turn) AtWell(bool sidearm) => (Well(sidearm), AtMagazine);
+
+    static Vector3 Well(bool sidearm) => sidearm ? new(-0.01f, -0.18f, 0.16f) : new(0, -0.17f, 0.03f);
+
     /// <summary>The left palm on the weapon: under the handguard, or fetching a magazine during a reload. Also how firmly it holds, and how far it is turned to take a magazine.</summary>
     static (Vector3 Palm, float Hold, float Turned) SupportHand(float reload, bool sidearm)
     {
         // A sidearm is held in both hands, and its magazine goes in the grip.
-        Vector3 guard = sidearm ? new(-0.022f, -0.08f, 0.142f) : new(-0.006f, -0.04f, -0.13f), well = sidearm ? new(-0.01f, -0.18f, 0.16f) : new(0, -0.17f, 0.03f), pouch = new(-0.1f, -0.38f, 0.22f);
+        Vector3 guard = sidearm ? new(-0.022f, -0.08f, 0.142f) : new(-0.006f, -0.04f, -0.13f), well = Well(sidearm), pouch = new(-0.1f, -0.38f, 0.22f);
         if (reload <= 0) return (guard, 1, 0);
         float Part(float from, float to) => Smooth((reload - from) / (to - from));
         var hand = Vector3.Lerp(guard, well, Part(0.04f, 0.14f));
-        hand = Vector3.Lerp(hand, pouch, Part(0.18f, 0.36f));
-        hand = Vector3.Lerp(hand, well, Part(0.42f, 0.58f));
+        // Straight down out of the weapon, and straight up into it again.
+        var below = well - new Vector3(0, 0.09f, 0);
+        hand = Vector3.Lerp(hand, below, Part(0.14f, 0.21f));
+        hand = Vector3.Lerp(hand, pouch, Part(0.19f, 0.36f));
+        hand = Vector3.Lerp(hand, below, Part(0.42f, 0.56f));
+        hand = Vector3.Lerp(hand, well, Part(0.54f, 0.6f));
         return (Vector3.Lerp(hand, guard, Part(0.7f, 0.9f)), 1 - Part(0.2f, 0.32f) * (1 - Part(0.44f, 0.56f)), Part(0.03f, 0.13f) * (1 - Part(0.7f, 0.86f)));
     }
 
@@ -599,6 +622,19 @@ public static class Hitbox
                 Chest = Quaternion.Normalize(Between(was, Spine) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.08f * load - 0.2f * drive) * Chest);
                 Pelvis = Quaternion.Normalize(Spin(-0.3f * load + 0.35f * drive) * Pelvis);
             }
+            if (p.Reload > 0)
+            {
+                // Knees give a little, the left shoulder goes down and back with the hand that fetches the magazine, and the chest meets the push that seats it.
+                var (pull, fetch, seat) = Work(p.Reload);
+                float busy = Smooth(MathF.Min(p.Reload, 1 - p.Reload) * 6);
+                var down = new Vector3(-0.03f * fetch, -0.025f * busy - 0.012f * fetch - 0.012f * seat, -0.012f * pull - 0.02f * seat) * (up * (1 - 0.5f * bent));
+                (Neck, Head, Rest) = (Neck + down, Head + down, Rest + down);
+                var was = Spine;
+                Hip += new Vector3(0.02f * fetch, 0, 0.015f * busy) * up;
+                Spine = Vector3.Normalize(Neck - Hip);
+                Hip = Neck - Spine * Long;
+                Chest = Quaternion.Normalize(Between(was, Spine) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.07f * fetch * up) * Spin((0.24f * fetch - 0.07f * seat - 0.05f * pull) * up) * Chest);
+            }
             var snap = Quaternion.Identity;
             if (p.Give != default)
             {
@@ -615,9 +651,9 @@ public static class Hitbox
                 // A head is heavy and the neck is not ready for it: it goes further than the chest does, and drops with a blow that folds the body.
                 snap = Quaternion.CreateFromAxisAngle(Vector3.UnitX, give.Z * 1.2f + give.Y * 1.8f) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -give.X * 2.2f);
             }
-            // Eyes go down to the magazine well during a reload, and the cheek to the stock when aiming. Otherwise the head keeps level while the shoulders turn under it.
+            // Eyes go down to the magazine well during a reload, and up again while the hand finds the next one by itself, and the cheek to the stock when aiming. Otherwise the head keeps level while the shoulders turn under it.
             float cheek = Smooth(p.Aim) * (p.Sidearm ? 0.3f : 1) * up;
-            Gaze = snap * Spin(swing * 0.15f * up - 0.05f * cheek + watch * 0.78f) * Quaternion.Slerp(Quaternion.Identity, tilt, 0.12f * up) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -0.16f * cheek - 0.75f * lean) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, p.Pitch * (0.5f + 0.4f * Smooth(p.Aim)) - 0.1f * cheek - 0.34f * Smooth(MathF.Min(p.Reload, 1 - p.Reload) * 6) * up - (0.1f + 0.14f * Crawl) * drop);
+            Gaze = snap * Spin(swing * 0.15f * up - 0.05f * cheek + watch * 0.78f) * Quaternion.Slerp(Quaternion.Identity, tilt, 0.12f * up) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -0.16f * cheek - 0.75f * lean) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, p.Pitch * (0.5f + 0.4f * Smooth(p.Aim)) - 0.1f * cheek - 0.36f * Smooth(MathF.Min(p.Reload, 1 - p.Reload) * 6) * (1 - 0.85f * Smooth((p.Reload - 0.22f) / 0.1f) * (1 - Smooth((p.Reload - 0.42f) / 0.1f))) * up - (0.1f + 0.14f * Crawl) * drop);
         }
 
         /// <summary>The recorded movement, turned from where its hips face, with its steps fitted to how fast and which way the body really goes.</summary>
