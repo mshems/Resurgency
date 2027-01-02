@@ -484,7 +484,8 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
     {
         _over = null;
         if (State is Doing.Pin or Doing.Throw) return;
-        if (State == Doing.Fight) { c.Right = _strafe; return; }
+        // Nobody sidesteps on a knee: down there, they hold still and shoot.
+        if (State == Doing.Fight) { c.Right = _crouch ? 0 : _strafe; return; }
         while (_path.Count > 0 && Flat(_path[0] - p.Position) < (_path.Count > 1 ? 0.45f : 0.3f)) _path.RemoveAt(0);
         if (_path.Count == 0) return;
         // Not getting anywhere: plan again from here.
