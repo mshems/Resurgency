@@ -445,6 +445,28 @@ public class BallisticsTests
         Assert.True(boot.Max(b => Vector3.Distance(b, boot[0])) < 0.05f, $"front boot moves {boot.Max(b => Vector3.Distance(b, boot[0])):0.00} m");
     }
 
+    /// <summary>Changing a magazine is not done with one forearm: the shoulders go with the hand that fetches it, smoothly and on still boots.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public void AReloadTakesTheWholeBody(bool sidearm)
+    {
+        var m = Rifleman.Movement;
+        var still = Going(_ => new(), 2).Last() with { Sidearm = sidearm };
+        var before = Hitbox.Parts(still, m);
+        var hand = Hitbox.Hands(still, m).Left.Palm;
+        float turned = 0;
+        for (float t = 1 / 120f; t <= 1; t += 1 / 120f)
+        {
+            var p = still with { Reload = MathF.Min(t, 1) };
+            var parts = Hitbox.Parts(p, m);
+            turned = MathF.Max(turned, 2 * MathF.Acos(Math.Clamp(MathF.Abs(Quaternion.Dot(parts[1].Turn, before[1].Turn)), 0, 1)));
+            foreach (int boot in new[] { 12, 15 }) Assert.True(Vector3.Distance(parts[boot].Centre, before[boot].Centre) < 0.03f, $"boot {boot} moves {Vector3.Distance(parts[boot].Centre, before[boot].Centre):0.00} m");
+            var palm = Hitbox.Hands(p, m).Left.Palm;
+            Assert.True(Vector3.Distance(palm, hand) < 0.06f, $"the left hand jumps {Vector3.Distance(palm, hand):0.00} m at {t:0.00}");
+            hand = palm;
+        }
+        Assert.True(turned > 0.15f, $"the chest turns {turned:0.00}");
+    }
+
     /// <summary>An ankle folds about 35 degrees from square. Past that the heel comes up, however low somebody walks.</summary>
     [Theory, InlineData(Stance.Stand, false), InlineData(Stance.Stand, true), InlineData(Stance.Crouch, false)]
     public void AnklesAreNotFoldedFlat(Stance stance, bool sprint)
