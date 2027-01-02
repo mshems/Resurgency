@@ -250,11 +250,11 @@ public class BotTests
         Assert.True(stepping < looked * 0.3f, $"they shuffle about {100f * stepping / looked:0.0}% of the time");
     }
 
-    /// <summary>People who go down on a knee in a fight stay there for a while. They do not bob up and down.</summary>
+    /// <summary>People who go down on a knee in a fight stay there for a while. They do not bob up and down, or sidestep down there.</summary>
     [Fact]
     public void BotsDoNotBobUpAndDownInAFight()
     {
-        int changes = 0, quick = 0, low = 0, ticks = 0;
+        int changes = 0, quick = 0, low = 0, sidling = 0, ticks = 0;
         for (int seed = 0; seed < 8; seed++)
         {
             var bot = new Fighter(seed: seed).At(new Vector3(0, 0, 8), MathF.PI);
@@ -265,12 +265,14 @@ public class BotTests
                 bot.Tick(now, now % 5 < 4.4 ? [Someone(new Vector3(0, 0, 29))] : [Someone(new Vector3(0, -40, 29))]);
                 ticks++;
                 if (bot.Last.Stance == Stance.Crouch) low++;
+                if (bot.Last.Stance == Stance.Crouch && bot.Brain.State == Bot.Doing.Fight && bot.Last.Right != 0) sidling++;
                 if (bot.Last.Stance == stance) continue;
                 changes++;
                 if (now - since < 1.2) quick++;
                 (stance, since) = (bot.Last.Stance, now);
             }
         }
+        Assert.True(sidling == 0, $"sidestepping {100f * sidling / low:0}% of the time on a knee");
         Assert.True(low > ticks * 0.1f, $"low only {100f * low / ticks:0}% of the time");
         // Now and then there is a reason to get up at once: to run for cover, or to see over something.
         Assert.True(quick < 6 && changes < 8 * 4.5f, $"{changes / 4f:0.0} changes a minute each, {quick} of {changes} within 1.2 s of the last, low {100f * low / ticks:0}% of the time");
