@@ -596,7 +596,7 @@ public class BallisticsTests
         var arms = Arms.Fresh(kit);
         var p = PlayerState.Spawn(default, m);
         const float dt = 1 / 60f;
-        float back = 0, front = 0;
+        float back = 0, front = 0, after = -1;
         for (float t = 0; t < 3; t += dt)
         {
             var c = new Command { Grenade = t < 1 ? 1 : 0 };
@@ -608,9 +608,13 @@ public class BallisticsTests
             var hand = arm.Centre - Vector3.Transform(Vector3.UnitY, arm.Turn) * arm.Half.Y;
             if (pose.Throw is > 0 and <= 0.5f) back = MathF.Max(back, hand.Z);
             if (pose.Throw > 0.5f) front = MathF.Min(front, hand.Z);
+            // And from there back to the weapon, which hangs in front.
+            if (pose.Throw > 0.9f) after = MathF.Max(after, hand.Z);
         }
         Assert.True(back > 0.08f && front < -0.3f, $"back {back:0.00}, front {front:0.00}");
+        Assert.InRange(after, -0.5f, -0.05f);
         Assert.Equal(0, arms.Throw);
+        Assert.Equal(0, Pose.Of(p, arms, 0, 0).Throw);
     }
 
     [Fact]
