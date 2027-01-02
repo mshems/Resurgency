@@ -387,7 +387,10 @@ public static class Hitbox
             // By the time one weapon is changed for the other, it is there whichever that is.
             hand = Vector3.Lerp(hand, From(-0.1f, -0.3f, -0.27f), p.Sidearm ? Smooth(p.Away * 1.5f) : Smooth((p.Away - 0.4f) / 0.6f));
             float pin = Smooth(ready / 0.25f) * (1 - Smooth((ready - 0.45f) / 0.3f));
-            return (Vector3.Lerp(hand, From(-0.03f, -0.23f, -0.29f), pin), bend);
+            hand = Vector3.Lerp(hand, From(-0.03f, -0.23f, -0.29f), pin);
+            // On their feet, people hold that arm out ahead while the other winds up, and pull it in as they throw.
+            float point = Smooth((ready - 0.6f) / 0.4f) * (1 - Smooth(after / 0.4f)) * (1 - Smooth(body.Tip * 2));
+            return (Vector3.Lerp(hand, From(-0.2f, -0.1f, -0.58f), point), bend);
         }
         // For a throw, the weapon only hangs on its sling, and the hand goes from it and back to it.
         // Lying down, it goes round the outside, rather than back through the shoulder.
@@ -405,7 +408,7 @@ public static class Hitbox
         // To the pin, back beside the head, over the top, and down across the body.
         // Back it goes round the outside, not through the shoulder, where the elbow would not know which way to go.
         float wind = Smooth((ready - 0.4f) / 0.55f);
-        var path = Vector3.Lerp(From(0.04f, -0.22f, -0.28f), From(0.36f, 0.15f, 0.15f), wind) + new Vector3(0.2f, 0, -0.05f) * MathF.Sin(wind * MathF.PI);
+        var path = Vector3.Lerp(From(0.04f, -0.22f, -0.28f), From(0.36f, 0.15f, 0.15f + 0.08f * (1 - Smooth(body.Tip * 2))), wind) + new Vector3(0.2f, 0, -0.05f) * MathF.Sin(wind * MathF.PI);
         path = Vector3.Lerp(path, From(0.22f, 0.3f, -0.36f), Smooth(after / 0.35f));
         path = Vector3.Lerp(path, From(-0.06f, -0.2f, -0.4f), Smooth((after - 0.3f) / 0.45f));
         float busy = Smooth(ready / 0.3f) * (1 - Smooth((after - 0.7f) / 0.3f));
@@ -433,6 +436,8 @@ public static class Hitbox
     {
         /// <summary>From standing or crouching to lying down.</summary>
         public readonly float Tip;
+        /// <summary>How hard the body drives off its back foot in a throw.</summary>
+        public readonly float Driven;
         /// <summary>The last of the way down: 1 only when nearly flat.</summary>
         public float Flat => Smooth((Tip - 0.6f) / 0.4f);
         /// <summary>How much of a crawl it is, with the weapon across the arms.</summary>
@@ -506,7 +511,7 @@ public static class Hitbox
             var push = Vector3.Transform(new Vector3(p.Steps.Push.X, 0, p.Steps.Push.Y), Quaternion.Conjugate(Facing)) * up * (1 - 0.6f * Smooth(p.Aim));
             // Nobody with a weapon up bends over it the way someone does who throws themselves into a run.
             float most = float.Lerp(0.55f, 0.2f, Smooth(p.Aim)), bow = most * MathF.Tanh(MathF.Atan2(-spine.Z, spine.Y) / most) * (0.35f + 0.65f * move);
-            float ahead = _braced - push.Z + float.Lerp(bow * (0.92f - 0.45f * Smooth(p.Aim)) + 0.04f * Smooth(p.Aim), float.Lerp(0.3f, 0.82f + 0.05f * Smooth(-_going.Z) + 0.15f * bow, move), bent) + (-0.1f * wound + 0.32f * thrown) * (1 - done), over = 0.16f * MathF.Tanh(spine.X * 0.7f / 0.16f) * (0.35f + 0.65f * move) + push.X;
+            float ahead = _braced - push.Z + float.Lerp(bow * (0.92f - 0.45f * Smooth(p.Aim)) + 0.04f * Smooth(p.Aim), float.Lerp(0.3f, 0.82f + 0.05f * Smooth(-_going.Z) + 0.15f * bow, move), bent) + (-0.1f * wound + 0.32f * thrown) * (1 - done) * (1 - up), over = 0.16f * MathF.Tanh(spine.X * 0.7f / 0.16f) * (0.35f + 0.65f * move) + push.X;
             // Leaning round a corner slides the head and chest sideways, matching the camera. The hips go part of the way over the feet, the back bends the rest and the neck a little more.
             float lean = p.Lean * m.LeanOffsetM * (1 - Tip), roll = MathF.Atan2(lean * 0.37f, Back);
             _leaned = lean * 0.28f;
@@ -579,6 +584,21 @@ public static class Hitbox
             Hip = Neck - Spine * Long;
             if (Hip.Y < 0.12f) Hip = Hip with { Y = 0.12f };
             _stands = Hip;
+            if (p.Throw > 0)
+            {
+                // The weight goes back over the right foot, and then the whole body drives off it after the grenade. The feet stay where they are.
+                float much = up * (1 - 0.5f * bent), load = wound * (1 - thrown) * much, drive = thrown * (1 - Smooth((p.Throw * 2 - 1.5f) / 0.5f)) * much;
+                Driven = drive * (1 - move);
+                Neck += new Vector3(0.03f, -0.045f, 0.12f) * load + new Vector3(-0.03f, -0.07f, -0.19f) * drive;
+                Head += new Vector3(0.03f, -0.045f, 0.1f) * load + new Vector3(-0.03f, -0.08f, -0.18f) * drive;
+                Rest += new Vector3(0.03f, -0.045f, 0.12f) * load + new Vector3(-0.03f, -0.07f, -0.19f) * drive;
+                var was = Spine;
+                Hip += new Vector3(0.03f, 0, 0.07f) * load + new Vector3(-0.02f, 0, -0.06f) * drive;
+                Spine = Vector3.Normalize(Neck - Hip);
+                Hip = Neck - Spine * Long;
+                Chest = Quaternion.Normalize(Between(was, Spine) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.08f * load - 0.2f * drive) * Chest);
+                Pelvis = Quaternion.Normalize(Spin(-0.3f * load + 0.35f * drive) * Pelvis);
+            }
             var snap = Quaternion.Identity;
             if (p.Give != default)
             {
@@ -718,6 +738,13 @@ public static class Hitbox
                 // They go by way of the front and the ground. Straight from one side to the other, the leg would flip over half way.
                 knee = Vector3.Lerp(Vector3.Lerp(Vector3.Normalize(knee), new(0.6f * side, -0.4f, -0.7f), Smooth(flat / 0.45f)), new(side, 0, 0), Smooth((flat - 0.55f) / 0.45f));
                 sole = Quaternion.Slerp(sole, Spin(-0.5f * side) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -1.2f), flat);
+            }
+            // The back foot pushes a throw off its toes.
+            if (side > 0 && Driven > 0)
+            {
+                var pushed = sole * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -0.6f * Driven);
+                foot += Vector3.Transform(Ball, sole) - Vector3.Transform(Ball, pushed);
+                sole = pushed;
             }
             // An ankle folds only so far. When the shin leans further over the foot, the heel comes up, and the ball stays where it is.
             float bends = 1 - Smooth((flat - 0.5f) / 0.3f);
