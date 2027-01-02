@@ -15,6 +15,7 @@ public struct Pose
     public float Away;                // 1 with the weapon in hand all the way put away, while switching or throwing
     public float Throw;               // as in Arms, and 1 from there until the weapon is back in hand
     public Vector3 Give;              // only ever set for drawing: how far a knock or a change of pace has thrown the chest, a few centimetres
+    public Vector3 Jolt;              // only ever set for drawing: how far firing or a hit has the weapon turned up and to the left, in radians, and then pushed back, in metres. The hands go with it
     public Vector2 Treads;            // only ever set for drawing: how far the ground under the right foot and the left is above where the body stands
     public int Grenade;               // which one is being thrown, from 1
     public bool Sprinting, Grounded;
@@ -261,6 +262,11 @@ public static class Hitbox
             // Lying down, the holster points the other way from the eye. It goes round with the muzzle inward and the hand outside, so that there is only one way to go.
             var aside = Quaternion.Slerp(Quaternion.Slerp(turn, way, 0.5f), Quaternion.CreateFromYawPitchRoll(1.3f, -0.3f, 0), body.Tip);
             turn = p.Sidearm ? Quaternion.Slerp(Quaternion.Slerp(turn, aside, away), Quaternion.Slerp(aside, way, away), away) : Quaternion.Slerp(turn, way, away);
+        }
+        if (p.Jolt != default)
+        {
+            turn *= Spin(p.Jolt.Y) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, p.Jolt.X);
+            at += Vector3.Transform(new(0, 0, p.Jolt.Z), turn);
         }
         return (at with { Y = MathF.Max(at.Y, 0.14f - 0.02f * body.Crawl - 0.07f * away * body.Tip) }, turn);
     }

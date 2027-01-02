@@ -130,7 +130,7 @@ public partial class Figure : Node3D
         // Whoever shoots back has pulled themselves together.
         _held *= 0.7f;
         // The shoulder takes the shot, and the body rocks with a burst.
-        _knock.Push(new Basis(Vector3.Up, _pose.Yaw) * new Vector3(GD.Randf() * 0.004f - 0.002f, 0.001f, 0.35f * kit.Weapon.Recoil.KickBackM));
+        _knock.Push(new Basis(Vector3.Up, _pose.Yaw) * new Vector3(GD.Randf() * 0.004f - 0.002f, 0.001f, 0.55f * kit.Weapon.Recoil.KickBackM));
         _bolt = 1;
         _flash = kit.Weapon.Loudness < 0.6f ? 0 : 0.04f;
     }
@@ -144,6 +144,7 @@ public partial class Figure : Node3D
         {
             (_pose, _dead, _breath) = (pose, 0, _breath + dt * 1.6f);
             (_ease, _give) = (Eased(pose, dt), Thrown(pose, dt));
+            _kick.Step(dt);
             Tread(pose, m, dt);
             _pose = Felt(pose);
             _body?.QueueFree();
@@ -155,7 +156,6 @@ public partial class Figure : Node3D
         if (_name is not null) (_name.Visible, _name.Position) = (alive, _pose.Position.G() + new Vector3(0, _pose.Height + 0.35f, 0));
         _bolt = Mathf.Max(0, _bolt - dt * 16);
         _flash -= dt;
-        _kick.Step(dt);
 
         _gun.Visible = false;
         _gun = _guns[_pose.Sidearm && _guns.Length > 1 ? 1 : 0];
@@ -217,9 +217,8 @@ public partial class Figure : Node3D
         if (_guns[0] != _gun) Sling(new(new Basis(Turn(parts[1].Turn)), parts[1].Centre.G()), m);
         Carry(kit, parts[6]);
         var (centre, turn) = Hitbox.Weapon(_pose, m);
-        // Hurt, the arms go slack for a moment: the muzzle drops and swings off with the body before it is brought back up.
-        var basis = new Basis(Turn(turn) * new Quaternion(Vector3.Up, Mathf.Clamp(Pain.X * 1.8f, -0.4f, 0.4f)) * new Quaternion(Vector3.Right, _kick.At.X - Mathf.Min(0.5f, Pain.Length() * 1.9f)));
-        _gun.Transform = new(basis, centre.G() + basis * (new Vector3(0, 0, _kick.At.Z) - _gun.Middle));
+        var basis = new Basis(Turn(turn));
+        _gun.Transform = new(basis, centre.G() - basis * _gun.Middle);
         _gun.Bolt = 0.045f * _bolt;
         _gun.Flash = alive && _flash > 0;
         // The old magazine goes to the pouch in the hand, and the new one comes from there.
@@ -337,6 +336,8 @@ public partial class Figure : Node3D
     public Pose Felt(Pose pose)
     {
         (pose.Breath, pose.Ease, pose.Give, pose.Treads) = (_breath, _ease, _give, pose.Grounded ? _treads : default);
+        // Hurt, the arms go slack for a moment: the muzzle drops and swings off with the body before it is brought back up.
+        pose.Jolt = new(_kick.At.X - Mathf.Min(0.5f, Pain.Length() * 1.9f), Mathf.Clamp(Pain.X * 1.8f, -0.4f, 0.4f), _kick.At.Z);
         float still = 1 - Mathf.SmoothStep(0.3f, 0.9f, (pose.Velocity with { Y = 0 }).Length());
         if (_catch >= 0.95f || still <= 0 || !pose.Grounded || pose.Height < (_movement.CrouchHeight + _movement.StandHeight) / 2) return pose;
         float there = Mathf.SmoothStep(0, 0.17f, _catch) * (1 - Mathf.SmoothStep(0.65f, 0.92f, _catch));
