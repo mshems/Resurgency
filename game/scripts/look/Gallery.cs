@@ -300,7 +300,7 @@ public partial class Gallery(Main game) : Node
         var held = arms.Held;
         float eyeY = float.NaN;
         var walker = new Walker();
-        var flying = new List<(Grenade, Node3D)>();
+        var flying = new List<(Grenade, Node3D, Thrown.Parting)>();
         // A cloud of smoke a little way ahead, to look at over the sights and through a scope.
         Thrown? cloud = null;
         if (OS.GetCmdlineUserArgs().Contains("--smoky"))
@@ -341,13 +341,15 @@ public partial class Gallery(Main game) : Node
                 var stats = kit.Grenades[result.Thrown - 1].Stats;
                 var shown = Thrown.Model(stats, true);
                 place.AddChild(shown);
-                flying.Add((new Grenade("", stats, result.ThrowFrom, result.ThrowVelocity), shown));
+                flying.Add((new Grenade("", stats, result.ThrowFrom, result.ThrowVelocity), shown, new()));
             }
-            foreach (var (grenade, shown) in flying)
+            foreach (var (grenade, shown, parting) in flying)
             {
                 if (!grenade.Burst) grenade.Step(world, dt);
-                shown.Position = grenade.Position.G();
-                shown.Rotation += new Vector3(7, 2, 0) * (dt * Mathf.Min(1, grenade.Velocity.Length() / 4));
+                var drawn = parting.Shown(gun.InHand, gun.Palm, new(Basis.FromEuler(new Vector3(7, 2, 0) * t), grenade.Position.G()), grenade.Velocity.G(), dt);
+                shown.Visible = drawn is not null;
+                if (drawn is { } d) shown.Transform = d;
+                if (parting.Fresh) gun.Empty();
             }
             if (result.Fired && t >= from) Effects.Case(place, gun.Gun, Style.Now!, inHand.Weapon.Look.Shape == Shape.Pistol);
             cloud?.Draw(eye.GlobalPosition, t);
