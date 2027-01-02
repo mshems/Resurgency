@@ -24,7 +24,7 @@ public struct Steps
     /// <summary>How far a body still hangs over after a throw.</summary>
     public float Bowed;
     /// <summary>The same while throwing: up again as the weapon comes back, and not before it.</summary>
-    public static float Bow(in Pose p) => 1 - Math.Clamp((p.Throw * 2 - 1.5f) / 0.5f, 0, 1) * (0.25f + 0.75f * (1 - p.Away));
+    public static float Bow(in Pose p) => 1 - Smooth(Math.Clamp((p.Throw * 2 - 1.5f) / 0.5f, 0, 1)) * (0.2f + 0.8f * (1 - p.Away));
 
     /// <summary>How far the body has sunk onto its knees to take a landing, in metres.</summary>
     public float Sunk;

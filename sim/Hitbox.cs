@@ -805,7 +805,7 @@ public static class Hitbox
                 Hip = Neck - Spine * Long;
                 Chest = Quaternion.Normalize(Between(was, Spine) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -0.7f * soft) * Chest);
             }
-            float dig = p.Throw > 0 ? 0 : Smooth((p.Away - 0.3f) / 0.7f) * (1 - Smooth(p.Steps.Thrown)) * up;
+            float dig = p.Throw > 0 ? 0 : Smooth((p.Away - 0.3f) / 0.7f) * (1 - Smooth(p.Steps.Thrown)) * (1 - Smooth(p.Steps.Bowed)) * up;
             if (dig > 0)
             {
                 // Changing weapons, the right shoulder goes down and back with the hand that reaches for the hip, over knees that give a little.
