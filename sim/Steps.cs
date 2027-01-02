@@ -243,9 +243,10 @@ public sealed class Walker
 
     // How far the hips of somebody with a rifle up are turned from where they look, in degrees to the left, for each of eight ways to go: ahead, then round by the left.
     // As recorded: tools/make_moves.py prints them.
+    // Except bent low to the left and back left, recorded at -75 and -55: a chest that stays on its aim cannot follow hips that far round, and the knees would point away from where they go.
     static readonly float[]
         Walking = [-40, 6, -52, -57, -38, 5, -52, -42], Running = [-37, 11, -59, -55, -25, 21, -67, -45],
-        Sprinting = [-1, 28, -59, -55, -25, 21, -67, -35], Crouching = [-27, 2, -75, -55, -29, 3, -74, -41];
+        Sprinting = [-1, 28, -59, -55, -25, 21, -67, -35], Crouching = [-27, 2, -42, -45, -29, 3, -74, -41];
     int _eighth;
 
     /// <summary>Where the hips face from the aim to go this way.</summary>
