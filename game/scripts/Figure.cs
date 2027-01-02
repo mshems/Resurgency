@@ -19,6 +19,8 @@ public partial class Figure : Node3D
     Spring _kick = new(30, 0.7f), _knock = new(15, 0.5f), _hurt = new(14, 0.65f);
     // Being hit: what the body still holds on to, and how far it has got there. It folds fast and comes up slowly.
     Vector3 _held, _bent;
+    Vector3 _shy, _ducked;            // where a round that went past close by has the head and shoulders go, and where they are
+    float _alert;                     // how long they stay there
     // A step to stay upright: how long ago it began, which foot, and where to.
     float _catch = 9;
     int _foot;
@@ -123,12 +125,25 @@ public partial class Figure : Node3D
     /// <summary>Where the middle of the body is, also after it falls.</summary>
     public Vector3 Middle => _body?.Fallen().Parts[2].Origin ?? Stands;
 
+    /// <summary>A round went past close by: head and shoulders go down and away from it before anybody has time to think, and come back up once it is quiet.</summary>
+    /// <param name="near">1 right beside the head, 0 too far off to matter.</param>
+    public void Passed(Vector3 away, float near)
+    {
+        if (near <= 0) return;
+        var aside = away with { Y = 0 };
+        var goes = (aside.LengthSquared() > 1e-6f ? aside.Normalized() * 0.022f : default) + new Vector3(0, -0.085f, 0);
+        // One after another they keep somebody down, but no further.
+        _shy = (_shy * 0.6f + goes * near).LimitLength(0.09f);
+        _alert = 0.16f + 0.2f * near;
+    }
+
     public void Fired(Kit kit)
     {
         _kick.Push(new(0.06f, 0, kit.Weapon.Recoil.KickBackM * 1.6f));
         _calm = 0;
         // Whoever shoots back has pulled themselves together.
         _held *= 0.7f;
+        _shy *= 0.7f;
         // The shoulder takes the shot, and the body rocks with a burst.
         _knock.Push(new Basis(Vector3.Up, _pose.Yaw) * new Vector3(GD.Randf() * 0.004f - 0.002f, 0.001f, 0.55f * kit.Weapon.Recoil.KickBackM));
         _bolt = 1;
@@ -315,6 +330,9 @@ public partial class Figure : Node3D
         _fell = pose.Grounded ? 0 : pose.Vault > 0 ? -pose.Velocity.Y : Mathf.Max(_fell, -pose.Velocity.Y);
         _knock.Step(dt);
         _hurt.Step(dt);
+        _alert -= dt;
+        if (_alert <= 0) _shy *= Mathf.Exp(-dt * 4);
+        _ducked = _ducked.Lerp(_shy, 1 - Mathf.Exp(-dt * (_alert > 0 ? 17 : 6)));
         _held *= Mathf.Exp(-dt * 2.1f);
         _bent = _bent.Lerp(_held, 1 - Mathf.Exp(-dt * 19));
         _catch += dt;
@@ -327,7 +345,7 @@ public partial class Figure : Node3D
         _stood = pose.Position.Y;
         _climb = pose.Grounded && _pose.Grounded && Mathf.Abs(stepped) is > 0.02f and < 0.5f ? Mathf.Clamp(_climb - stepped, -0.17f, 0.1f) : _climb;
         _climb *= Mathf.Exp(-dt * 13);
-        return ((_knock.At + (_gain * 0.005f).LimitLength(0.045f) + new Vector3(0, -0.075f * _sink, 0)).LimitLength(0.11f) + new Vector3(0, _climb, 0) + Pain.LimitLength(0.32f)).N();
+        return ((_knock.At + (_gain * 0.005f).LimitLength(0.045f) + new Vector3(0, -0.075f * _sink, 0)).LimitLength(0.11f) + new Vector3(0, _climb, 0) + _ducked + Pain.LimitLength(0.32f)).N();
     }
 
     Vector3 Pain => _hurt.At + _bent;
@@ -335,6 +353,7 @@ public partial class Figure : Node3D
     /// <summary>A pose with everything added that this figure feels: breath, rest, and the last hit. Rounds are tested against the same.</summary>
     public Pose Felt(Pose pose)
     {
+        pose.Duck = Mathf.Min(1, -_ducked.Y / 0.085f);
         (pose.Breath, pose.Ease, pose.Give, pose.Treads) = (_breath, _ease, _give, pose.Grounded ? _treads : default);
         // Hurt, the arms go slack for a moment: the muzzle drops and swings off with the body before it is brought back up.
         pose.Jolt = new(_kick.At.X - Mathf.Min(0.5f, Pain.Length() * 1.9f), Mathf.Clamp(Pain.X * 1.8f, -0.4f, 0.4f), _kick.At.Z);
