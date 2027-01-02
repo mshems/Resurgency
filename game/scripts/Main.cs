@@ -879,6 +879,7 @@ public partial class Main : Node3D
             {
                 entry = (new Figure(p.Id, kit, p.Team, p.Team != 0 && p.Team == _client.Me!.Team ? p.Name : "", Uniform(p.Team) ?? (p.Team == 1 && p.Id >= Protocol.FirstBot ? "4a6f8a" : null)), p.Loadout);
                 AddChild(entry.Figure);
+                entry.Figure.Ground = _world;
                 _figures[p.Id] = entry;
             }
             var pose = p.Track.At(_now);

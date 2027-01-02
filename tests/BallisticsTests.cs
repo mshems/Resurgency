@@ -462,6 +462,17 @@ public class BallisticsTests
         }
     }
 
+    /// <summary>On stairs each foot goes to its own step, and the leg bends or stretches for it.</summary>
+    [Theory, InlineData(0.18f, 0f), InlineData(0f, 0.18f), InlineData(-0.1f, 0f), InlineData(0.18f, -0.05f)]
+    public void FeetGoToTheStepsUnderThem(float right, float left)
+    {
+        var m = Rifleman.Movement;
+        var p = Going(_ => new(), 2).Last();
+        var (level, stairs) = (Hitbox.Parts(p, m), Hitbox.Parts(p with { Treads = new(right, left) }, m));
+        Assert.Equal(right, stairs[12].Centre.Y - level[12].Centre.Y, 0.03f);
+        Assert.Equal(left, stairs[15].Centre.Y - level[15].Centre.Y, 0.03f);
+    }
+
     /// <summary>Walking crouched, the trailing knee passes over the ground, not along it.</summary>
     [Theory, InlineData(1f, 0f), InlineData(-1f, 0f), InlineData(0f, 1f), InlineData(0f, -1f)]
     public void KneesStayClearOfTheGroundWalkingCrouched(float forward, float right)

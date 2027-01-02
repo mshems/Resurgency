@@ -38,6 +38,8 @@ public static class People
 
     /// <summary>The bone a pack hangs on: after the hit boxes and the two hands.</summary>
     public const int Pack = 18;
+    /// <summary>The short weapon in the holster on the right thigh, which is not there while it is in hand.</summary>
+    public const int Holstered = 19;
 
     /// <summary>A person as one skinned mesh, so a crowd stays cheap to draw. Bones are the hit boxes, in their usual order, then the right and left hand.</summary>
     public static Skeleton3D Person(int id, bool foe, Color team, Color? uniform, Armor armor, MovementStats m, Style style)
@@ -61,6 +63,7 @@ public static class People
             var skin = new Skin();
             for (int i = 0; i < rest.Length; i++) skin.AddBind(i, rest[i].AffineInverse());
             skin.AddBind(Pack, rest[1].AffineInverse());
+            skin.AddBind(Holstered, rest[10].AffineInverse());
             Made[key] = made = (s.Meshes(style, true).Single(), skin);
         }
         var bones = new Skeleton3D();
@@ -68,6 +71,8 @@ public static class People
         // What is carried on the back hangs from the chest and has a weight of its own.
         bones.AddBone("pack");
         bones.SetBoneRest(Pack, rest[1]);
+        bones.AddBone("holstered");
+        bones.SetBoneRest(Holstered, rest[10]);
         bones.AddChild(new MeshInstance3D { Mesh = made.Mesh, Skin = made.Skin, Skeleton = new NodePath(".."), CustomAabb = new(new(-2.2f, -0.4f, -2.2f), new(4.4f, 3, 4.4f)) });
         return bones;
     }
@@ -209,8 +214,9 @@ public static class People
                 // A holster low on the right thigh.
                 s.Box(F, new(0.086f, 0.05f, -0.01f), new(0.02f, 0.13f, 0.09f), dark.Lightened(0.05f), 0.007f);
                 s.Box(G, new(0.103f, 0.045f, -0.005f), new(0.03f, 0.15f, 0.06f), dark, 0.009f, 0, false, 0, new Basis(Vector3.Right, 0.12f));
-                s.Box(G, new(0.103f, 0.13f, 0.022f), new(0.026f, 0.07f, 0.04f), new("38383a"), 0.008f, 0, false, 0, new Basis(Vector3.Right, -0.25f));
                 foreach (float y in new[] { 0.085f, 0.01f }) Belt(s, F, y, 0.026f, dark, 0.003f, 0.14f);
+                s.Follow = _ => (Holstered, Holstered, 0);
+                s.Box(G, new(0.103f, 0.13f, 0.022f), new(0.026f, 0.07f, 0.04f), new("38383a"), 0.008f, 0, false, 0, new Basis(Vector3.Right, -0.25f));
                 break;
             case 11 or 14:
                 if (o.Foe) break;
