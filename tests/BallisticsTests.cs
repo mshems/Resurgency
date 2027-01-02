@@ -461,6 +461,36 @@ public class BallisticsTests
         foreach (int boot in new[] { 12, 15 }) Assert.True(Vector3.Distance(done[boot].Centre, start[boot].Centre) < 0.02f, $"boot {boot} ends {Vector3.Distance(done[boot].Centre, start[boot].Centre):0.00} m away");
     }
 
+    /// <summary>A toss goes back past the hip and through from below, never over the shoulder, from a right boot that stays where it is. Other players are told which of the two it is.</summary>
+    [Fact]
+    public void ATossComesFromBelow()
+    {
+        var m = Rifleman.Movement;
+        var still = Going(_ => new(), 2).Last();
+        var boot = Hitbox.Parts(still, m)[12].Centre;
+        float back = 0;
+        for (float t = 0.01f; t <= 1; t += 0.01f)
+        {
+            var p = still with { Throw = t, Away = 1, Toss = 1, Grenade = 1 };
+            var (palm, neck) = (Hitbox.Hands(p, m).Right.Palm, Hitbox.Parts(p, m)[1].Centre.Y + 0.25f);
+            Assert.True(palm.Y < neck + 0.03f, $"the hand is {palm.Y - neck:0.00} m above the shoulders at {t:0.00}");
+            if (t <= 0.5f) back = MathF.Max(back, palm.Z);
+            Assert.True(Vector3.Distance(Hitbox.Parts(p, m)[12].Centre with { Y = 0 }, boot with { Y = 0 }) < 0.06f, $"the right boot moves at {t:0.00}");
+        }
+        Assert.True(back > 0.3f, $"the hand goes back {back:0.00} m");
+        Assert.True(Hitbox.Hands(still with { Throw = Hitbox.LetsGo, Away = 1, Toss = 1 }, m).Right.Palm.Z < -0.4f);
+
+        // Aim is held for it, up to when the grenade goes.
+        foreach (bool aim in new[] { false, true })
+        {
+            var (arms, p) = (Arms.Fresh(Rifleman), PlayerState.Spawn(default, m));
+            for (float t = 0; t < 1.2f; t += 1 / 60f) Arms.Step(ref arms, new Command { Grenade = t < 0.8f ? 1 : 0, Aim = aim && t < 0.9f }, p, Rifleman, BoxWorld.Flat(), 1 / 60f);
+            var w = new LiteNetLib.Utils.NetDataWriter();
+            Resurgency.Net.Protocol.Put(w, Pose.Of(p, arms, 0, 0) with { Throw = 0.8f });
+            Assert.Equal(aim ? 1 : 0, Resurgency.Net.Protocol.GetPose(new LiteNetLib.Utils.NetDataReader(w.CopyData())).Toss, 2);
+        }
+    }
+
     /// <summary>Changing a magazine is not done with one forearm: the shoulders go with the hand that fetches it, smoothly and on still boots.</summary>
     [Theory, InlineData(false), InlineData(true)]
     public void AReloadTakesTheWholeBody(bool sidearm)
