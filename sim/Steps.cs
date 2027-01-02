@@ -21,6 +21,10 @@ public struct Steps
 
     /// <summary>1 to 0 while the right hand leaves the weapon it hung up to throw, for somebody who wants the other one straight after.</summary>
     public float Thrown;
+    /// <summary>How far a body still hangs over after a throw.</summary>
+    public float Bowed;
+    /// <summary>The same while throwing: up again as the weapon comes back, and not before it.</summary>
+    public static float Bow(in Pose p) => 1 - Math.Clamp((p.Throw * 2 - 1.6f) / 0.4f, 0, 1) * (0.25f + 0.75f * (1 - p.Away));
 
     /// <summary>How far the body has sunk onto its knees to take a landing, in metres.</summary>
     public float Sunk;
@@ -82,7 +86,7 @@ public struct Steps
     {
         Steps from = a.Steps, to = b.Steps;
         if (!from.Any || !to.Any) return t < 0.5f ? from : to;
-        var mixed = to with { Right = Vector3.Lerp(from.Right, to.Right, t), Left = Vector3.Lerp(from.Left, to.Left, t), Push = Vector2.Lerp(from.Push, to.Push, t), Late = Vector2.Lerp(from.Late, to.Late, t), RightTurn = float.Lerp(from.RightTurn, to.RightTurn, t), LeftTurn = float.Lerp(from.LeftTurn, to.LeftTurn, t), Thrown = float.Lerp(from.Thrown, to.Thrown, t), Sunk = float.Lerp(from.Sunk, to.Sunk, t) };
+        var mixed = to with { Bowed = float.Lerp(from.Bowed, to.Bowed, t), Right = Vector3.Lerp(from.Right, to.Right, t), Left = Vector3.Lerp(from.Left, to.Left, t), Push = Vector2.Lerp(from.Push, to.Push, t), Late = Vector2.Lerp(from.Late, to.Late, t), RightTurn = float.Lerp(from.RightTurn, to.RightTurn, t), LeftTurn = float.Lerp(from.LeftTurn, to.LeftTurn, t), Thrown = float.Lerp(from.Thrown, to.Thrown, t), Sunk = float.Lerp(from.Sunk, to.Sunk, t) };
         // Yaw is told from the view, which turns too.
         mixed.Yaw = from.Yaw + MathF.IEEERemainder(to.Yaw - from.Yaw, MathF.Tau) * t;
         // The same moment is a little earlier, and one that was not there before is only starting.
@@ -137,7 +141,7 @@ public sealed class Walker
     float _falling, _sinking;
     float _hips, _cycle, _look, _quiet, _spin, _stuck, _air, _fade = Fade, _tuckRight, _tuckLeft, _flown;
     Moves.Take? _jump;
-    bool _turning, _started, _low, _sinks;
+    bool _turning, _started, _low, _sinks, _rises;
     float _tall;                      // how tall the body was a moment ago
     float _rest;                      // how far the hips still have to go in a turn on the spot
     int _lead;                        // which foot goes first in one
@@ -161,12 +165,15 @@ public sealed class Walker
         _pace = going + (_pace - going) * MathF.Exp(-Catch * dt);
         _steps.Late = new(_pace.X - going.X, _pace.Z - going.Z);
         Soak(p, going, dt);
+        // Somebody who wants something else in the middle of it still takes this long. A throw that was called off leaves nothing.
+        _steps.Bowed = p.Throw > 0.5f ? Steps.Bow(p) : p.Throw > 0 ? 0 : MathF.Max(0, _steps.Bowed - dt / 0.6f);
         _steps.Thrown = p.Throw > 0 ? p.Sidearm ? 0 : Math.Clamp((p.Away - 0.45f) * 2, 0, 1) : MathF.Max(0, _steps.Thrown - dt / 0.2f);
 
         // Walking into a wall gets nobody anywhere, and looks like it.
         _stuck = speed < wanted.Length() * 0.3f ? _stuck + dt : 0;
         if (_stuck > 0.2f) wanted = going;
         bool moving = speed > 0.35f || wanted.LengthSquared() > 0.1f;
+        _rises = p.Height > _tall + 0.001f;
         _sinks = p.Height < _tall - 0.001f && p.Height < m.StandHeight - 0.02f;
         _tall = p.Height;
         TurnHips(p, going, wanted, moving, dt);
@@ -258,13 +265,13 @@ public sealed class Walker
         }
         else
         {
-            if (off is > TwistLeft or < -Twist && !_turning) (_turning, _lead) = (true, off > 0 ? 1 : -1);
+            if ((off is > TwistLeft or < -Twist || _rises && MathF.Abs(off) > 0.2f) && !_turning) (_turning, _lead) = (true, off > 0 ? 1 : -1);
             if (MathF.Abs(off) < 0.06f) _turning = false;
             target = _turning ? aim + Bladed : _hips;
         }
         // A spring without swing: quick when moving, at the pace of a few steps when turning on the spot.
-        // Dropping onto a knee in the middle of a turn, they come round with the drop.
-        float k = moving ? 11 : _sinks ? 16 : 5.5f, x = MathF.IEEERemainder(_hips - target, MathF.Tau), decay = MathF.Exp(-k * dt), j = _spin + k * x;
+        // Dropping onto a knee or getting up off it in the middle of a turn, they come round with that.
+        float k = moving ? 11 : _sinks ? 16 : _rises ? 22 : 5.5f, x = MathF.IEEERemainder(_hips - target, MathF.Tau), decay = MathF.Exp(-k * dt), j = _spin + k * x;
         _hips = target + (x + j * dt) * decay;
         _spin = (_spin - j * k * dt) * decay;
         // Nobody's back twists further than this.
@@ -417,7 +424,7 @@ public sealed class Walker
         if (foot.Step > 0)
         {
             // Setting a foot right: up, round the body and down where the stance will want it once the hips are there too.
-            foot.Step = MathF.Max(0, foot.Step - dt / (_turning ? 0.36f : 0.29f));
+            foot.Step = MathF.Max(0, foot.Step - dt / (_rises ? 0.24f : _turning ? 0.36f : 0.29f));
             float t = 1 - foot.Step, over = t * t * (3 - 2 * t), from = MathF.IEEERemainder(foot.Faces - _hips, MathF.Tau);
             // A turn that starts half way through a step bends it, without a jump.
             foot.Aims += MathF.IEEERemainder(_hips + _rest - foot.Aims, MathF.Tau) * (1 - MathF.Exp(-(14 + 30 * t) * dt));

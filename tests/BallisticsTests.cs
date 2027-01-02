@@ -508,6 +508,138 @@ public class BallisticsTests
         Assert.True(Rolled(still with { Reload = 0.36f }) - flat < -0.15f);
     }
 
+    /// <summary>Everything the legs and back remember reaches the other players: one that stays behind is a movement nobody else sees, and a body that is hit where it is not.</summary>
+    [Fact]
+    public void AllThatABodyRemembersIsSent()
+    {
+        foreach (var field in typeof(Steps).GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic))
+        {
+            object steps = new Steps();
+            field.SetValue(steps, field.FieldType == typeof(Vector3) ? new Vector3(0.2f) : field.FieldType == typeof(Vector2) ? new Vector2(0.2f) : 0.2f + (field.Name is "First" or "Second" or "Third" ? 3 : 0));
+            var w = new LiteNetLib.Utils.NetDataWriter();
+            Resurgency.Net.Protocol.Put(w, new Pose { Height = 1.75f, Steps = (Steps)steps });
+            object back = Resurgency.Net.Protocol.GetPose(new LiteNetLib.Utils.NetDataReader(w.CopyData())).Steps;
+            float Off(object a, object b) => a switch { Vector3 v => Vector3.Distance(v, (Vector3)b), Vector2 v => Vector2.Distance(v, (Vector2)b), _ => MathF.Abs((float)a - (float)b) };
+            Assert.True(Off(field.GetValue(steps)!, field.GetValue(back)!) < 0.08f, $"{field.Name} is not sent: {field.GetValue(back)} instead of {field.GetValue(steps)}");
+        }
+    }
+
+    /// <summary>With nothing going on, people look about and stand on one leg and then the other, slowly and on boots that stay put. Aiming, they hold still.</summary>
+    [Fact]
+    public void PeopleStandingAboutAreNotStatues()
+    {
+        var m = Rifleman.Movement;
+        var stands = Going(_ => new(), 3).Last();
+        (float Hips, float Looks, float Boots, float Fastest) Over(Pose pose)
+        {
+            var (hips, looks, boots, fastest) = (new List<float>(), new List<float>(), 0f, 0f);
+            Part[]? first = null, last = null;
+            for (float t = 0; t < 40; t += 1 / 60f)
+            {
+                var parts = Hitbox.Parts(pose with { Breath = 1 + t * 1.6f }, m);
+                hips.Add(parts[3].Centre.X);
+                var way = Vector3.Transform(-Vector3.UnitZ, parts[0].Turn);
+                looks.Add(MathF.Atan2(way.X, -way.Z));
+                first ??= parts;
+                foreach (int boot in new[] { 12, 15 }) boots = MathF.Max(boots, Vector3.Distance(parts[boot].Centre, first[boot].Centre));
+                if (last is not null) for (int i = 0; i < 16; i++) fastest = MathF.Max(fastest, Vector3.Distance(parts[i].Centre, last[i].Centre) * 60);
+                last = parts;
+            }
+            return (hips.Max() - hips.Min(), looks.Max() - looks.Min(), boots, fastest);
+        }
+        var idle = Over(stands with { Ease = 1 });
+        Assert.InRange(idle.Hips, 0.05f, 0.2f);
+        Assert.InRange(idle.Looks, 0.6f, 2);
+        Assert.True(idle.Boots < 0.01f, $"boots move {idle.Boots:0.000} m");
+        Assert.True(idle.Fastest < 0.25f, $"{idle.Fastest:0.00} m/s");
+        var aims = Over(stands with { Aim = 1 });
+        Assert.True(aims.Hips < 0.06f && aims.Looks < 0.1f, $"aiming: hips {aims.Hips:0.000} m, head {aims.Looks:0.00}");
+    }
+
+    /// <summary>A round close by has people tuck their heads in, with both hands still on the weapon and both feet where they were.</summary>
+    [Theory, InlineData(Stance.Stand, false), InlineData(Stance.Stand, true), InlineData(Stance.Crouch, true), InlineData(Stance.Prone, false)]
+    public void ARoundCloseByHasPeopleDuck(Stance stance, bool aim)
+    {
+        var m = Rifleman.Movement;
+        var still = Going(_ => new() { Stance = stance, Aim = aim }, 3).Last();
+        var ducks = still with { Duck = 1, Give = new(0, -0.085f, 0) };
+        var (before, after) = (Hitbox.Parts(still, m), Hitbox.Parts(ducks, m));
+        Assert.InRange(before[0].Centre.Y - after[0].Centre.Y, 0.03f, 0.2f);
+        foreach (int boot in new[] { 12, 15 }) Assert.True(Vector3.Distance(before[boot].Centre, after[boot].Centre) < 0.03f);
+        var (gun, turn) = Hitbox.Weapon(still, m);
+        var (gun2, turn2) = Hitbox.Weapon(ducks, m);
+        float Off(Vector3 a, Vector3 b) => Vector3.Distance(Vector3.Transform(a - gun, Quaternion.Conjugate(turn)), Vector3.Transform(b - gun2, Quaternion.Conjugate(turn2)));
+        Assert.True(Off(Hitbox.Hands(still, m).Right.Palm, Hitbox.Hands(ducks, m).Right.Palm) < 0.02f);
+        Assert.True(Off(Hitbox.Hands(still, m).Left.Palm, Hitbox.Hands(ducks, m).Left.Palm) < 0.02f);
+    }
+
+    /// <summary>After a throw, the body comes back up while the weapon does. It does not snap upright the moment the grenade is gone.</summary>
+    [Theory, InlineData(Stance.Stand), InlineData(Stance.Crouch)]
+    public void AThrowerComesBackUpSlowly(Stance stance)
+    {
+        var m = Rifleman.Movement;
+        foreach (int then in new[] { 0, 2 })
+        {
+            var (s, world, arms, walker) = (PlayerState.Spawn(default, m), BoxWorld.Flat(), Arms.Fresh(Rifleman), new Walker());
+            const float dt = 1 / 60f;
+            Quaternion? last = null;
+            float most = 0;
+            bool threw = false;
+            for (float t = 0; t < 5; t += dt)
+            {
+                // Straight after the throw, some want the other weapon.
+                var c = new Command { Stance = stance, Grenade = t > 2 && t < 2.8f ? 1 : 0, Weapon = threw && t > 3.2f && t < 3.3f ? then : 0 };
+                Movement.Step(ref s, c, m, Rifleman.CarriedKg, world, dt);
+                Arms.Step(ref arms, c, s, Rifleman, world, dt);
+                var p = Pose.Of(s, arms, 0, 0);
+                walker.Step(ref p, s.Wish, m, dt);
+                threw |= p.Throw > 0.8f;
+                var chest = Hitbox.Parts(p, m)[1].Turn;
+                if (threw && last is { } was) most = MathF.Max(most, 2 * MathF.Acos(MathF.Min(1, MathF.Abs(Quaternion.Dot(was, chest)))) * 180 / MathF.PI);
+                last = chest;
+            }
+            Assert.True(threw);
+            Assert.True(most < 5, $"{most:0.0} degrees in a tick, weapon {then}");
+        }
+    }
+
+    /// <summary>Lying down, somebody who looks up arches their back. The neck alone cannot do it: it is bent back already.</summary>
+    [Theory, InlineData(0.4f), InlineData(0.9f), InlineData(1.5f)]
+    public void LookingUpLyingDownTakesTheBack(float pitch)
+    {
+        var m = Rifleman.Movement;
+        var p = Going(_ => new() { Stance = Stance.Prone, Aim = true }, 3).Last() with { Pitch = pitch };
+        var parts = Hitbox.Parts(p, m);
+        float neck = 2 * MathF.Acos(MathF.Min(1, MathF.Abs(Quaternion.Dot(parts[0].Turn, parts[1].Turn)))) * 180 / MathF.PI;
+        Assert.True(neck < 80, $"{neck:0} degrees");
+    }
+
+    /// <summary>Getting up in the middle of a turn, the hips come along, and no knee points far off to the side.</summary>
+    [Theory, InlineData(-1.5f), InlineData(0.8f), InlineData(1.2f), InlineData(1.5f)]
+    public void GettingUpInATurnTakesTheHipsAlong(float turn)
+    {
+        var m = Rifleman.Movement;
+        for (float wait = -0.3f; wait < 0.25f; wait += 0.1f)
+        {
+            float rises = 2 + MathF.Abs(turn) / 4 + wait;
+            float Yaw(float t) => MathF.CopySign(MathF.Min(MathF.Abs(turn), MathF.Max(0, t - 2) * 4), turn);
+            int i = 0;
+            foreach (var p in Going(t => new() { Aim = true, Yaw = Yaw(t), Stance = t > rises ? Stance.Stand : Stance.Crouch }, 4))
+            {
+                if (++i / 60f < rises) continue;
+                var parts = Hitbox.Parts(p, m);
+                var aim = new Vector3(-MathF.Sin(p.Yaw), 0, -MathF.Cos(p.Yaw));
+                foreach (int thigh in new[] { 10, 13 })
+                {
+                    var way = Vector3.Transform(-Vector3.UnitY, parts[thigh].Turn) with { Y = 0 };
+                    if (way.Length() < 0.45f) continue;
+                    float off = MathF.Acos(Math.Clamp(Vector3.Dot(Vector3.Normalize(way), aim), -1, 1)) * 180 / MathF.PI;
+                    Assert.True(off < 108, $"{off:0} degrees off the aim, {i / 60f - rises:0.00} s into it, {wait:0.0} s after a turn");
+                }
+            }
+        }
+    }
+
     /// <summary>A weapon that kicks or is knocked aside takes both hands along. It does not slide through them.</summary>
     [Theory, InlineData(0.12f, 0f, 0.06f), InlineData(-0.3f, 0.3f, 0f)]
     public void HandsGoWithAWeaponThatKicks(float up, float aside, float back)

@@ -510,6 +510,9 @@ public partial class Main : Node3D
 
     void Shake(Vector3 at, BlastStats blast)
     {
+        // Everybody near enough to feel it ducks, whoever threw it. Further off than that it is only loud.
+        foreach (var (figure, _) in _figures.Values)
+            figure.Passed(figure.Middle - at, Mathf.Clamp(1.5f - figure.Middle.DistanceTo(at) / (blast.RadiusM * 1.5f), 0, 1), 0.5f);
         var near = 1 - Mathf.Clamp(_camera.GlobalPosition.DistanceTo(at) / (blast.RadiusM * 2.2f), 0, 1);
         if (!Playing) return;
         _sounds.Stun(at, blast.RadiusM);
@@ -791,6 +794,7 @@ public partial class Main : Node3D
                 if (mine && _client.Players.TryGetValue((byte)b.Id, out var victim)) _client.SendHit(victim.Id, victim.Life, b.Zone, b.Speed, round.Kit.Weapon.Sidearm ? 1 : 0);
             });
             Trail(round.Position.G(), 0);
+            Alarm(round, from, others);
             if (!mine) { NearMiss(round, from); _sounds.Flew(round, start); }
             if (round.Done) { mesh.QueueFree(); _rounds.RemoveAt(i); continue; }
             if (round.Travelled > 6)
@@ -798,6 +802,21 @@ public partial class Main : Node3D
                 mesh.Visible = true;
                 mesh.LookAtFromPosition(round.Position.G(), (round.Position + round.Velocity).G());
             }
+        }
+    }
+
+    /// <summary>Others duck from an enemy round that goes past close by. Hits are tested against bodies as they are drawn here, so nobody is hit where they no longer are.</summary>
+    void Alarm(Round round, int from, List<Body> others)
+    {
+        if (!round.Lead) return;
+        int team = _client!.Players.TryGetValue((byte)from, out var who) ? who.Team : 0;
+        float near = _client.Rules!.Body.Suppression.NearM;
+        foreach (var b in others)
+        {
+            if (b.Id == _client.Me!.Id || !_figures.TryGetValue((byte)b.Id, out var shown)) continue;
+            if (team != 0 && _client.Players.TryGetValue((byte)b.Id, out var it) && it.Team == team) continue;
+            var head = b.Pose.Position + new Num.Vector3(0, b.Pose.Height - 0.12f, 0);
+            if (round.Passed(b.Id, head, near) is { } distance) shown.Figure.Passed((head - round.Position).G(), 1 - 0.7f * distance / near);
         }
     }
 
