@@ -426,23 +426,39 @@ public class BallisticsTests
         }
     }
 
-    /// <summary>A throw takes the whole body: the weight goes back, then forward after the grenade, on boots that stay where they are.</summary>
+    /// <summary>A throw comes from the ground up: a step back, a stride ahead, and then hips, chest and hand one after another, with the hand over the top as the grenade leaves it. Both boots end up where they were.</summary>
     [Fact]
     public void AThrowTakesTheWholeBody()
     {
         var m = Rifleman.Movement;
-        var (chest, boot) = (new List<float>(), new List<Vector3>());
         var still = Going(_ => new(), 2).Last();
-        for (float t = 0; t <= 1; t += 0.05f)
+        var start = Hitbox.Parts(still, m);
+        static float Left(Quaternion turn) { var f = Vector3.Transform(-Vector3.UnitZ, turn); return MathF.Atan2(-f.X, -f.Z); }
+        Pose At(float t, float away = 1) => still with { Throw = t, Away = away };
+        var held = Hitbox.Parts(At(0.5f), m);
+        Assert.True(held[1].Centre.Z - start[1].Centre.Z > 0.1f, $"winding up, the chest goes back {held[1].Centre.Z - start[1].Centre.Z:0.00} m");
+        Assert.True(held[12].Centre.Z - start[12].Centre.Z > 0.12f, $"the right boot steps back {held[12].Centre.Z - start[12].Centre.Z:0.00} m");
+        Assert.True(start[15].Centre.Z - held[15].Centre.Z > 0.12f, $"the left boot strides out {start[15].Centre.Z - held[15].Centre.Z:0.00} m");
+        Assert.True(Left(held[1].Turn) < -1.1f, $"the chest turns to {Left(held[1].Turn):0.00}");
+
+        // Each passes half way after the one before it.
+        float Half(Func<Pose, float> what)
         {
-            var p = still with { Throw = t, Away = t > 0 ? 1 : 0 };
-            var parts = Hitbox.Parts(p, m);
-            chest.Add(parts[1].Centre.Z - p.Position.Z);
-            boot.Add(parts[15].Centre);
+            float from = what(At(0.5f)), to = what(At(0.8f));
+            for (float t = 0.5f; t < 0.8f; t += 0.002f) if (MathF.Abs(what(At(t)) - from) > MathF.Abs(to - from) / 2) return t;
+            return 1;
         }
-        Assert.True(chest.Max() - chest[0] > 0.06f, $"leans back {chest.Max() - chest[0]:0.00} m");
-        Assert.True(chest[0] - chest.Min() > 0.08f, $"goes {chest[0] - chest.Min():0.00} m forward");
-        Assert.True(boot.Max(b => Vector3.Distance(b, boot[0])) < 0.05f, $"front boot moves {boot.Max(b => Vector3.Distance(b, boot[0])):0.00} m");
+        float hips = Half(p => Left(Hitbox.Parts(p, m)[3].Turn)), chest = Half(p => Left(Hitbox.Parts(p, m)[1].Turn)), hand = Half(p => Hitbox.Parts(p, m)[1] is var c ? Vector3.Transform(Hitbox.Hands(p, m).Right.Palm - c.Centre, Quaternion.Conjugate(c.Turn)).Z : 0);
+        Assert.True(hips + 0.01f < chest && chest < hand, $"hips at {hips:0.00}, chest at {chest:0.00}, hand at {hand:0.00}");
+
+        var (palm, head) = (Hitbox.Hands(At(Hitbox.LetsGo), m).Right.Palm, Hitbox.Parts(At(Hitbox.LetsGo), m)[0].Centre);
+        Assert.True(palm.Y > head.Y + 0.1f && palm.Z < head.Z, $"it leaves the hand {palm.Y - head.Y:0.00} m above the head and {head.Z - palm.Z:0.00} m ahead of it");
+
+        var after = Hitbox.Parts(At(0.95f), m);
+        Assert.True(start[1].Centre.Z - after[1].Centre.Z > 0.15f, $"the chest follows through {start[1].Centre.Z - after[1].Centre.Z:0.00} m");
+        Assert.True(held[12].Centre.Z - after[12].Centre.Z > 0.3f, $"the right boot comes through {held[12].Centre.Z - after[12].Centre.Z:0.00} m");
+        var done = Hitbox.Parts(At(1, 0), m);
+        foreach (int boot in new[] { 12, 15 }) Assert.True(Vector3.Distance(done[boot].Centre, start[boot].Centre) < 0.02f, $"boot {boot} ends {Vector3.Distance(done[boot].Centre, start[boot].Centre):0.00} m away");
     }
 
     /// <summary>Changing a magazine is not done with one forearm: the shoulders go with the hand that fetches it, smoothly and on still boots.</summary>
@@ -599,13 +615,14 @@ public class BallisticsTests
                 Arms.Step(ref arms, c, s, Rifleman, world, dt);
                 var p = Pose.Of(s, arms, 0, 0);
                 walker.Step(ref p, s.Wish, m, dt);
-                threw |= p.Throw > 0.8f;
+                // From where the swing has run out.
+                threw |= p.Throw > 0.88f;
                 var chest = Hitbox.Parts(p, m)[1].Turn;
                 if (threw && last is { } was) most = MathF.Max(most, 2 * MathF.Acos(MathF.Min(1, MathF.Abs(Quaternion.Dot(was, chest)))) * 180 / MathF.PI);
                 last = chest;
             }
             Assert.True(threw);
-            Assert.True(most < 5, $"{most:0.0} degrees in a tick, weapon {then}");
+            Assert.True(most < 4, $"{most:0.0} degrees in a tick, weapon {then}");
         }
     }
 

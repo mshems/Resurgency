@@ -476,6 +476,8 @@ public partial class Gallery(Main game) : Node
             plays = (AnimationPlayer)twin.FindChild("AnimationPlayer", true, false);
             foreach (var name in plays.GetAnimationList()) if (name.Contains("Loop")) plays.GetAnimation(name).LoopMode = Animation.LoopModeEnum.Linear;
         }
+        var thrown = new Thrown { HandOf = _ => figure.Holding };
+        place.AddChild(thrown);
         for (float t = 0; t < acts[^1].Until; t += dt)
         {
             var c = acts.First(a => t < a.Until).Does;
@@ -486,7 +488,10 @@ public partial class Gallery(Main game) : Node
             for (int k = 0; k < 2; k++)
             {
                 Movement.Step(ref state, c, m, 12, world, dt / 2);
-                if (Arms.Step(ref arms, c, state, kit, world, dt / 2).Fired) figure.Fired(kit);
+                var did = Arms.Step(ref arms, c, state, kit, world, dt / 2);
+                if (did.Fired) figure.Fired(kit);
+                if (did.Thrown > 0) thrown.Show(new(0, (byte)did.Thrown, kit.Grenades[did.Thrown - 1].Id, did.ThrowFrom, did.ThrowVelocity), kit.Grenades[did.Thrown - 1].Stats);
+                thrown.Fly(world, dt / 2);
                 pose = Pose.Of(state, arms, c.Yaw, c.Pitch);
                 walker.Step(ref pose, state.Wish, m, dt / 2);
                 // Shown every tick, as it is in the game: what only lasts one would be missed.
