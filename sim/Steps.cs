@@ -146,6 +146,7 @@ public sealed class Walker
     float _rest;                      // how far the hips still have to go in a turn on the spot
     int _lead;                        // which foot goes first in one
     Vector3 _was, _went, _pace, _meant;
+    float _stood = 9;                 // how long since they last went anywhere
     bool _sets;                       // off, and has not taken a step yet
     float _first;                     // how long the first step still has
     Vector2 _push;
@@ -192,6 +193,7 @@ public sealed class Walker
         // The first step is seen through, unless they think better of it: another recording half way has the other foot in the air, and the step would hang between the two.
         if (_first > 0 && ((_first -= dt) <= 0 || Vector3.DistanceSquared(wanted, _meant) > 1)) (_first, _look) = (0, 0);
         _moves = moving;
+        _stood = moving ? 0 : _stood + dt;
         if (_look <= 0 && free && _jump is null) { _look = Look; Choose(going, wanted, moving, low, p.Grounded && p.Vault <= 0 && wanted.LengthSquared() > 0.1f); }
 
         float bent = Math.Clamp((m.StandHeight - p.Height) / (m.StandHeight - m.CrouchHeight), 0, 1);
@@ -502,8 +504,10 @@ public sealed class Walker
         // Turning round on the spot is done in steps, one foot and then the other, rather than by twisting the legs until the turn is over.
         // The foot on the outside goes first, as people do, and the other once it is down.
         bool Behind(in Foot f) => MathF.Abs(MathF.IEEERemainder(f.Faces - _hips - _rest, MathF.Tau)) > 0.35f;
-        bool turns = _turning && speed < 0.3f && Behind(foot) && (side == _lead || !Behind(other));
+        bool turns = _turning && speed < 0.3f && Behind(foot) && (side == _lead || !Behind(other)) && (_stood > 0.5f || off.Length() > 0.15f || (other.Off with { Y = 0 }).Length() < 0.15f);
+        // A foot that was left far off when they stopped goes first, and does not wait for the hips to finish turning: they would stand there with both boots on one spot.
+        bool astray = _stood < 0.5f && speed < 0.3f && _turning && off.Length() > 0.15f;
         // Pulling up, the feet come straight into the stance; small things are set right once all is quiet.
-        if ((turns || _quiet > (off.Length() > 0.15f ? 0 : 0.1f) && (off.Length() > (p.Height < Between(m) ? 0.15f : 0.1f) || MathF.Abs(foot.Turn) > 0.12f)) && other.Step <= 0) (foot.Step, foot.Aims) = (1, _hips + _rest);
+        if ((turns || astray || _quiet > (off.Length() > 0.15f ? 0 : 0.1f) && (off.Length() > (p.Height < Between(m) ? 0.15f : 0.1f) || MathF.Abs(foot.Turn) > 0.12f)) && other.Step <= 0) (foot.Step, foot.Aims) = (1, _hips + _rest);
     }
 }
