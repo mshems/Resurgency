@@ -399,6 +399,33 @@ public class BallisticsTests
         }
     }
 
+    /// <summary>Kneeling just after turning to aim somewhere else, a knee goes down more or less forward. It does not fly out behind and come round.</summary>
+    [Theory, InlineData(-1.5f), InlineData(0f), InlineData(0.8f), InlineData(1.2f), InlineData(1.5f)]
+    public void KneelingAfterATurnDropsTheKnee(float turn)
+    {
+        var m = Rifleman.Movement;
+        for (float wait = -0.2f; wait < 0.25f; wait += 0.1f)
+        {
+            float sinks = 2 + MathF.Abs(turn) / 4 + wait;
+            float Yaw(float t) => MathF.CopySign(MathF.Min(MathF.Abs(turn), MathF.Max(0, t - 2) * 4), turn);
+            int i = 0;
+            foreach (var p in Going(t => new() { Aim = true, Yaw = Yaw(t), Stance = t > sinks ? Stance.Crouch : Stance.Stand }, 4))
+            {
+                // The first moments have legs that are still straight.
+                if (++i / 60f < sinks + 0.14f) continue;
+                var parts = Hitbox.Parts(p, m);
+                var aim = new Vector3(-MathF.Sin(p.Yaw), 0, -MathF.Cos(p.Yaw));
+                foreach (int thigh in new[] { 10, 13 })
+                {
+                    var way = Vector3.Transform(-Vector3.UnitY, parts[thigh].Turn) with { Y = 0 };
+                    if (way.Length() < 0.45f) continue;
+                    float off = MathF.Acos(Math.Clamp(Vector3.Dot(Vector3.Normalize(way), aim), -1, 1)) * 180 / MathF.PI;
+                    Assert.True(off < 108, $"{off:0} degrees off the aim, {i / 60f - sinks:0.00} s into it, {wait:0.0} s after a turn");
+                }
+            }
+        }
+    }
+
     /// <summary>An ankle folds about 35 degrees from square. Past that the heel comes up, however low somebody walks.</summary>
     [Theory, InlineData(Stance.Stand, false), InlineData(Stance.Stand, true), InlineData(Stance.Crouch, false)]
     public void AnklesAreNotFoldedFlat(Stance stance, bool sprint)

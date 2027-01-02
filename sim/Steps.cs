@@ -133,7 +133,8 @@ public sealed class Walker
     Foot _right, _left;
     float _hips, _cycle, _look, _quiet, _spin, _stuck, _air, _fade = Fade, _tuckRight, _tuckLeft, _flown;
     Moves.Take? _jump;
-    bool _turning, _started;
+    bool _turning, _started, _low, _sinks;
+    float _tall;                      // how tall the body was a moment ago
     float _rest;                      // how far the hips still have to go in a turn on the spot
     int _lead;                        // which foot goes first in one
     Vector3 _was, _went, _pace;
@@ -148,7 +149,7 @@ public sealed class Walker
         {
             (_steps, _right, _left, _started) = (new() { First = (p.Height < Between(m) ? Moves.Kneel : Moves.Ready).From + 0.001f }, default, default, true);
             (_hips, _cycle, _look, _spin, _turning, _air, _jump, _tuckRight, _tuckLeft) = (p.Yaw + Bladed, p.Stride, 0, 0, false, 0, null, 0, 0);
-            (_went, _pace, _push) = (going, going, default);
+            (_went, _pace, _push, _tall, _low) = (going, going, default, p.Height, p.Height < Between(m));
         }
         _was = p.Position;
         if (dt <= 0) { Write(ref p); return; }
@@ -161,12 +162,17 @@ public sealed class Walker
         _stuck = speed < wanted.Length() * 0.3f ? _stuck + dt : 0;
         if (_stuck > 0.2f) wanted = going;
         bool moving = speed > 0.35f || wanted.LengthSquared() > 0.1f;
+        _sinks = p.Height < _tall - 0.001f && p.Height < m.StandHeight - 0.02f;
+        _tall = p.Height;
         TurnHips(p, going, wanted, moving, dt);
         Play(speed, Movement.Ahead(going, p.Yaw), p.Grounded ? 0 : _air, dt);
         Fly(p, m, going, dt);
         _look -= dt;
         bool free = _steps.Second <= 0 || _steps.SecondShare >= 1 || _steps.Third <= 0;
-        if (_look <= 0 && free && _jump is null) { _look = Look; Choose(going, wanted, moving, p.Height < Between(m)); }
+        // On the way down from standing still the legs go low from the start: standing ones would bend their knees wide and only then gather them in.
+        bool low = p.Height < Between(m) || _sinks && speed < 1;
+        if (low != _low) (_low, _look) = (low, 0);
+        if (_look <= 0 && free && _jump is null) { _look = Look; Choose(going, wanted, moving, low); }
 
         float bent = Math.Clamp((m.StandHeight - p.Height) / (m.StandHeight - m.CrouchHeight), 0, 1);
         if (p.Grounded) _cycle += Movement.StrideRate(speed, Movement.Ahead(going, p.Yaw)) * dt;
@@ -237,7 +243,8 @@ public sealed class Walker
             target = _turning ? aim + Bladed : _hips;
         }
         // A spring without swing: quick when moving, at the pace of a few steps when turning on the spot.
-        float k = moving ? 11 : 5.5f, x = MathF.IEEERemainder(_hips - target, MathF.Tau), decay = MathF.Exp(-k * dt), j = _spin + k * x;
+        // Dropping onto a knee in the middle of a turn, they come round with the drop.
+        float k = moving ? 11 : _sinks ? 16 : 5.5f, x = MathF.IEEERemainder(_hips - target, MathF.Tau), decay = MathF.Exp(-k * dt), j = _spin + k * x;
         _hips = target + (x + j * dt) * decay;
         _spin = (_spin - j * k * dt) * decay;
         // Nobody's back twists further than this.
