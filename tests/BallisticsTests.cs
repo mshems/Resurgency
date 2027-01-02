@@ -508,6 +508,25 @@ public class BallisticsTests
         Assert.True(Rolled(still with { Reload = 0.36f }) - flat < -0.15f);
     }
 
+    /// <summary>A weapon that kicks or is knocked aside takes both hands along. It does not slide through them.</summary>
+    [Theory, InlineData(0.12f, 0f, 0.06f), InlineData(-0.3f, 0.3f, 0f)]
+    public void HandsGoWithAWeaponThatKicks(float up, float aside, float back)
+    {
+        var m = Rifleman.Movement;
+        var still = Going(_ => new() { Aim = true }, 2).Last();
+        (Vector3 Right, Vector3 Left) Grips(Pose p)
+        {
+            var (at, turn) = Hitbox.Weapon(p, m);
+            var (right, left) = Hitbox.Hands(p, m);
+            return (Vector3.Transform(right.Palm - at, Quaternion.Conjugate(turn)), Vector3.Transform(left.Palm - at, Quaternion.Conjugate(turn)));
+        }
+        var jolted = still with { Jolt = new(up, aside, back) };
+        var (before, after) = (Grips(still), Grips(jolted));
+        Assert.True(Vector3.Distance(Hitbox.Hands(still, m).Right.Palm, Hitbox.Hands(jolted, m).Right.Palm) > 0.02f);
+        Assert.True(Vector3.Distance(before.Right, after.Right) < 0.01f, $"right {Vector3.Distance(before.Right, after.Right):0.000}");
+        Assert.True(Vector3.Distance(before.Left, after.Left) < 0.02f, $"left {Vector3.Distance(before.Left, after.Left):0.000}");
+    }
+
     /// <summary>An ankle folds about 35 degrees from square. Past that the heel comes up, however low somebody walks.</summary>
     [Theory, InlineData(Stance.Stand, false), InlineData(Stance.Stand, true), InlineData(Stance.Crouch, false)]
     public void AnklesAreNotFoldedFlat(Stance stance, bool sprint)
