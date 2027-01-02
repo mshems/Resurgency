@@ -239,12 +239,13 @@ public partial class Gallery(Main game) : Node
         }
     }
 
-    /// <summary>A player's own view through the real rules: drawing, aiming, firing, reloading, running, landing and switching. Film it at 60 frames a second, or at 30 with --half.</summary>
+    /// <summary>A player's own view through the real rules: drawing, aiming, firing, reloading, running, landing and switching. Film it at 60 frames a second, or at 30 with --half. For a quick look, --every 4 draws one tick in four and --scale 0.4 draws it coarsely.</summary>
     async Task Handling(Camera3D eye, Node3D place, GunView gun, Kit kit, Func<Task> frame)
     {
         const float dt = 1 / 60f;
-        bool bare = OS.GetCmdlineUserArgs().Contains("--bare"), half = OS.GetCmdlineUserArgs().Contains("--half");
-        int ticks = 0;
+        bool bare = OS.GetCmdlineUserArgs().Contains("--bare");
+        int ticks = 0, every = int.Parse(OS.GetCmdlineUserArgs().SkipWhile(a => a != "--every").Skip(1).FirstOrDefault(OS.GetCmdlineUserArgs().Contains("--half") ? "2" : "1"));
+        GetViewport().Scaling3DScale = float.Parse(OS.GetCmdlineUserArgs().SkipWhile(a => a != "--scale").Skip(1).FirstOrDefault("1"));
         var world = BoxWorld.Flat();
         (float Until, Command Does)[] acts =
         [
@@ -254,6 +255,7 @@ public partial class Gallery(Main game) : Node
             (25, new()), (26, new() { Grenade = 1 }), (27.3f, new()), (28.2f, new() { Grenade = 2, Aim = true }), (29.4f, new()),
             (30, new()), (31.4f, new() { Stance = Stance.Prone }), (33.6f, new() { Stance = Stance.Prone, Forward = 1 }), (34.6f, new() { Stance = Stance.Prone, Aim = true }), (36, new()), (36.05f, new() { Reload = true }), (36.1f + kit.Weapon.ReloadTimeS, new()),
         ];
+        gun.Ground = world;
         bool over = OS.GetCmdlineUserArgs().Contains("--vault");
         bool pistol = OS.GetCmdlineUserArgs().Contains("--sidearm");
         if (pistol) acts = [(1.6f, new() { Weapon = 2 }), (1.8f, new() { Weapon = 2, Reload = true }), (5, new() { Weapon = 2 }), (5.2f, new() { Weapon = 2, Reload = true }), (8, new() { Weapon = 2 })];
@@ -261,6 +263,21 @@ public partial class Gallery(Main game) : Node
         if (OS.GetCmdlineUserArgs().Contains("--stances")) acts = [(1, new()), (1.9f, new() { Stance = Stance.Crouch }), (2.7f, new()), (3.4f, new() { Lean = 1 }), (4, new()), (4.7f, new() { Lean = -1 }), (5.2f, new()), (5.8f, new() { Aim = true }), (6.5f, new() { Aim = true, Lean = 1 }), (7.2f, new() { Aim = true, Lean = -1 }), (7.8f, new() { Aim = true }), (8.3f, new()), (8.35f, new() { Jump = true }), (9.6f, new())];
         // Setting off, walking, stopping short, backing up, and walking aimed.
         if (OS.GetCmdlineUserArgs().Contains("--walking")) acts = [(1, new()), (2.6f, new() { Forward = 1 }), (3.3f, new()), (4.3f, new() { Forward = -1 }), (4.8f, new()), (5.2f, new() { Aim = true }), (6.6f, new() { Aim = true, Forward = 1 }), (7.2f, new() { Aim = true })];
+        // Standing about long enough for the hands to get restless, and a shot fired in the middle of it.
+        if (OS.GetCmdlineUserArgs().Contains("--idle")) acts = [(31, new()), (31.2f, new() { Aim = true, Fire = true }), (33, new() { Aim = true })];
+        if (OS.GetCmdlineUserArgs().Contains("--steps"))
+            foreach (var (from_, to_) in new[] { (new System.Numerics.Vector3(-6, 0, 15.1f), new System.Numerics.Vector3(-2.5f, 0.14f, 15.9f)), (new(-6, 0, 14.2f), new(-2.5f, 0.22f, 15.1f)) })
+            {
+                world.Add(from_, to_);
+                place.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = (to_ - from_).G() }, Position = ((from_ + to_) / 2).G(), MaterialOverride = new StandardMaterial3D { AlbedoColor = new("b5a78c") } });
+            }
+        // Burst after burst down the sights, as in a long fight.
+        bool bursts = OS.GetCmdlineUserArgs().Contains("--bursts");
+        if (bursts) acts = [.. Enumerable.Range(0, 24).SelectMany(k => new (float, Command)[] { (0.5f + k, new() { Aim = true }), (1 + k, new() { Aim = true, Fire = true }) })];
+        // Crawling on, round a turn, firing on the way, then backward and sideways.
+        if (OS.GetCmdlineUserArgs().Contains("--crawling")) acts = [(0.2f, new()), (1.5f, new() { Stance = Stance.Prone }), (5, new() { Stance = Stance.Prone, Forward = 1 }), (6.6f, new() { Stance = Stance.Prone, Forward = 1, Yaw = 0.9f }), (6.8f, new() { Stance = Stance.Prone, Forward = 1, Yaw = 0.9f, Fire = true }), (8.6f, new() { Stance = Stance.Prone, Forward = 1, Yaw = 0.9f }), (9.2f, new() { Stance = Stance.Prone, Yaw = 0.9f }), (12, new() { Stance = Stance.Prone, Yaw = 0.9f, Forward = -1 }), (14.5f, new() { Stance = Stance.Prone, Yaw = 0.9f, Right = 1 })];
+        // One thing in the middle of another: changing weapons and running through a reload, then reloading, throwing and crawling with a pistol while lying down.
+        if (OS.GetCmdlineUserArgs().Contains("--mixed")) acts = [(1, new()), (1.05f, new() { Reload = true }), (2.1f, new()), (4, new() { Weapon = 2 }), (5.5f, new() { Weapon = 1 }), (5.55f, new() { Reload = true }), (6.8f, new()), (8, new() { Forward = 1, Sprint = true }), (8.5f, new()), (9.8f, new() { Stance = Stance.Prone }), (9.85f, new() { Stance = Stance.Prone, Reload = true }), (13.4f, new() { Stance = Stance.Prone }), (14.4f, new() { Stance = Stance.Prone, Grenade = 1 }), (16, new() { Stance = Stance.Prone }), (17, new() { Stance = Stance.Prone, Weapon = 2 }), (20, new() { Stance = Stance.Prone, Weapon = 2, Forward = 1 })];
         if (over)
         {
             // A low wall ahead, walked up to and gone over.
@@ -269,10 +286,19 @@ public partial class Gallery(Main game) : Node
             place.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = (to_ - from_).G() }, Position = ((from_ + to_) / 2).G(), MaterialOverride = new StandardMaterial3D { AlbedoColor = new("b5a78c") } });
             acts = [(0.8f, new()), (2.9f, new() { Forward = 1 }), (3.6f, new())];
         }
+        if (OS.GetCmdlineUserArgs().Contains("--wall"))
+        {
+            // Crouched up to a tall wall until the gun meets it, along it, up, and away from it.
+            var (from_, to_) = (new System.Numerics.Vector3(-7, 0, 14.4f), new System.Numerics.Vector3(-3, 3, 14.7f));
+            world.Add(from_, to_);
+            place.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = (to_ - from_).G() }, Position = ((from_ + to_) / 2).G(), MaterialOverride = new StandardMaterial3D { AlbedoColor = new("b5a78c") } });
+            acts = [(0.6f, new() { Stance = Stance.Crouch }), (2.8f, new() { Stance = Stance.Crouch, Forward = 1 }), (3.4f, new() { Stance = Stance.Crouch, Aim = true }), (4.2f, new() { Right = -1 }), (4.8f, new()), (5.8f, new() { Yaw = 1.5f }), (6.4f, new()), (7.4f, new() { Weapon = 2 })];
+        }
         var (state, arms) = (PlayerState.Spawn(bare ? new(200, 0, 225) : new(-4.2f, 0, 17), kit.Movement), Arms.Fresh(kit));
         arms.Primary.Away = 1;
         gun.Settle(state);
         var held = arms.Held;
+        float eyeY = float.NaN;
         var walker = new Walker();
         var flying = new List<(Grenade, Node3D)>();
         var (kick, yaw, pitch, shots) = (Vector2.Zero, 0f, 0f, 0);
@@ -280,6 +306,7 @@ public partial class Gallery(Main game) : Node
         for (float t = 0; t < Mathf.Min(to, acts[^1].Until); t += dt)
         {
             var c = acts.First(a => t < a.Until).Does;
+            if (OS.GetCmdlineUserArgs().Contains("--pistol")) c.Weapon = 2;
             if (over && c.Forward > 0 && state.Grounded && world.SweepBox(state.Position + new System.Numerics.Vector3(0, 0.5f, 0), 0.3f, 0.1f, Movement.Forward(yaw) * 0.45f).Hit) c.Jump = true;
             yaw = Mathf.Lerp(yaw, c.Yaw, 1 - Mathf.Exp(-dt * 9));
             // The hand on the mouse pulls a climbing gun back down.
@@ -290,6 +317,8 @@ public partial class Gallery(Main game) : Node
             if (t is > 15.4f and < 15.5f) arms.Primary.Rounds = 0;
             if (pistol && t is > 1.4f and < 1.5f) arms.Primary.Rounds = 0;
             if (pistol && t is > 4.7f and < 4.8f) arms.Primary.Rounds = 5;
+            if (bursts) arms.Primary.Rounds = Math.Max(arms.Primary.Rounds, 5);
+            if (OS.GetCmdlineUserArgs().Contains("--mixed") && arms.Primary.Reload <= 0) arms.Primary.Rounds = 5;
             // One press for each pistol round.
             if (c.Weapon == 2 && c.Fire) c.Fire = shots++ % 12 < 6;
             Movement.Step(ref state, c, kit.Movement, kit.CarriedKg, world, dt);
@@ -315,6 +344,8 @@ public partial class Gallery(Main game) : Node
             }
             if (result.Fired && t >= from) Effects.Case(place, gun.Gun, Style.Now!, inHand.Weapon.Look.Shape == Shape.Pistol);
             var at = Movement.Eye(state, kit.Movement, yaw).G();
+            // Steps are smoothed out just as they are in play.
+            at.Y = eyeY = float.IsNaN(eyeY) ? at.Y : Mathf.Lerp(eyeY, at.Y, 1 - Mathf.Exp(-dt * 30));
             (eye.Position, eye.Rotation) = (at, new(pitch, yaw, -state.Lean * Mathf.DegToRad(kit.Movement.LeanDeg)));
             if (!OS.GetCmdlineUserArgs().Contains("--plain"))
             {
@@ -326,7 +357,7 @@ public partial class Gallery(Main game) : Node
             eye.Position += new Basis(Vector3.Up, yaw) * gun.Head;
             eye.Basis *= Basis.FromEuler(gun.Nod);
             eye.Fov = Mathf.RadToDeg(2 * Mathf.Atan(Mathf.Tan(Mathf.DegToRad(37)) / float.Lerp(1, inHand.Weapon.Zoom, arms.InHand.Aim))) * (1 + gun.Widen);
-            if (t >= from && (!half || ticks++ % 2 == 0)) await frame();
+            if (t >= from && ticks++ % every == 0) await frame();
         }
     }
 
