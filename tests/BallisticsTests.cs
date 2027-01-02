@@ -495,6 +495,19 @@ public class BallisticsTests
             foreach (int boot in new[] { 12, 15 }) Assert.True(Hitbox.Parts(p, m)[boot].Centre.Y - p.Position.Y < 0.13f);
     }
 
+    /// <summary>Lying down, people roll up onto one arm to throw with the other one, and onto the other side to fetch a magazine.</summary>
+    [Fact]
+    public void LyingDownTheyRollOntoOneArm()
+    {
+        var m = Rifleman.Movement;
+        var still = Going(_ => new() { Stance = Stance.Prone }, 3).Last();
+        // How much higher the right shoulder is than the left.
+        float Rolled(Pose p) => (Vector3.Transform(Vector3.UnitX, Hitbox.Parts(p, m)[1].Turn)).Y;
+        float flat = Rolled(still);
+        Assert.True(Rolled(still with { Throw = 0.5f, Away = 1 }) - flat > 0.3f);
+        Assert.True(Rolled(still with { Reload = 0.36f }) - flat < -0.15f);
+    }
+
     /// <summary>An ankle folds about 35 degrees from square. Past that the heel comes up, however low somebody walks.</summary>
     [Theory, InlineData(Stance.Stand, false), InlineData(Stance.Stand, true), InlineData(Stance.Crouch, false)]
     public void AnklesAreNotFoldedFlat(Stance stance, bool sprint)

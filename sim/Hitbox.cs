@@ -622,6 +622,17 @@ public static class Hitbox
                 Chest = Quaternion.Normalize(Between(was, Spine) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.08f * load - 0.2f * drive) * Chest);
                 Pelvis = Quaternion.Normalize(Spin(-0.3f * load + 0.35f * drive) * Pelvis);
             }
+            if (drop > 0 && (p.Throw > 0 || p.Reload > 0))
+            {
+                // Lying down, people come up off their chest and roll onto one arm to throw with the other or to reach their pouches, and throw themselves forward and down again.
+                float load = wound * (1 - thrown) * drop, drive = thrown * (1 - Smooth((p.Throw * 2 - 1.5f) / 0.5f)) * drop, fetch = p.Reload > 0 ? Work(p.Reload).Reach * drop : 0;
+                var raised = new Vector3(-0.03f, 0.1f, 0.04f) * load + new Vector3(-0.01f, 0.02f, -0.09f) * drive + new Vector3(0.03f, 0.045f, 0.02f) * fetch;
+                (Neck, Head, Rest) = (Neck + raised, Head + raised, Rest + raised * 0.4f);
+                Spine = Vector3.Normalize(Neck - Hip);
+                Hip = Neck - Spine * Long;
+                Chest = Quaternion.Normalize(Spin(-0.3f * load + 0.25f * drive + 0.1f * fetch) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.5f * load - 0.15f * drive - 0.3f * fetch) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.2f * load) * Chest);
+                Pelvis = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.22f * load - 0.05f * drive - 0.12f * fetch) * Pelvis);
+            }
             float leap = p.Steps.Leaping * (p.Grounded ? 0.5f : 1) * (1 - move);
             if (p.Steps.Sunk > 0 || leap > 0)
             {
