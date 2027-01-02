@@ -29,20 +29,23 @@ public partial class Thrown : Node3D
         const float Within = 0.24f;
         float _age, _out = -1;
         Vector3 _behind;
+        Transform3D? _hand;
         Quaternion _held;
 
         /// <summary>Whether it has only now left.</summary>
         public bool Fresh => _out == 0;
 
         /// <summary>Where to draw it, or null while it is still in the hand.</summary>
-        public Transform3D? Shown(bool holds, Transform3D hand, Transform3D really, Vector3 going, float dt)
+        public Transform3D? Shown(bool holds, Transform3D? hand, Transform3D really, Vector3 going, float dt)
         {
             _age += dt;
+            _hand = hand ?? _hand;
             if (_out < 0)
             {
-                if (holds && _age < 0.25f) return null;
+                if (holds && _age < 0.6f) return null;
                 // It has already gone one step further than where the hand last showed it.
-                (_out, _behind, _held) = (0, (hand.Origin + going * dt - really.Origin).LimitLength(4), hand.Basis.GetRotationQuaternion());
+                var from = _hand ?? really.Translated(-going * dt);
+                (_out, _behind, _held) = (0, (from.Origin + going * dt - really.Origin).LimitLength(8), from.Basis.GetRotationQuaternion());
             }
             else _out += dt;
             float left = 1 - Mathf.Min(1, _out / Within);
@@ -66,6 +69,8 @@ public partial class Thrown : Node3D
     public IEnumerable<Grenade> Flying => _items.Where(i => !i.Grenade.Burst).Select(i => i.Grenade);
     public int Bursts { get; private set; }
 
+    /// <summary>Where somebody else's hand is, while it still holds what they are throwing. People are seen a little later than word of their throw arrives.</summary>
+    public Func<byte, Transform3D?>? HandOf;
     /// <summary>A sound to play at a place.</summary>
     public event Action<string, Vector3>? Heard;
     /// <summary>One of the local player's grenades went off.</summary>
@@ -128,10 +133,12 @@ public partial class Thrown : Node3D
             if (g.Knocked) Heard?.Invoke("clink", g.Position.G());
             item.Spin += g.Velocity.Length() * dt * 2.2f;
             var really = new Transform3D(Basis.FromEuler(new(item.Spin, item.Spin * 0.3f, 0.4f)), g.Position.G());
-            var shown = item.Mine ? item.Parting.Shown(Hand.Holds, Hand.At, really, g.Velocity.G(), dt) : really;
+            // It leaves the hand that is seen to throw it, and has soon caught up with where it really is.
+            var hand = item.Mine ? Hand.At : HandOf?.Invoke(item.From);
+            var shown = item.Parting.Shown(item.Mine ? Hand.Holds : hand is not null, hand, really, g.Velocity.G(), dt);
             item.Model.Visible = shown is not null;
             item.Model.Transform = shown ?? really;
-            if (item.Mine && shown is not null && item.Parting.Fresh) Left?.Invoke();
+            if (item.Mine && item.Parting.Fresh) Left?.Invoke();
             if (!g.Burst) continue;
             item.Model.Visible = item.Warning.Visible = false;
             if (!item.Mine) continue;

@@ -1061,7 +1061,7 @@ public partial class GunView : Node3D
     }
 
     /// <summary>How far into the second half of a throw the fingers open. The grenade is on its way by then, so it is drawn in the hand until this and catches up.</summary>
-    const float LetGo = 0.38f;
+    const float LetGo = Hitbox.LetsGo * 2 - 1;
     /// <summary>Whether the grenade is still to be seen in the hand.</summary>
     public bool InHand { get; private set; }
     /// <summary>Where it is, or was when it left.</summary>
