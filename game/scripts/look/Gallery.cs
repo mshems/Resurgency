@@ -293,6 +293,7 @@ public partial class Gallery(Main game) : Node
         for (float t = 0; t < Mathf.Min(to, acts[^1].Until); t += dt)
         {
             var c = acts.First(a => t < a.Until).Does;
+            if (OS.GetCmdlineUserArgs().Contains("--pistol")) c.Weapon = 2;
             if (over && c.Forward > 0 && state.Grounded && world.SweepBox(state.Position + new System.Numerics.Vector3(0, 0.5f, 0), 0.3f, 0.1f, Movement.Forward(yaw) * 0.45f).Hit) c.Jump = true;
             yaw = Mathf.Lerp(yaw, c.Yaw, 1 - Mathf.Exp(-dt * 9));
             // The hand on the mouse pulls a climbing gun back down.

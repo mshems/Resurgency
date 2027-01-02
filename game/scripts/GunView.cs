@@ -79,7 +79,7 @@ public partial class GunView : Node3D
     bool _reaching;
     // Where a reload had got to when it was broken off, how much of that is left, and whether the magazine was out of the gun.
     (Vector3 Moved, Vector3 Turned, Vector3 Nod, Vector3 Left, Quaternion Hand, float Close, float Open, float Lifted) _was;
-    float _cut, _busy, _close;
+    float _cut, _busy, _close, _down;
     bool _bare;
     MeshInstance3D? _touch;
     Quaternion _level = Quaternion.Identity;
@@ -218,7 +218,7 @@ public partial class GunView : Node3D
     /// <summary>Clears motion left over from the last life.</summary>
     public void Settle(in PlayerState p)
     {
-        (_sink, _leaned, _air, _float, _brace, _pull, _calm) = (0, p.Lean, 0, 0, 0, 0, 9);
+        (_sink, _leaned, _air, _float, _brace, _pull, _calm, _down) = (0, p.Lean, 0, 0, 0, 0, 9, 0);
         (_back.At, _back.Going, _twist.At, _twist.Going, _weight.At, _weight.Going) = (default, default, default, default, default, default);
         (_climb.At, _climb.Going, _lag.At, _lag.Going, _went) = (default, default, default, default, default);
         (_height, _reload, _grounded, _fall, _step, _away) = (p.Height, 0, true, 0, p.Stride, 0);
@@ -397,6 +397,9 @@ public partial class GunView : Node3D
         float braced = Ease(_brace) * loose;
         bob += new Vector3(0.03f, -0.012f, 0.03f) * braced;
         drag += new Vector3(0.24f, -0.14f, -0.28f) * braced;
+        // The trip between the gun and the ground takes a hand about a fifth of a second, and less when the gun is needed.
+        bool grounded = Mathf.Max(_brace, _pull) > 0.3f && !used;
+        _down = Mathf.MoveToward(_down, grounded ? 1 : 0, dt / (grounded ? 0.21f : used ? 0.17f : 0.25f));
         // While the left hand holds the ground the right lifts the gun and slides it forward, then leans on it while the left reaches.
         float pulled = Ease(_pull) * loose, slid = Mathf.Max(0, reach);
         bob += new Vector3(0.016f, -0.012f + 0.03f * slid, 0.01f + 0.05f * Mathf.Cos(p.Stride)) * pulled;
@@ -454,7 +457,7 @@ public partial class GunView : Node3D
         // Free aim and sway turn the whole gun around the eye, which is where rounds are aimed from.
         // The view's own nodding is taken out again, so the sights stay on what will be hit.
         Basis = Basis.FromEuler(Nod).Inverse() * Basis.FromEuler(new(g.FreeAim.Y + g.Sway.Y, g.FreeAim.X + g.Sway.X, 0)) * Basis.FromScale(new(Presence, Presence, 1));
-        if (Mathf.Max(_brace, _pull) > 0.01f && IsInsideTree() && GetParent() is Node3D camera)
+        if (Mathf.Max(_down, Mathf.Max(_brace, _pull)) > 0.01f && IsInsideTree() && GetParent() is Node3D camera)
         {
             if (_pull > 0.01f) Crawl(p, camera.GlobalPosition, look.X);
             else _raised = 0;
@@ -809,17 +812,17 @@ public partial class GunView : Node3D
             _leftTurn = OnWall;
             (leftFree, flat) = (Mathf.Max(leftFree, plant), plant);
         }
-        else if (Mathf.Max(_brace, _pull) > 0.01f && Throw <= 0)
+        else if (_down > 0 && Throw <= 0)
         {
             // Down to the ground, as far as the arm goes with the shoulder behind it.
             const float far = 0.82f;
-            float planted = Ease(Mathf.Max(_brace, _pull)) * (1 - aim);
+            float planted = Ease(_down);
             var shoulder = new Vector3(-0.2f, -0.26f, 0.06f);
             var down = _groundAt - shoulder;
             _leftAt = shoulder + down.LimitLength(far);
             // The wrist is bent back until the palm meets the ground, and the elbow goes out to the side to take the weight.
             _leftTurn = _level * Reaching.Slerp(OnGround, 1 - Mathf.Clamp((down.Length() - far) / 0.2f + _raised * 9, 0, 1));
-            (leftFree, flat, aside) = (Mathf.Max(leftFree, planted), planted, planted);
+            (leftFree, flat, aside) = (Mathf.Max(leftFree, _down), planted, planted);
             Touch(off.Lerp(_leftAt, Ease(leftFree)).DistanceTo(_groundAt) + _raised);
         }
         float free = Ease(_free);
