@@ -48,6 +48,16 @@ public sealed class Model
             for (int i = 0; i < points; i++) m.Lay[i] = new Vector2(data.ReadUInt16(), data.ReadUInt16()) / 65535;
             m.Bones = data.ReadBytes(points * 4);
             m.Shares = data.ReadBytes(points * 4);
+            // Boots crease across the ball of the foot: from there on they follow the toes.
+            if (name == "boots")
+                for (int i = 0; i < points; i++)
+                {
+                    float toes = Mathf.SmoothStep(-People.Crease.Z - 0.015f, -People.Crease.Z + 0.015f, -m.At[i].Z);
+                    if (toes <= 0) continue;
+                    int side = m.At[i].X > 0 ? 0 : 1, share = Mathf.RoundToInt(toes * 255);
+                    (m.Bones[i * 4], m.Bones[i * 4 + 1], m.Bones[i * 4 + 2], m.Bones[i * 4 + 3]) = ((byte)(12 + side * 3), (byte)(People.Toes + side), 0, 0);
+                    (m.Shares[i * 4], m.Shares[i * 4 + 1], m.Shares[i * 4 + 2], m.Shares[i * 4 + 3]) = ((byte)(255 - share), (byte)share, 0, 0);
+                }
             for (int i = 0; i < corners; i++) m.Order[i] = data.ReadUInt16();
         }
         return all;

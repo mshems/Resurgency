@@ -90,6 +90,9 @@ public static class Limb
 public static class Hitbox
 {
     // A grown man of 1.75 m: hip joints a little over half way up, thigh and shin each near a quarter of his height.
+    /// <summary>The ball of a foot, from the ankle.</summary>
+    static readonly Vector3 Ball = new(0, -0.05f, -0.11f);
+
     const float LegBone = 0.419f, ArmBone = 0.28f, Forearm = 0.215f, Back = 0.5175f, NeckDown = 0.3325f, HeadDown = 0.1225f;
 
     // Half sizes of what does not bend.
@@ -179,7 +182,7 @@ public static class Hitbox
     {
         var body = new Frame(p, m);
         var (foot, _, sole) = body.Step(side, p, m);
-        return (p.Position + Vector3.Transform(foot + Vector3.Transform(new(0, -0.05f, -0.11f), sole), body.Facing), body.Down(side));
+        return (p.Position + Vector3.Transform(foot + Vector3.Transform(Ball, sole), body.Facing), body.Down(side));
     }
 
     static (Vector3 At, Quaternion Turn) Hold(in Pose p, in Frame body)
@@ -691,7 +694,7 @@ public static class Hitbox
             foot.Y = 0.05f + MathF.Max(0, leg.Ankle.Y) + (side > 0 ? p.Steps.Right : p.Steps.Left).Y;
             var sole = Quaternion.Normalize(leg.Foot);
             // A foot on its way is picked up properly, toe and all. On legs bent further than the recorded ones, it would scrape along.
-            float toe = leg.Ankle.Y + 0.05f + Vector3.Transform(new(0, -0.05f, -0.11f), sole).Y;
+            float toe = leg.Ankle.Y + 0.05f + Vector3.Transform(Ball, sole).Y;
             foot.Y += (0.015f + 0.03f * _bent) * Smooth((toe - 0.01f) / 0.05f) * MathF.Min(1, _speed);
             foot.Y += side > 0 ? p.Treads.X : p.Treads.Y;
             if (!p.Grounded && !p.Steps.Any) foot = new(0.1f * side, 0.2f + 0.08f * side, 0.1f * side);
@@ -716,6 +719,18 @@ public static class Hitbox
                 knee = Vector3.Lerp(Vector3.Lerp(Vector3.Normalize(knee), new(0.6f * side, -0.4f, -0.7f), Smooth(flat / 0.45f)), new(side, 0, 0), Smooth((flat - 0.55f) / 0.45f));
                 sole = Quaternion.Slerp(sole, Spin(-0.5f * side) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -1.2f), flat);
             }
+            // An ankle folds only so far. When the shin leans further over the foot, the heel comes up, and the ball stays where it is.
+            float bends = 1 - Smooth((flat - 0.5f) / 0.3f);
+            if (bends > 0)
+                for (int i = 0; i < 3; i++)
+                {
+                    var (bent, ankle) = Limb.Reach(hip, foot, LegBone, LegBone, knee);
+                    float left = MathF.Acos(Math.Clamp(Vector3.Dot(Vector3.Normalize(bent - ankle), Vector3.Transform(-Vector3.UnitZ, sole)), -1, 1)), past = MathF.Max(0, 1.13f - left);
+                    if (past <= 0) break;
+                    var raised = sole * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -past * past / (past + 0.2f) * bends);
+                    foot += Vector3.Transform(Ball, sole) - Vector3.Transform(Ball, raised);
+                    sole = raised;
+                }
             return (foot, knee, sole);
         }
 
