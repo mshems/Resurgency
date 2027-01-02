@@ -23,7 +23,7 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
     float? _over;
     double _roundUntil;               // until then, walk round walls: going over one did not work
     Vector3 _going, _lookAt, _stuckAt, _eye, _aimedAt;
-    double _now, _nextThink, _nextLook, _nextWander, _nextPath, _stuckSince, _hideUntil, _searchUntil, _nextErrorAt, _burstAt, _strafeAt;
+    double _now, _nextThink, _nextLook, _nextWander, _nextPath, _stuckSince, _hideUntil, _searchUntil, _nextErrorAt, _burstAt, _strafeAt, _duckAt;
     float _yaw, _pitch, _onTarget, _strafe;
     Vector2 _error, _wantedError;
     int _target = -1, _burst;
@@ -311,8 +311,16 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
                 // Far off it settles low and still; close up it keeps moving from side to side.
                 _strafeAt = _now + 0.5 + random.NextSingle() * 0.9;
                 _strafe = far < 22 && random.NextSingle() < 0.7f ? (random.Next(2) * 2 - 1) * (far < 10 ? 1 : 0.6f) : 0;
-                _crouch = far > 15 && random.NextSingle() < 0.5f && Clear(p.Position + new Vector3(0, kit.Movement.CrouchHeight - 0.12f, 0), seen.At);
             }
+            bool low = far > 15 && (_crouch || _now > _duckAt) && Clear(p.Position + new Vector3(0, kit.Movement.CrouchHeight - 0.12f, 0), seen.At);
+            if (_now > _duckAt)
+            {
+                // Down on a knee or up, they stay that way for a few seconds.
+                _duckAt = _now + 2.5 + random.NextSingle() * 3;
+                _crouch = low && random.NextSingle() < 0.5f;
+            }
+            // Unless they cannot see over what is in front of them from down there.
+            else if (_crouch && !low) (_crouch, _duckAt) = (false, _now + 2);
             return;
         }
         if (seen is not null)
@@ -321,7 +329,7 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
             if (State is Doing.Fight or Doing.Guard or Doing.Hide or Doing.Pin or Doing.Flank or Doing.Throw or Doing.Withdraw)
             {
                 // Lost sight: hold the angle for a moment, then maybe go and look.
-                if (quiet < 1.6) { _path.Clear(); _crouch = false; State = Doing.Fight; return; }
+                if (quiet < 1.6) { _path.Clear(); State = Doing.Fight; return; }
                 bool near = Vector3.Distance(seen.At, Post) < PostRadius + 14;
                 if (near && random.NextSingle() < stats.Bravery) { State = Doing.Search; _searchUntil = _now + 9; Go(p, seen.At); }
                 else { State = Doing.Search; _searchUntil = _now + 5; Go(p, SpotNearPost(seen.At)); }
