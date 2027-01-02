@@ -186,7 +186,12 @@ public static class Hitbox
         // Lying down, the butt is in front of the shoulder, which leaves the arms room to bend.
         hold = Vector3.Lerp(hold, new(0.07f, 0.1f, p.Sidearm ? -0.73f : -0.66f), body.Tip);
         var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitX, p.Pitch);
-        hold = Vector3.Transform(hold, turn);
+        // Aimed, it turns about the eye and stays in front of it, whether up at a roof or down a stairwell. Otherwise it turns about the chest. The last of the way down the chest cannot follow.
+        float eye = MathF.Max(aim, body.Tip) * (p.Pitch > 0 ? 1 : 0.6f);
+        var about = (body.Head + new Vector3(0, 0.015f, -0.06f) - body.Rest - body.Sway) * eye;
+        // The shoulder goes back as the back arches, and the butt with it.
+        var drawn = new Vector3(0, -0.02f, 0.11f) * (MathF.Sin(MathF.Max(0, p.Pitch)) * aim * (1 - body.Tip));
+        hold = about + Vector3.Transform(hold + drawn - about, turn);
         // Ready but not aimed, the muzzle is a little across the body, which brings the handguard to the left hand.
         if (!p.Sidearm) turn *= Spin(0.16f * (1 - aim) * (1 - body.Tip));
         // Nobody holds a rifle level at the hip all day. With nothing to shoot at it comes down: butt by the shoulder, muzzle at the ground ahead and a little across the body.
@@ -414,7 +419,7 @@ public static class Hitbox
         /// <summary>Where the hips are but for being hit, which moves no feet.</summary>
         readonly Vector3 _stands;
         readonly Stand _stand;
-        readonly float _speed, _bent, _still, _braced;
+        readonly float _speed, _bent, _still, _braced, _arched;
 
         public Frame(in Pose p, MovementStats m)
         {
@@ -458,6 +463,10 @@ public static class Hitbox
             float lean = p.Lean * m.LeanOffsetM * (1 - Tip), roll = MathF.Atan2(lean * 0.65f, Back);
             // Flat out, the whole body tips into it.
             ahead += 0.15f * Smooth((_speed - 4.7f) / 1.1f) * Smooth((-_going.Z - 0.5f) / 0.4f) * (1 - bent) * up;
+            // Aiming up arches the back and brings the hips forward, and aiming down rounds it: the shoulder goes with the weapon.
+            float arch = p.Pitch * (p.Pitch > 0 ? 0.24f : 0.14f) * (0.3f + 0.7f * Smooth(p.Aim)) * up, lower = arch * (1 - 0.6f * bent);
+            ahead -= lower;
+            _arched = Back * MathF.Sin(lower);
             if (p.Vault > 0)
             {
                 // Over a wall, the body folds over the hand on top of it and rolls onto that arm, and the legs swing over beside it.
@@ -497,6 +506,8 @@ public static class Hitbox
             Chest = tilt * upright;
             Ride = Chest * Quaternion.Conjugate(Spin(blade * up));
             Spine = Vector3.Transform(Vector3.UnitY, tilt);
+            // The upper back bends as far again as the lower, and further on one knee, where the hips stay put.
+            Chest = Quaternion.CreateFromAxisAngle(Vector3.UnitX, 2 * arch - lower) * Chest;
             Pelvis = Quaternion.Slerp(Quaternion.Normalize(_stand.Pelvis), tilt, Smooth(Tip));
 
             // The side whose knee comes up rolls off the ground.
@@ -534,7 +545,7 @@ public static class Hitbox
             }
             // Eyes go down to the magazine well during a reload, and the cheek to the stock when aiming. Otherwise the head keeps level while the shoulders turn under it.
             float cheek = Smooth(p.Aim) * (p.Sidearm ? 0.3f : 1) * up;
-            Gaze = snap * Spin(swing * 0.15f * up - 0.05f * cheek + watch * 0.78f) * Quaternion.Slerp(Quaternion.Identity, tilt, 0.12f * up) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -0.16f * cheek) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, p.Pitch * 0.5f - 0.1f * cheek - 0.34f * Smooth(MathF.Min(p.Reload, 1 - p.Reload) * 6) * up - (0.1f + 0.14f * Crawl) * drop);
+            Gaze = snap * Spin(swing * 0.15f * up - 0.05f * cheek + watch * 0.78f) * Quaternion.Slerp(Quaternion.Identity, tilt, 0.12f * up) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -0.16f * cheek) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, p.Pitch * (0.5f + 0.4f * Smooth(p.Aim)) - 0.1f * cheek - 0.34f * Smooth(MathF.Min(p.Reload, 1 - p.Reload) * 6) * up - (0.1f + 0.14f * Crawl) * drop);
         }
 
         /// <summary>The recorded movement, turned from where its hips face, with its steps fitted to how fast and which way the body really goes.</summary>
@@ -624,7 +635,7 @@ public static class Hitbox
             var leg = side > 0 ? _stand.Right : _stand.Left;
             float flat = Smooth(Tip);
             // Bent forward, the weight is between the hips and the head.
-            var under = _stands * float.Lerp(1, 0.55f + 0.2f * (1 - _still), _bent) - _stand.Hips + new Vector3(0, 0, 0.035f * _still * (1 - _bent) - 0.5f * Back * _braced);
+            var under = _stands * float.Lerp(1, 0.55f + 0.2f * (1 - _still), _bent) - _stand.Hips + new Vector3(0, 0, 0.035f * _still * (1 - _bent) - 0.5f * Back * _braced + float.Lerp(0.8f, 0.4f, _bent) * _arched);
             var foot = under + leg.Ankle + Vector3.Transform(side > 0 ? p.Steps.Right : p.Steps.Left, Quaternion.Conjugate(Facing));
             var hip = Hip + Vector3.Transform(new(0.095f * side, 0, 0), Pelvis);
             var meant = (under + leg.Ankle) with { Y = 0.05f + MathF.Max(0, leg.Ankle.Y) } - hip;
