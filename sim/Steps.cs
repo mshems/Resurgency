@@ -123,6 +123,7 @@ public sealed class Walker
         public float Faces, Turn;     // where the hips faced when it was put down, and how far it is turned from them now
         public float Aims;            // where the hips will face when it comes down, in a step
         public float Step;            // 1 to 0 while it is set right with the body standing still
+        public float Loose;           // seconds since it was let go
     }
 
     Steps _steps;
@@ -400,7 +401,9 @@ public sealed class Walker
         if (!down)
         {
             foot.Held = false;
-            foot.Off *= MathF.Exp(-9 * dt);
+            // Let go gently at first: a boot that was held back does not snap away.
+            foot.Loose += dt;
+            foot.Off *= MathF.Exp(-10 * MathF.Min(1, foot.Loose / 0.07f) * dt);
             foot.Turn *= MathF.Exp(-12 * dt);
             return;
         }
@@ -409,14 +412,19 @@ public sealed class Walker
         if (speed < 0.3f && p.Height < m.StandHeight - 0.02f && p.Height > m.CrouchHeight + 0.01f) foot.Put = Vector3.Lerp(foot.Put, bare with { Y = 0 }, 1 - MathF.Exp(-13 * dt));
         var off = (foot.Put - bare) with { Y = 0 };
         // Setting off, a foot left behind comes along sooner than one that stands its ground: nobody starts a run with a split.
-        float most = float.Lerp(0.4f, 0.1f, Math.Clamp((speed - 0.5f) / 2, 0, 1));
+        float drags = 0, most = float.Lerp(0.4f, 0.25f, Math.Clamp((speed - 0.5f) / 2, 0, 1));
         if (off.Length() > most)
         {
-            // It cannot reach any more, so it drags along.
+            // It cannot reach any more, so it comes along, and hauled fast it is picked up a little rather than dragged over the
+            // ground. Only a little: both feet up is a run that floats.
+            drags = (off.Length() - most) / dt;
             off *= most / off.Length();
             foot.Put = (bare + off) with { Y = 0 };
         }
-        foot.Off = off;
+        float up = foot.Off.Y;
+        up += (0.03f * Math.Clamp((drags - 2) / 2, 0, 1) - up) * (1 - MathF.Exp(-(drags > 2 ? 30 : 14) * dt));
+        foot.Off = off with { Y = up };
+        foot.Loose = 0;
         // An ankle and a hip together give this much, and then the sole slips round.
         float least = MathF.IEEERemainder(foot.Faces - _hips, MathF.Tau), give = float.Lerp(1.5f, 0.45f, Math.Clamp((speed - 0.3f) / 1.5f, 0, 1));
         foot.Turn = Math.Clamp(least, -give, give);
