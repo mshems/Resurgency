@@ -40,6 +40,20 @@ public static class People
     public const int Pack = 18;
     /// <summary>The short weapon in the holster on the right thigh, which is not there while it is in hand.</summary>
     public const int Holstered = 19;
+    /// <summary>The front of the right boot, and after it the left.</summary>
+    public const int Toes = 20;
+    /// <summary>Where a boot creases, at rest in the middle of the body, and the same from the middle of the boot.</summary>
+    public static readonly Vector3 Crease = new(0, 0.012f, -0.11f), Hinge = Crease - new Vector3(0, 0.045f, -0.045f);
+
+    /// <summary>The toes of a boot: flat on the ground while the heel is up, and in line with the sole once the foot is off it.</summary>
+    /// <param name="up">How high the ground is under it.</param>
+    public static Transform3D Bent(Transform3D boot, float up)
+    {
+        var turn = boot.Basis.Orthonormalized();
+        float down = Mathf.Asin(Mathf.Clamp(turn.Z.Y, 0, 1)), off = (boot * Hinge).Y - up;
+        float bend = Mathf.Min(down, 0.9f) * (1 - Mathf.SmoothStep(0.05f, 0.11f, off));
+        return boot * new Transform3D(new Basis(Vector3.Right, bend), Hinge) * new Transform3D(Basis.Identity, -Hinge);
+    }
 
     /// <summary>A person as one skinned mesh, so a crowd stays cheap to draw. Bones are the hit boxes, in their usual order, then the right and left hand.</summary>
     public static Skeleton3D Person(int id, bool foe, Color team, Color? uniform, Armor armor, MovementStats m, Style style)
@@ -64,6 +78,7 @@ public static class People
             for (int i = 0; i < rest.Length; i++) skin.AddBind(i, rest[i].AffineInverse());
             skin.AddBind(Pack, rest[1].AffineInverse());
             skin.AddBind(Holstered, rest[10].AffineInverse());
+            for (int i = 0; i < 2; i++) skin.AddBind(Toes + i, rest[12 + i * 3].AffineInverse());
             Made[key] = made = (s.Meshes(style, true).Single(), skin);
         }
         var bones = new Skeleton3D();
@@ -73,6 +88,7 @@ public static class People
         bones.SetBoneRest(Pack, rest[1]);
         bones.AddBone("holstered");
         bones.SetBoneRest(Holstered, rest[10]);
+        for (int i = 0; i < 2; i++) { bones.AddBone($"toes{i}"); bones.SetBoneRest(Toes + i, rest[12 + i * 3]); }
         bones.AddChild(new MeshInstance3D { Mesh = made.Mesh, Skin = made.Skin, Skeleton = new NodePath(".."), CustomAabb = new(new(-2.2f, -0.4f, -2.2f), new(4.4f, 3, 4.4f)) });
         return bones;
     }

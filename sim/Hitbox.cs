@@ -15,6 +15,7 @@ public struct Pose
     public float Away;                // 1 with the weapon in hand all the way put away, while switching or throwing
     public float Throw;               // as in Arms, and 1 from there until the weapon is back in hand
     public Vector3 Give;              // only ever set for drawing: how far a knock or a change of pace has thrown the chest, a few centimetres
+    public Vector3 Jolt;              // only ever set for drawing: how far firing or a hit has the weapon turned up and to the left, in radians, and then pushed back, in metres. The hands go with it
     public Vector2 Treads;            // only ever set for drawing: how far the ground under the right foot and the left is above where the body stands
     public int Grenade;               // which one is being thrown, from 1
     public bool Sprinting, Grounded;
@@ -90,6 +91,9 @@ public static class Limb
 public static class Hitbox
 {
     // A grown man of 1.75 m: hip joints a little over half way up, thigh and shin each near a quarter of his height.
+    /// <summary>The ball of a foot, from the ankle.</summary>
+    static readonly Vector3 Ball = new(0, -0.05f, -0.11f);
+
     const float LegBone = 0.419f, ArmBone = 0.28f, Forearm = 0.215f, Back = 0.5175f, NeckDown = 0.3325f, HeadDown = 0.1225f;
 
     // Half sizes of what does not bend.
@@ -124,8 +128,10 @@ public static class Hitbox
             wrist = elbow + (wrist - elbow) * (ArmBone / Forearm);
             // The shoulder is the top of the upper arm, so armor can cover it on its own.
             var cap = Vector3.Lerp(shoulder, elbow, 0.42f);
-            parts[n++] = Bone(body, Zone.Shoulders, shoulder, cap, 0.06f, 0.065f, ArmBone * 0.42f);
-            parts[n++] = Bone(body, Zone.Arms, cap, elbow, 0.055f, 0.06f, ArmBone * 0.58f);
+            // Rolled from how it hangs, or the sleeve would spin round whenever the arm points straight out to the side.
+            var sleeve = Vector3.Transform(Vector3.UnitX, Between(-Vector3.UnitY, elbow - shoulder));
+            parts[n++] = Bone(body, Zone.Shoulders, shoulder, cap, 0.06f, 0.065f, ArmBone * 0.42f, sleeve);
+            parts[n++] = Bone(body, Zone.Arms, cap, elbow, 0.055f, 0.06f, ArmBone * 0.58f, sleeve);
             // A forearm points every way there is, straight across included, so it is rolled from how it lies along a weapon: nothing else keeps it from spinning round on the way.
             var along = Vector3.Normalize(new(-0.5f * side, -0.4f, -0.77f));
             parts[n++] = Bone(body, Zone.Arms, elbow, wrist, 0.045f, 0.045f, ArmBone, Vector3.Transform(Vector3.UnitX - along * along.X, Between(along, wrist - elbow)));
@@ -177,13 +183,13 @@ public static class Hitbox
     {
         var body = new Frame(p, m);
         var (foot, _, sole) = body.Step(side, p, m);
-        return (p.Position + Vector3.Transform(foot + Vector3.Transform(new(0, -0.05f, -0.11f), sole), body.Facing), body.Down(side));
+        return (p.Position + Vector3.Transform(foot + Vector3.Transform(Ball, sole), body.Facing), body.Down(side));
     }
 
     static (Vector3 At, Quaternion Turn) Hold(in Pose p, in Frame body)
     {
         float aim = Smooth(p.Aim), low = Smooth(p.Lowered), load = Smooth(Math.Clamp(MathF.Min(p.Reload, 1 - p.Reload) * 7, 0, 1));
-        var hold = Vector3.Lerp(p.Sidearm ? new(0.05f, 0.05f, -0.5f) : new(0.165f, -0.035f, -0.31f), p.Sidearm ? new(0.02f, 0.25f, -0.55f) : new(0.05f, 0.245f, -0.385f), aim);
+        var hold = Vector3.Lerp(p.Sidearm ? new(0.05f, 0.05f, -0.5f) : new(0.165f, -0.035f, -0.31f), p.Sidearm ? new(0.02f, 0.25f, -0.55f) : new(0.05f, 0.245f, -0.41f), aim);
         // Lying down, the butt is in front of the shoulder, which leaves the arms room to bend.
         hold = Vector3.Lerp(hold, new(0.07f, 0.1f, p.Sidearm ? -0.73f : -0.66f), body.Tip);
         var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitX, p.Pitch);
@@ -192,6 +198,8 @@ public static class Hitbox
         var about = (body.Head + new Vector3(0, 0.015f, -0.06f) - body.Rest - body.Sway) * eye;
         // The shoulder goes back as the back arches, and the butt with it.
         var drawn = new Vector3(0, -0.02f, 0.11f) * (MathF.Sin(MathF.Max(0, p.Pitch)) * aim * (1 - body.Tip));
+        // Pointing down, the butt slides up over the shoulder and the weapon goes further out, which leaves the right arm room.
+        drawn.Z -= 0.05f * Smooth(-MathF.Sin(p.Pitch) * 1.7f) * aim * (1 - body.Tip) * (p.Sidearm ? 0.5f : 1);
         hold = about + Vector3.Transform(hold + drawn - about, turn);
         // Leaning, the head goes further than the chest, and the sights go with it.
         hold.X += (body.Head.X - body.Rest.X - body.Sway.X) * aim;
@@ -206,13 +214,14 @@ public static class Hitbox
         }
         // Running carries the weapon across the body, swinging with the steps. At a jog it sinks part of the way there.
         float beat = MathF.Sin(p.Stride - 0.35f), bounce = MathF.Cos(p.Stride * 2 - 1.1f);
-        float pace = p.Grounded ? Pace(p).Length() * (1 - body.Tip) : 0, loose = 1 - aim, jog = Smooth((pace - 2.4f) / 1.8f) * loose;
+        float pace = Pace(p).Length() * (1 - body.Tip) * (1 - body.Over), loose = 1 - aim, jog = Smooth((pace - 2.4f) / 1.8f) * loose;
         hold += new Vector3(0.012f * beat, 0.011f * MathF.Cos(p.Stride * 2 - 0.7f), 0.008f * MathF.Sin(p.Stride * 2)) * (Smooth(pace / 3) * (0.25f + 0.75f * loose));
         // It follows how the shoulders really turn and dip, about half as far, and hardly at all when aimed.
         turn = Spin(body.Turned * (0.55f * loose + 0.06f)) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, body.Dipped * 0.5f * loose) * turn;
         low = MathF.Max(low, jog * 0.14f);
-        hold = Vector3.Lerp(hold, new(-0.01f + 0.075f * beat, -0.07f + 0.024f * bounce, -0.27f - 0.015f * bounce), low);
-        turn = Quaternion.Slerp(turn, Quaternion.CreateFromYawPitchRoll(1.12f + 0.2f * beat, -0.2f + 0.07f * bounce, 0.1f * beat), low);
+        // The short one is kept close to the chest in the right hand, and the left arm runs along.
+        hold = Vector3.Lerp(hold, p.Sidearm ? new(0.1f + 0.05f * beat, -0.08f + 0.024f * bounce, -0.3f - 0.015f * bounce) : new(-0.01f + 0.075f * beat, -0.07f + 0.024f * bounce, -0.27f - 0.015f * bounce), low);
+        turn = Quaternion.Slerp(turn, p.Sidearm ? Quaternion.CreateFromYawPitchRoll(0.75f + 0.15f * beat, -0.1f + 0.07f * bounce, 0.1f * beat) : Quaternion.CreateFromYawPitchRoll(1.1f + 0.12f * beat, -0.2f + 0.07f * bounce, 0.1f * beat), low);
         if (body.Crawl > 0)
         {
             // Crawling, it lies on its side in the crooks of both arms, and goes forward one end at a time with the elbows.
@@ -222,8 +231,15 @@ public static class Hitbox
         }
         hold += new Vector3(-0.03f, 0.03f, 0.03f) * load;
         turn *= Quaternion.CreateFromYawPitchRoll(0.15f * load, 0.4f * load, -0.5f * load);
+        if (p.Reload > 0)
+        {
+            // One hand alone holds it less steady: it sags while the other is at the pouch, and gives when the magazine is pulled out and when the new one is pushed home.
+            var (pull, reach, seat) = Work(p.Reload);
+            hold += new Vector3(0.01f * reach, -0.018f * pull - 0.025f * reach + 0.022f * seat, 0);
+            turn *= Quaternion.CreateFromYawPitchRoll(-0.06f * reach, -0.05f * pull - 0.16f * reach + 0.09f * seat, 0.14f * reach - 0.06f * seat);
+        }
         // Put away, the main weapon hangs across the front on its sling and the short one is at the hip.
-        float away = Smooth(p.Away);
+        float away = Smooth(p.Sidearm ? (p.Away - 0.25f * body.Tip) / (1 - 0.25f * body.Tip) : p.Away);
         // The weapon rides with the chest, less so when it is held to the eye.
         var at = body.Rest + body.Sway * (1 - 0.35f * aim) + hold;
         // Not aimed, the weapon is carried by the chest and goes where it goes: leaning, twisting and bouncing with every step.
@@ -242,7 +258,15 @@ public static class Hitbox
             var rest = p.Sidearm ? body.Hip + Vector3.Transform(AtHip, body.Pelvis) : chest + Vector3.Transform(hung, body.Chest);
             var way = p.Sidearm ? body.Pelvis * InHolster : body.Chest * hangs;
             at = Vector3.Lerp(at, rest, away);
-            turn = Quaternion.Slerp(turn, way, away);
+            if (p.Sidearm) at.X += 0.24f * body.Flat * MathF.Sin(away * MathF.PI);
+            // Lying down, the holster points the other way from the eye. It goes round with the muzzle inward and the hand outside, so that there is only one way to go.
+            var aside = Quaternion.Slerp(Quaternion.Slerp(turn, way, 0.5f), Quaternion.CreateFromYawPitchRoll(1.3f, -0.3f, 0), body.Tip);
+            turn = p.Sidearm ? Quaternion.Slerp(Quaternion.Slerp(turn, aside, away), Quaternion.Slerp(aside, way, away), away) : Quaternion.Slerp(turn, way, away);
+        }
+        if (p.Jolt != default)
+        {
+            turn *= Spin(p.Jolt.Y) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, p.Jolt.X);
+            at += Vector3.Transform(new(0, 0, p.Jolt.Z), turn);
         }
         return (at with { Y = MathF.Max(at.Y, 0.14f - 0.02f * body.Crawl - 0.07f * away * body.Tip) }, turn);
     }
@@ -285,14 +309,23 @@ public static class Hitbox
     {
         // The left shoulder comes forward to reach the handguard, and both rise a little to the weapon.
         float up = (1 - Smooth(p.Away)) * (1 - body.Tip), raise = Smooth(p.Aim) * up;
-        var shoulder = body.Neck + Vector3.Transform(new((0.215f - 0.012f * raise) * side, 0.016f * raise, side > 0 ? 0.01f * up : -0.03f * up), body.Chest) + new Vector3(0, 0, side > 0 ? 0 : -0.05f * body.Tip);
-        var (palm, hold, turned) = side > 0 ? (Grip, 1, 0) : SupportHand(p.Reload, p.Sidearm);
+        var shoulder = body.Neck + Vector3.Transform(new((0.215f - 0.012f * raise) * side, (side > 0 ? 0.03f : 0.016f) * raise, side > 0 ? 0.01f * up - 0.03f * raise : -0.03f * up), body.Chest) + new Vector3(0, 0, side > 0 ? 0 : -0.05f * body.Tip);
+        var (palm, hold, turned) = side > 0 ? (Grip, 1f, 0f) : SupportHand(p.Reload, p.Sidearm);
         // On their elbows, people hold it further back.
         if (side < 0 && !p.Sidearm) palm.Z += 0.125f * body.Tip * (1 - Smooth(MathF.Min(p.Reload, 1 - p.Reload) * 8));
         palm = gun + Vector3.Transform(palm, gunTurn);
-        var bend = new Vector3(side * (side > 0 ? 0.6f + 0.5f * raise : 0.3f), -1, 0.2f + 0.3f * (side > 0 ? raise : 0));
+        float pump = side < 0 && p.Sidearm ? Smooth(p.Lowered) * (1 - Smooth(p.Aim)) * (1 - body.Tip) * (1 - Smooth(MathF.Min(p.Reload, 1 - p.Reload) * 8)) : 0;
+        if (pump > 0)
+        {
+            float ahead = MathF.Sin(p.Stride + 0.25f);   // with the right leg
+            palm = Vector3.Lerp(palm, body.Neck + Vector3.Transform(new(-0.25f + 0.07f * MathF.Max(0, ahead), -0.4f + (ahead > 0 ? 0.09f : 0.05f) * ahead, -0.13f - 0.21f * ahead), body.Chest), pump);
+            hold *= 1 - pump;
+        }
+        var bend = new Vector3(side * (side > 0 ? 0.6f + 0.1f * raise : 0.3f), -1, 0.2f + 0.15f * (side > 0 ? raise : 0));
+        // Aimed at the ground, the right hand tips further on the grip.
+        float below = MathF.Max(0, -MathF.Sin(p.Pitch)) * (side > 0 ? Smooth(p.Aim) * (1 - Smooth(p.Away)) : 0);
         // Elbows that carry the weapon stand on the ground.
-        bend = Vector3.Lerp(bend, new(side * 0.1f, -1, 0), body.Tip);
+        bend = Vector3.Lerp(Vector3.Lerp(bend, new(-0.2f, -0.1f, 1), pump), new(side * 0.1f, -1, 0), body.Tip);
         if (p.Away > 0 || p.Throw > 0)
         {
             var was = palm;
@@ -301,8 +334,8 @@ public static class Hitbox
             // It closes on the short weapon as that leaves the hip.
             if (side > 0 && p.Sidearm) hold *= 1 - Smooth((p.Away - 0.5f) * 2);
         }
-        float prop = Smooth(MathF.Sin(body.Tip * MathF.PI) * 1.6f - 0.25f) * (1 - Smooth(p.Away));
-        if (side < 0 && prop > 0 && p.Reload <= 0)
+        float prop = Smooth(MathF.Sin(body.Tip * MathF.PI) * 1.2f - 0.12f) * (1 - Smooth(p.Away)) * (1 - Smooth(MathF.Min(p.Reload, 1 - p.Reload) * 8));
+        if (side < 0 && prop > 0)
         {
             // Getting down and up, the left hand takes the weight while the right one keeps the weapon off the ground.
             palm = Vector3.Lerp(palm, new(body.Neck.X - 0.24f, 0.03f, body.Neck.Z - 0.16f), prop);
@@ -326,6 +359,8 @@ public static class Hitbox
         palm.Y = MathF.Max(palm.Y, 0.06f);
         var wrist = side > 0 ? WristR : WristL;
         var turn = turned > 0 ? gunTurn * Quaternion.Slerp(Quaternion.Identity, AtMagazine, turned) : gunTurn;
+        // With the weapon up, or hanging with its muzzle down, the forearm comes from below, and the hand sits a little tipped up on the grip. Square to it, the wrist would have to fold further than wrists do.
+        if (side > 0) turn *= Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.35f * below + 0.32f * MathF.Max(MathF.Max(raise, Smooth(p.Ease) * (1 - Smooth(p.Aim)) * up), body.Tip * (1 - Smooth(p.Away)) * (1 - body.Crawl)));
         // A free hand follows the forearm. One on the weapon says where the wrist has to be.
         var (elbow, end) = Limb.Reach(shoulder, palm, ArmBone, Forearm + 0.07f, bend);
         var free = elbow + (end - elbow) * (Forearm / (Forearm + 0.07f));
@@ -365,29 +400,60 @@ public static class Hitbox
             // By the time one weapon is changed for the other, it is there whichever that is.
             hand = Vector3.Lerp(hand, From(-0.1f, -0.3f, -0.27f), p.Sidearm ? Smooth(p.Away * 1.5f) : Smooth((p.Away - 0.4f) / 0.6f));
             float pin = Smooth(ready / 0.25f) * (1 - Smooth((ready - 0.45f) / 0.3f));
-            return (Vector3.Lerp(hand, From(-0.03f, -0.23f, -0.29f), pin), bend);
+            hand = Vector3.Lerp(hand, From(-0.03f, -0.23f, -0.29f), pin);
+            // On their feet, people hold that arm out ahead while the other winds up, and pull it in as they throw.
+            float point = Smooth((ready - 0.6f) / 0.4f) * (1 - Smooth(after / 0.4f)) * (1 - Smooth(body.Tip * 2));
+            return (Vector3.Lerp(hand, From(-0.2f, -0.1f, -0.58f), point), bend);
         }
         // For a throw, the weapon only hangs on its sling, and the hand goes from it and back to it.
-        if (!p.Sidearm && p.Throw <= 0) hand = Vector3.Lerp(hand, body.Hip + Vector3.Transform(AtHip + Vector3.Transform(Grip, InHolster), body.Pelvis), Smooth((p.Away - 0.45f) * 2));
-        if (p.Throw <= 0) return (hand, bend);
+        // Lying down, it goes round the outside, rather than back through the shoulder.
+        float goes = Smooth((p.Away - 0.45f) * 2);
+        // The elbow is out of the way before the hand goes, and over it on the way past.
+        bend = Vector3.Lerp(bend, Vector3.Lerp(new(1, 0.1f, -0.1f), new(0.3f, 1, 0.1f), p.Sidearm ? Smooth((p.Away - 0.3f) / 0.25f) * body.Flat : 0), p.Throw > 0 ? 0 : Smooth(body.Tip * 2) * Smooth(p.Away * 3.3f));
+        if (!p.Sidearm && p.Throw <= 0) hand = Vector3.Lerp(hand, body.Hip + Vector3.Transform(AtHip + Vector3.Transform(Grip, InHolster), body.Pelvis), goes) + new Vector3(0.24f * body.Flat * MathF.Sin(goes * MathF.PI), 0, 0);
+        if (p.Throw <= 0)
+        {
+            if (p.Steps.Thrown <= 0) return (hand, bend);
+            var (hung, hangs) = Hang(body);
+            var left = neck - body.Spine * 0.105f + Vector3.Transform(hung + Vector3.Transform(Grip, hangs), body.Chest);
+            return (Vector3.Lerp(hand, left, Smooth(p.Steps.Thrown)), bend);
+        }
         // To the pin, back beside the head, over the top, and down across the body.
-        var path = Vector3.Lerp(From(0.04f, -0.22f, -0.28f), From(0.36f, 0.15f, 0.15f), Smooth((ready - 0.4f) / 0.55f));
+        // Back it goes round the outside, not through the shoulder, where the elbow would not know which way to go.
+        float wind = Smooth((ready - 0.4f) / 0.55f);
+        var path = Vector3.Lerp(From(0.04f, -0.22f, -0.28f), From(0.36f, 0.15f, 0.15f + 0.08f * (1 - Smooth(body.Tip * 2))), wind) + new Vector3(0.2f, 0, -0.05f) * MathF.Sin(wind * MathF.PI);
         path = Vector3.Lerp(path, From(0.22f, 0.3f, -0.36f), Smooth(after / 0.35f));
         path = Vector3.Lerp(path, From(-0.06f, -0.2f, -0.4f), Smooth((after - 0.3f) / 0.45f));
         float busy = Smooth(ready / 0.3f) * (1 - Smooth((after - 0.7f) / 0.3f));
-        return (Vector3.Lerp(hand, path, busy), Vector3.Lerp(bend, new(1, -0.35f, 0.25f), busy * Smooth((ready - 0.4f) / 0.4f) * (1 - Smooth((after - 0.3f) / 0.4f))));
+        return (Vector3.Lerp(hand, path, busy), Vector3.Lerp(bend, new(0.75f, -0.7f, -0.05f), busy * Smooth((ready - 0.4f) / 0.4f) * (1 - Smooth((after - 0.3f) / 0.4f))));
     }
+
+    /// <summary>The parts of a reload that the rest of the body joins in with: tugging the old magazine out, reaching for a new one, and pushing it home.</summary>
+    static (float Pull, float Reach, float Seat) Work(float reload)
+    {
+        float Part(float from, float to) => Smooth((reload - from) / (to - from));
+        return (Part(0.12f, 0.18f) * (1 - Part(0.18f, 0.28f)), Part(0.18f, 0.34f) * (1 - Part(0.4f, 0.55f)), Part(0.55f, 0.61f) * (1 - Part(0.62f, 0.74f)));
+    }
+
+    /// <summary>Where the left hand has hold of a magazine that is in the weapon, in the weapon's own space.</summary>
+    public static (Vector3 At, Quaternion Turn) AtWell(bool sidearm) => (Well(sidearm), AtMagazine);
+
+    static Vector3 Well(bool sidearm) => sidearm ? new(-0.01f, -0.18f, 0.16f) : new(0, -0.17f, 0.03f);
 
     /// <summary>The left palm on the weapon: under the handguard, or fetching a magazine during a reload. Also how firmly it holds, and how far it is turned to take a magazine.</summary>
     static (Vector3 Palm, float Hold, float Turned) SupportHand(float reload, bool sidearm)
     {
         // A sidearm is held in both hands, and its magazine goes in the grip.
-        Vector3 guard = sidearm ? new(-0.022f, -0.08f, 0.142f) : new(-0.006f, -0.04f, -0.13f), well = sidearm ? new(-0.01f, -0.18f, 0.16f) : new(0, -0.17f, 0.03f), pouch = new(-0.1f, -0.38f, 0.22f);
+        Vector3 guard = sidearm ? new(-0.022f, -0.08f, 0.142f) : new(-0.006f, -0.04f, -0.13f), well = Well(sidearm), pouch = new(-0.1f, -0.38f, 0.22f);
         if (reload <= 0) return (guard, 1, 0);
         float Part(float from, float to) => Smooth((reload - from) / (to - from));
         var hand = Vector3.Lerp(guard, well, Part(0.04f, 0.14f));
-        hand = Vector3.Lerp(hand, pouch, Part(0.18f, 0.36f));
-        hand = Vector3.Lerp(hand, well, Part(0.42f, 0.58f));
+        // Straight down out of the weapon, and straight up into it again.
+        var below = well - new Vector3(0, 0.09f, 0);
+        hand = Vector3.Lerp(hand, below, Part(0.14f, 0.21f));
+        hand = Vector3.Lerp(hand, pouch, Part(0.19f, 0.36f));
+        hand = Vector3.Lerp(hand, below, Part(0.42f, 0.56f));
+        hand = Vector3.Lerp(hand, well, Part(0.54f, 0.6f));
         return (Vector3.Lerp(hand, guard, Part(0.7f, 0.9f)), 1 - Part(0.2f, 0.32f) * (1 - Part(0.44f, 0.56f)), Part(0.03f, 0.13f) * (1 - Part(0.7f, 0.86f)));
     }
 
@@ -399,6 +465,10 @@ public static class Hitbox
     {
         /// <summary>From standing or crouching to lying down.</summary>
         public readonly float Tip;
+        /// <summary>How hard the body drives off its back foot in a throw.</summary>
+        public readonly float Driven;
+        /// <summary>The last of the way down: 1 only when nearly flat.</summary>
+        public float Flat => Smooth((Tip - 0.6f) / 0.4f);
         /// <summary>How much of a crawl it is, with the weapon across the arms.</summary>
         public readonly float Crawl;
         /// <summary>How far down from standing to crouching.</summary>
@@ -436,8 +506,11 @@ public static class Hitbox
 
             _bent = bent;
             _going = Vector3.Transform(Pace(p), Quaternion.Conjugate(Facing));
-            _speed = p.Grounded ? _going.Length() : 0;
+            // In the air too: whoever lands running was running all along, and the back must not snap to it on touching down.
+            _speed = _going.Length();
             if (_speed > 0.01f) _going /= _speed;
+            // Over a wall, the body is given to that instead, and only leans into a run again once the legs are clear of it.
+            if (p.Vault > 0) _speed *= 1 - Smooth(p.Vault / 0.14f) * (1 - Smooth((p.Vault - 0.94f) / 0.06f));
             float move = Smooth(_speed / 0.9f);
             _still = (1 - move) * up;
 
@@ -467,7 +540,7 @@ public static class Hitbox
             var push = Vector3.Transform(new Vector3(p.Steps.Push.X, 0, p.Steps.Push.Y), Quaternion.Conjugate(Facing)) * up * (1 - 0.6f * Smooth(p.Aim));
             // Nobody with a weapon up bends over it the way someone does who throws themselves into a run.
             float most = float.Lerp(0.55f, 0.2f, Smooth(p.Aim)), bow = most * MathF.Tanh(MathF.Atan2(-spine.Z, spine.Y) / most) * (0.35f + 0.65f * move);
-            float ahead = _braced - push.Z + float.Lerp(bow * (0.92f - 0.45f * Smooth(p.Aim)) + 0.04f * Smooth(p.Aim), float.Lerp(0.3f, 0.82f + 0.05f * Smooth(-_going.Z) + 0.15f * bow, move), bent) + (-0.1f * wound + 0.32f * thrown) * (1 - done), over = 0.16f * MathF.Tanh(spine.X * 0.7f / 0.16f) * (0.35f + 0.65f * move) + push.X;
+            float ahead = _braced - push.Z + float.Lerp(bow * (0.92f - 0.45f * Smooth(p.Aim)) + 0.04f * Smooth(p.Aim), float.Lerp(0.3f, 0.82f + 0.05f * Smooth(-_going.Z) + 0.15f * bow, move), bent) + (-0.1f * wound + 0.32f * thrown) * (1 - done) * (1 - up), over = 0.16f * MathF.Tanh(spine.X * 0.7f / 0.16f) * (0.35f + 0.65f * move) + push.X;
             // Leaning round a corner slides the head and chest sideways, matching the camera. The hips go part of the way over the feet, the back bends the rest and the neck a little more.
             float lean = p.Lean * m.LeanOffsetM * (1 - Tip), roll = MathF.Atan2(lean * 0.37f, Back);
             _leaned = lean * 0.28f;
@@ -540,6 +613,70 @@ public static class Hitbox
             Hip = Neck - Spine * Long;
             if (Hip.Y < 0.12f) Hip = Hip with { Y = 0.12f };
             _stands = Hip;
+            if (p.Throw > 0)
+            {
+                // The weight goes back over the right foot, and then the whole body drives off it after the grenade. The feet stay where they are.
+                float much = up * (1 - 0.5f * bent), load = wound * (1 - thrown) * much, drive = thrown * (1 - Smooth((p.Throw * 2 - 1.5f) / 0.5f)) * much;
+                Driven = drive * (1 - move);
+                Neck += new Vector3(0.03f, -0.045f, 0.12f) * load + new Vector3(-0.03f, -0.07f, -0.19f) * drive;
+                Head += new Vector3(0.03f, -0.045f, 0.1f) * load + new Vector3(-0.03f, -0.08f, -0.18f) * drive;
+                Rest += new Vector3(0.03f, -0.045f, 0.12f) * load + new Vector3(-0.03f, -0.07f, -0.19f) * drive;
+                var was = Spine;
+                Hip += new Vector3(0.03f, 0, 0.07f) * load + new Vector3(-0.02f, 0, -0.06f) * drive;
+                Spine = Vector3.Normalize(Neck - Hip);
+                Hip = Neck - Spine * Long;
+                Chest = Quaternion.Normalize(Between(was, Spine) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.08f * load - 0.2f * drive) * Chest);
+                Pelvis = Quaternion.Normalize(Spin(-0.3f * load + 0.35f * drive) * Pelvis);
+            }
+            if (drop > 0 && (p.Throw > 0 || p.Reload > 0))
+            {
+                // Lying down, people come up off their chest and roll onto one arm to throw with the other or to reach their pouches, and throw themselves forward and down again.
+                float load = wound * (1 - thrown) * drop, drive = thrown * (1 - Smooth((p.Throw * 2 - 1.5f) / 0.5f)) * drop, fetch = p.Reload > 0 ? Work(p.Reload).Reach * drop : 0;
+                var raised = new Vector3(-0.03f, 0.1f, 0.04f) * load + new Vector3(-0.01f, 0.02f, -0.09f) * drive + new Vector3(0.03f, 0.045f, 0.02f) * fetch;
+                (Neck, Head, Rest) = (Neck + raised, Head + raised, Rest + raised * 0.4f);
+                Spine = Vector3.Normalize(Neck - Hip);
+                Hip = Neck - Spine * Long;
+                Chest = Quaternion.Normalize(Spin(-0.3f * load + 0.25f * drive + 0.1f * fetch) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.5f * load - 0.15f * drive - 0.3f * fetch) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.2f * load) * Chest);
+                Pelvis = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.22f * load - 0.05f * drive - 0.12f * fetch) * Pelvis);
+            }
+            float leap = p.Steps.Leaping * (p.Grounded ? 0.5f : 1) * (1 - move);
+            if (p.Steps.Sunk > 0 || leap > 0)
+            {
+                // Off the ground, people curl up a little. Landing, they fold at the knees and the hips, over feet that have already stopped.
+                float much = up * (1 - 0.5f * bent), soft = p.Steps.Sunk * much, curl = leap * much;
+                var down = new Vector3(0, -soft, -0.4f * soft - 0.04f * curl);
+                (Neck, Head, Rest) = (Neck + down, Head + down, Rest + down);
+                var was = Spine;
+                Hip += new Vector3(0, 0, 0.5f * soft + 0.03f * curl);
+                Spine = Vector3.Normalize(Neck - Hip);
+                Hip = Neck - Spine * Long;
+                Chest = Quaternion.Normalize(Between(was, Spine) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -0.7f * soft) * Chest);
+            }
+            float dig = p.Throw > 0 ? 0 : Smooth((p.Away - 0.3f) / 0.7f) * (1 - Smooth(p.Steps.Thrown)) * up;
+            if (dig > 0)
+            {
+                // Changing weapons, the right shoulder goes down and back with the hand that reaches for the hip, over knees that give a little.
+                var down = new Vector3(0.03f, -0.035f, 0.01f) * (dig * (1 - 0.5f * bent));
+                (Neck, Head, Rest) = (Neck + down, Head + down, Rest + down);
+                var was = Spine;
+                Hip += new Vector3(-0.02f, 0, 0.01f) * dig;
+                Spine = Vector3.Normalize(Neck - Hip);
+                Hip = Neck - Spine * Long;
+                Chest = Quaternion.Normalize(Between(was, Spine) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -0.09f * dig) * Spin(-0.24f * dig) * Chest);
+            }
+            if (p.Reload > 0)
+            {
+                // Knees give a little, the left shoulder goes down and back with the hand that fetches the magazine, and the chest meets the push that seats it.
+                var (pull, fetch, seat) = Work(p.Reload);
+                float busy = Smooth(MathF.Min(p.Reload, 1 - p.Reload) * 6);
+                var down = new Vector3(-0.03f * fetch, -0.025f * busy - 0.012f * fetch - 0.012f * seat, -0.012f * pull - 0.02f * seat) * (up * (1 - 0.5f * bent));
+                (Neck, Head, Rest) = (Neck + down, Head + down, Rest + down);
+                var was = Spine;
+                Hip += new Vector3(0.02f * fetch, 0, 0.015f * busy) * up;
+                Spine = Vector3.Normalize(Neck - Hip);
+                Hip = Neck - Spine * Long;
+                Chest = Quaternion.Normalize(Between(was, Spine) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.07f * fetch * up) * Spin((0.24f * fetch - 0.07f * seat - 0.05f * pull) * up) * Chest);
+            }
             var snap = Quaternion.Identity;
             if (p.Give != default)
             {
@@ -556,9 +693,9 @@ public static class Hitbox
                 // A head is heavy and the neck is not ready for it: it goes further than the chest does, and drops with a blow that folds the body.
                 snap = Quaternion.CreateFromAxisAngle(Vector3.UnitX, give.Z * 1.2f + give.Y * 1.8f) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -give.X * 2.2f);
             }
-            // Eyes go down to the magazine well during a reload, and the cheek to the stock when aiming. Otherwise the head keeps level while the shoulders turn under it.
+            // Eyes go down to the magazine well during a reload, and up again while the hand finds the next one by itself, and the cheek to the stock when aiming. Otherwise the head keeps level while the shoulders turn under it.
             float cheek = Smooth(p.Aim) * (p.Sidearm ? 0.3f : 1) * up;
-            Gaze = snap * Spin(swing * 0.15f * up - 0.05f * cheek + watch * 0.78f) * Quaternion.Slerp(Quaternion.Identity, tilt, 0.12f * up) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -0.16f * cheek - 0.75f * lean) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, p.Pitch * (0.5f + 0.4f * Smooth(p.Aim)) - 0.1f * cheek - 0.34f * Smooth(MathF.Min(p.Reload, 1 - p.Reload) * 6) * up - (0.1f + 0.14f * Crawl) * drop);
+            Gaze = snap * Spin(swing * 0.15f * up - 0.05f * cheek + watch * 0.78f) * Quaternion.Slerp(Quaternion.Identity, tilt, 0.12f * up) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -0.16f * cheek - 0.75f * lean) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, p.Pitch * (0.5f + 0.4f * Smooth(p.Aim)) - 0.1f * cheek - 0.36f * Smooth(MathF.Min(p.Reload, 1 - p.Reload) * 6) * (1 - 0.85f * Smooth((p.Reload - 0.22f) / 0.1f) * (1 - Smooth((p.Reload - 0.42f) / 0.1f))) * up - (0.1f + 0.14f * Crawl) * drop);
         }
 
         /// <summary>The recorded movement, turned from where its hips face, with its steps fitted to how fast and which way the body really goes.</summary>
@@ -655,7 +792,7 @@ public static class Hitbox
             foot.Y = 0.05f + MathF.Max(0, leg.Ankle.Y) + (side > 0 ? p.Steps.Right : p.Steps.Left).Y;
             var sole = Quaternion.Normalize(leg.Foot);
             // A foot on its way is picked up properly, toe and all. On legs bent further than the recorded ones, it would scrape along.
-            float toe = leg.Ankle.Y + 0.05f + Vector3.Transform(new(0, -0.05f, -0.11f), sole).Y;
+            float toe = leg.Ankle.Y + 0.05f + Vector3.Transform(Ball, sole).Y;
             foot.Y += (0.015f + 0.03f * _bent) * Smooth((toe - 0.01f) / 0.05f) * MathF.Min(1, _speed);
             foot.Y += side > 0 ? p.Treads.X : p.Treads.Y;
             if (!p.Grounded && !p.Steps.Any) foot = new(0.1f * side, 0.2f + 0.08f * side, 0.1f * side);
@@ -676,9 +813,29 @@ public static class Hitbox
                 float kneel = MathF.Sin(flat * MathF.PI);
                 var trail = new Vector3((0.27f + 0.1f * draw - 0.13f * kneel) * side, 0.08f, Hip.Z + 0.8f - 0.29f * draw - 0.3f * kneel);
                 foot = Vector3.Lerp(foot, trail, flat);
-                knee = Vector3.Lerp(knee, new(side, 0, 0), Smooth((flat - 0.55f) / 0.45f));
+                // They go by way of the front and the ground. Straight from one side to the other, the leg would flip over half way.
+                knee = Vector3.Lerp(Vector3.Lerp(Vector3.Normalize(knee), new(0.6f * side, -0.4f, -0.7f), Smooth(flat / 0.45f)), new(side, 0, 0), Smooth((flat - 0.55f) / 0.45f));
                 sole = Quaternion.Slerp(sole, Spin(-0.5f * side) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -1.2f), flat);
             }
+            // The back foot pushes a throw off its toes.
+            if (side > 0 && Driven > 0)
+            {
+                var pushed = sole * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -0.6f * Driven);
+                foot += Vector3.Transform(Ball, sole) - Vector3.Transform(Ball, pushed);
+                sole = pushed;
+            }
+            // An ankle folds only so far. When the shin leans further over the foot, the heel comes up, and the ball stays where it is.
+            float bends = 1 - Smooth((flat - 0.5f) / 0.3f);
+            if (bends > 0)
+                for (int i = 0; i < 3; i++)
+                {
+                    var (bent, ankle) = Limb.Reach(hip, foot, LegBone, LegBone, knee);
+                    float left = MathF.Acos(Math.Clamp(Vector3.Dot(Vector3.Normalize(bent - ankle), Vector3.Transform(-Vector3.UnitZ, sole)), -1, 1)), past = MathF.Max(0, 1.13f - left);
+                    if (past <= 0) break;
+                    var raised = sole * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -past * past / (past + 0.2f) * bends);
+                    foot += Vector3.Transform(Ball, sole) - Vector3.Transform(Ball, raised);
+                    sole = raised;
+                }
             return (foot, knee, sole);
         }
 

@@ -130,7 +130,7 @@ public partial class Figure : Node3D
         // Whoever shoots back has pulled themselves together.
         _held *= 0.7f;
         // The shoulder takes the shot, and the body rocks with a burst.
-        _knock.Push(new Basis(Vector3.Up, _pose.Yaw) * new Vector3(GD.Randf() * 0.004f - 0.002f, 0.001f, 0.35f * kit.Weapon.Recoil.KickBackM));
+        _knock.Push(new Basis(Vector3.Up, _pose.Yaw) * new Vector3(GD.Randf() * 0.004f - 0.002f, 0.001f, 0.55f * kit.Weapon.Recoil.KickBackM));
         _bolt = 1;
         _flash = kit.Weapon.Loudness < 0.6f ? 0 : 0.04f;
     }
@@ -144,6 +144,7 @@ public partial class Figure : Node3D
         {
             (_pose, _dead, _breath) = (pose, 0, _breath + dt * 1.6f);
             (_ease, _give) = (Eased(pose, dt), Thrown(pose, dt));
+            _kick.Step(dt);
             Tread(pose, m, dt);
             _pose = Felt(pose);
             _body?.QueueFree();
@@ -155,7 +156,6 @@ public partial class Figure : Node3D
         if (_name is not null) (_name.Visible, _name.Position) = (alive, _pose.Position.G() + new Vector3(0, _pose.Height + 0.35f, 0));
         _bolt = Mathf.Max(0, _bolt - dt * 16);
         _flash -= dt;
-        _kick.Step(dt);
 
         _gun.Visible = false;
         _gun = _guns[_pose.Sidearm && _guns.Length > 1 ? 1 : 0];
@@ -172,6 +172,7 @@ public partial class Figure : Node3D
                     _bones.SetBonePose(i, fallen[i] with { Origin = fallen[i].Origin - _bones.Position });
                     if (i == 1) _bones.SetBonePose(People.Pack, fallen[i] with { Origin = fallen[i].Origin - _bones.Position });
                     if (i == 10) Holster(fallen[i]);
+                    if (i is 12 or 15) _bones.SetBonePose(People.Toes + (i - 12) / 3, fallen[i] with { Origin = fallen[i].Origin - _bones.Position });
                 }
                 else { _parts[i].Transform = fallen[i]; if (_vests[i] is { } vest) vest.Transform = i == 0 ? fallen[i].TranslatedLocal(new(0, 0.036f, 0.012f)) : fallen[i]; }
             }
@@ -195,6 +196,7 @@ public partial class Figure : Node3D
             {
                 _bones.SetBonePose(i, place with { Origin = place.Origin - _bones.Position });
                 if (i == 10) Holster(place);
+                if (i is 12 or 15) { var toes = People.Bent(place, _pose.Position.Y + (i == 12 ? _pose.Treads.X : _pose.Treads.Y)); _bones.SetBonePose(People.Toes + (i - 12) / 3, toes with { Origin = toes.Origin - _bones.Position }); }
                 if (i == 1) _bones.SetBonePose(People.Pack, Hung(place, dt) with { Origin = place.Origin - _bones.Position + _hang });
                 continue;
             }
@@ -215,13 +217,21 @@ public partial class Figure : Node3D
         if (_guns[0] != _gun) Sling(new(new Basis(Turn(parts[1].Turn)), parts[1].Centre.G()), m);
         Carry(kit, parts[6]);
         var (centre, turn) = Hitbox.Weapon(_pose, m);
-        // Hurt, the arms go slack for a moment: the muzzle drops and swings off with the body before it is brought back up.
-        var basis = new Basis(Turn(turn) * new Quaternion(Vector3.Up, Mathf.Clamp(Pain.X * 1.8f, -0.4f, 0.4f)) * new Quaternion(Vector3.Right, _kick.At.X - Mathf.Min(0.5f, Pain.Length() * 1.9f)));
-        _gun.Transform = new(basis, centre.G() + basis * (new Vector3(0, 0, _kick.At.Z) - _gun.Middle));
+        var basis = new Basis(Turn(turn));
+        _gun.Transform = new(basis, centre.G() - basis * _gun.Middle);
         _gun.Bolt = 0.045f * _bolt;
         _gun.Flash = alive && _flash > 0;
-        // The hand has the old magazine out of sight for the middle of a reload.
-        _gun.Magazine.Visible = _pose.Reload is < 0.2f or > 0.56f;
+        // The old magazine goes to the pouch in the hand, and the new one comes from there.
+        _gun.Magazine.Visible = _pose.Reload is < 0.31f or > 0.4f;
+        _gun.Magazine.Transform = Transform3D.Identity;
+        if (_pose.Reload is > 0.13f and < 0.6f)
+        {
+            var (palm, turned) = Hitbox.Hands(_pose, m).Left;
+            var (well, grip) = Hitbox.AtWell(_pose.Sidearm);
+            var middle = new Transform3D(Basis.Identity, -_gun.Middle);
+            var held = new Transform3D(new Basis(Turn(turned)), palm.G()) * new Transform3D(new Basis(Turn(grip)), well.G()).AffineInverse();
+            _gun.Magazine.Transform = (new Transform3D(new Basis(Turn(turn)), centre.G()) * middle).AffineInverse() * held * middle;
+        }
 
         bool walking = alive && _pose.Grounded && new Vector2(_pose.Velocity.X, _pose.Velocity.Z).Length() > 0.5f;
         return walking && Steps.Landed(last, _pose);
@@ -257,7 +267,8 @@ public partial class Figure : Node3D
                 if (!down) next = Mathf.Max(under, Below(ball + (pose.Velocity with { Y = 0 }) * 0.07f, at));
             }
             // The step itself, not how far it is from the body, which goes up and down in between.
-            if (Mathf.Abs(_steps[i] - at) > 0.8f || dt <= 0) _steps[i] = next;
+            // Nor is there one in the air: it would come down slower than somebody falling, and hold their feet up as they land.
+            if (Mathf.Abs(_steps[i] - at) > 0.8f || dt <= 0 || !pose.Grounded) _steps[i] = next;
             _steps[i] = Mathf.Max(Mathf.MoveToward(_steps[i], next, dt * (next > _steps[i] ? 7 : 3.5f)), under - 0.03f);
             _treads[i] = _steps[i] - at;
         }
@@ -299,7 +310,7 @@ public partial class Figure : Node3D
         _gain = _gain.Lerp((going - _went) / dt, 1 - Mathf.Exp(-dt * 9));
         _went = going;
         // Landing drops the chest and the weapon onto the knees.
-        if (pose.Grounded && _fell > 0) _knock.Push(new(0, -0.012f * Mathf.Min(5, _fell), 0));
+        if (pose.Grounded && _fell > 0) _knock.Push(new(0, -0.006f * Mathf.Min(5, _fell), 0));
         // The ground takes the speed away a moment before the pose says that it is there. Over a wall the body is let down, and only the end of it counts.
         _fell = pose.Grounded ? 0 : pose.Vault > 0 ? -pose.Velocity.Y : Mathf.Max(_fell, -pose.Velocity.Y);
         _knock.Step(dt);
@@ -325,6 +336,8 @@ public partial class Figure : Node3D
     public Pose Felt(Pose pose)
     {
         (pose.Breath, pose.Ease, pose.Give, pose.Treads) = (_breath, _ease, _give, pose.Grounded ? _treads : default);
+        // Hurt, the arms go slack for a moment: the muzzle drops and swings off with the body before it is brought back up.
+        pose.Jolt = new(_kick.At.X - Mathf.Min(0.5f, Pain.Length() * 1.9f), Mathf.Clamp(Pain.X * 1.8f, -0.4f, 0.4f), _kick.At.Z);
         float still = 1 - Mathf.SmoothStep(0.3f, 0.9f, (pose.Velocity with { Y = 0 }).Length());
         if (_catch >= 0.95f || still <= 0 || !pose.Grounded || pose.Height < (_movement.CrouchHeight + _movement.StandHeight) / 2) return pose;
         float there = Mathf.SmoothStep(0, 0.17f, _catch) * (1 - Mathf.SmoothStep(0.65f, 0.92f, _catch));

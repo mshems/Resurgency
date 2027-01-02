@@ -19,6 +19,12 @@ public struct Steps
     /// <summary>How far the legs are behind the body's speed, east and south. The game's people stop and turn back within a few frames, and a stride that changed as fast would throw the feet about.</summary>
     public Vector2 Late;
 
+    /// <summary>1 to 0 while the right hand leaves the weapon it hung up to throw, for somebody who wants the other one straight after.</summary>
+    public float Thrown;
+
+    /// <summary>How far the body has sunk onto its knees to take a landing, in metres.</summary>
+    public float Sunk;
+
     public readonly bool Any => First > 0;
 
     public readonly Stand Stand
@@ -76,7 +82,7 @@ public struct Steps
     {
         Steps from = a.Steps, to = b.Steps;
         if (!from.Any || !to.Any) return t < 0.5f ? from : to;
-        var mixed = to with { Right = Vector3.Lerp(from.Right, to.Right, t), Left = Vector3.Lerp(from.Left, to.Left, t), Push = Vector2.Lerp(from.Push, to.Push, t), Late = Vector2.Lerp(from.Late, to.Late, t), RightTurn = float.Lerp(from.RightTurn, to.RightTurn, t), LeftTurn = float.Lerp(from.LeftTurn, to.LeftTurn, t) };
+        var mixed = to with { Right = Vector3.Lerp(from.Right, to.Right, t), Left = Vector3.Lerp(from.Left, to.Left, t), Push = Vector2.Lerp(from.Push, to.Push, t), Late = Vector2.Lerp(from.Late, to.Late, t), RightTurn = float.Lerp(from.RightTurn, to.RightTurn, t), LeftTurn = float.Lerp(from.LeftTurn, to.LeftTurn, t), Thrown = float.Lerp(from.Thrown, to.Thrown, t), Sunk = float.Lerp(from.Sunk, to.Sunk, t) };
         // Yaw is told from the view, which turns too.
         mixed.Yaw = from.Yaw + MathF.IEEERemainder(to.Yaw - from.Yaw, MathF.Tau) * t;
         // The same moment is a little earlier, and one that was not there before is only starting.
@@ -123,13 +129,16 @@ public sealed class Walker
         public float Faces, Turn;     // where the hips faced when it was put down, and how far it is turned from them now
         public float Aims;            // where the hips will face when it comes down, in a step
         public float Step;            // 1 to 0 while it is set right with the body standing still
+        public float Loose;           // seconds since it was let go
     }
 
     Steps _steps;
     Foot _right, _left;
+    float _falling, _sinking;
     float _hips, _cycle, _look, _quiet, _spin, _stuck, _air, _fade = Fade, _tuckRight, _tuckLeft, _flown;
     Moves.Take? _jump;
-    bool _turning, _started;
+    bool _turning, _started, _low, _sinks;
+    float _tall;                      // how tall the body was a moment ago
     float _rest;                      // how far the hips still have to go in a turn on the spot
     int _lead;                        // which foot goes first in one
     Vector3 _was, _went, _pace;
@@ -144,24 +153,31 @@ public sealed class Walker
         {
             (_steps, _right, _left, _started) = (new() { First = (p.Height < Between(m) ? Moves.Kneel : Moves.Ready).From + 0.001f }, default, default, true);
             (_hips, _cycle, _look, _spin, _turning, _air, _jump, _tuckRight, _tuckLeft) = (p.Yaw + Bladed, p.Stride, 0, 0, false, 0, null, 0, 0);
-            (_went, _pace, _push) = (going, going, default);
+            (_went, _pace, _push, _tall, _low) = (going, going, default, p.Height, p.Height < Between(m));
         }
         _was = p.Position;
         if (dt <= 0) { Write(ref p); return; }
         Lean(going, p.Grounded, dt);
         _pace = going + (_pace - going) * MathF.Exp(-Catch * dt);
         _steps.Late = new(_pace.X - going.X, _pace.Z - going.Z);
+        Soak(p, going, dt);
+        _steps.Thrown = p.Throw > 0 ? p.Sidearm ? 0 : Math.Clamp((p.Away - 0.45f) * 2, 0, 1) : MathF.Max(0, _steps.Thrown - dt / 0.2f);
 
         // Walking into a wall gets nobody anywhere, and looks like it.
         _stuck = speed < wanted.Length() * 0.3f ? _stuck + dt : 0;
         if (_stuck > 0.2f) wanted = going;
         bool moving = speed > 0.35f || wanted.LengthSquared() > 0.1f;
+        _sinks = p.Height < _tall - 0.001f && p.Height < m.StandHeight - 0.02f;
+        _tall = p.Height;
         TurnHips(p, going, wanted, moving, dt);
         Play(speed, Movement.Ahead(going, p.Yaw), p.Grounded ? 0 : _air, dt);
         Fly(p, m, going, dt);
         _look -= dt;
         bool free = _steps.Second <= 0 || _steps.SecondShare >= 1 || _steps.Third <= 0;
-        if (_look <= 0 && free && _jump is null) { _look = Look; Choose(going, wanted, moving, p.Height < Between(m)); }
+        // On the way down from standing still the legs go low from the start: standing ones would bend their knees wide and only then gather them in.
+        bool low = p.Height < Between(m) || _sinks && speed < 1;
+        if (low != _low) (_low, _look) = (low, 0);
+        if (_look <= 0 && free && _jump is null) { _look = Look; Choose(going, wanted, moving, low); }
 
         float bent = Math.Clamp((m.StandHeight - p.Height) / (m.StandHeight - m.CrouchHeight), 0, 1);
         if (p.Grounded) _cycle += Movement.StrideRate(speed, Movement.Ahead(going, p.Yaw)) * dt;
@@ -192,6 +208,21 @@ public sealed class Walker
         _steps.First = Moves.Steady(way / 1.2f, p.Stride / MathF.Tau, p.Height < 1.45f) + 0.001f;
         _steps.Yaw = MathF.IEEERemainder(_hips - p.Yaw, MathF.Tau);
         return _steps;
+    }
+
+    /// <summary>Coming down, the body goes on for a moment after the feet have stopped, as far as the speed it came down with takes it. Running on, much of that goes into the next step.</summary>
+    void Soak(in Pose p, Vector3 going, float dt)
+    {
+        if (p.Vault > 0) _falling = 0;
+        else if (!p.Grounded) _falling = MathF.Max(_falling, -p.Velocity.Y);
+        else if (_falling > 0)
+        {
+            if (_falling > 1.5f) _sinking += 1.5f * MathF.Min(_falling, 5) * (1 - 0.5f * MathF.Min(1, going.Length() / 4));
+            _falling = 0;
+        }
+        const float Stiff = 9.5f;
+        _sinking -= (Stiff * Stiff * _steps.Sunk + 2 * Stiff * _sinking) * dt;
+        _steps.Sunk = MathF.Max(0, _steps.Sunk + _sinking * dt);
     }
 
     /// <summary>A body leans the way its speed changes: forward to get going, back to stop, into a turn.</summary>
@@ -232,7 +263,8 @@ public sealed class Walker
             target = _turning ? aim + Bladed : _hips;
         }
         // A spring without swing: quick when moving, at the pace of a few steps when turning on the spot.
-        float k = moving ? 11 : 5.5f, x = MathF.IEEERemainder(_hips - target, MathF.Tau), decay = MathF.Exp(-k * dt), j = _spin + k * x;
+        // Dropping onto a knee in the middle of a turn, they come round with the drop.
+        float k = moving ? 11 : _sinks ? 16 : 5.5f, x = MathF.IEEERemainder(_hips - target, MathF.Tau), decay = MathF.Exp(-k * dt), j = _spin + k * x;
         _hips = target + (x + j * dt) * decay;
         _spin = (_spin - j * k * dt) * decay;
         // Nobody's back twists further than this.
@@ -243,9 +275,10 @@ public sealed class Walker
 
     // How far the hips of somebody with a rifle up are turned from where they look, in degrees to the left, for each of eight ways to go: ahead, then round by the left.
     // As recorded: tools/make_moves.py prints them.
+    // Except bent low to the left and back left, recorded at -75 and -55: a chest that stays on its aim cannot follow hips that far round, and the knees would point away from where they go.
     static readonly float[]
         Walking = [-40, 6, -52, -57, -38, 5, -52, -42], Running = [-37, 11, -59, -55, -25, 21, -67, -45],
-        Sprinting = [-1, 28, -59, -55, -25, 21, -67, -35], Crouching = [-27, 2, -75, -55, -29, 3, -74, -41];
+        Sprinting = [-1, 28, -59, -55, -25, 21, -67, -35], Crouching = [-27, 2, -42, -45, -29, 3, -74, -41];
     int _eighth;
 
     /// <summary>Where the hips face from the aim to go this way.</summary>
@@ -399,7 +432,9 @@ public sealed class Walker
         if (!down)
         {
             foot.Held = false;
-            foot.Off *= MathF.Exp(-9 * dt);
+            // Let go gently at first: a boot that was held back does not snap away.
+            foot.Loose += dt;
+            foot.Off *= MathF.Exp(-10 * MathF.Min(1, foot.Loose / 0.07f) * dt);
             foot.Turn *= MathF.Exp(-12 * dt);
             return;
         }
@@ -408,14 +443,19 @@ public sealed class Walker
         if (speed < 0.3f && p.Height < m.StandHeight - 0.02f && p.Height > m.CrouchHeight + 0.01f) foot.Put = Vector3.Lerp(foot.Put, bare with { Y = 0 }, 1 - MathF.Exp(-13 * dt));
         var off = (foot.Put - bare) with { Y = 0 };
         // Setting off, a foot left behind comes along sooner than one that stands its ground: nobody starts a run with a split.
-        float most = float.Lerp(0.4f, 0.1f, Math.Clamp((speed - 0.5f) / 2, 0, 1));
+        float drags = 0, most = float.Lerp(0.4f, 0.25f, Math.Clamp((speed - 0.5f) / 2, 0, 1));
         if (off.Length() > most)
         {
-            // It cannot reach any more, so it drags along.
+            // It cannot reach any more, so it comes along, and hauled fast it is picked up a little rather than dragged over the
+            // ground. Only a little: both feet up is a run that floats.
+            drags = (off.Length() - most) / dt;
             off *= most / off.Length();
             foot.Put = (bare + off) with { Y = 0 };
         }
-        foot.Off = off;
+        float up = foot.Off.Y;
+        up += (0.03f * Math.Clamp((drags - 2) / 2, 0, 1) - up) * (1 - MathF.Exp(-(drags > 2 ? 30 : 14) * dt));
+        foot.Off = off with { Y = up };
+        foot.Loose = 0;
         // An ankle and a hip together give this much, and then the sole slips round.
         float least = MathF.IEEERemainder(foot.Faces - _hips, MathF.Tau), give = float.Lerp(1.5f, 0.45f, Math.Clamp((speed - 0.3f) / 1.5f, 0, 1));
         foot.Turn = Math.Clamp(least, -give, give);

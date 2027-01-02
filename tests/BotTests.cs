@@ -250,6 +250,58 @@ public class BotTests
         Assert.True(stepping < looked * 0.3f, $"they shuffle about {100f * stepping / looked:0.0}% of the time");
     }
 
+    /// <summary>People who go down on a knee in a fight stay there for a while. They do not bob up and down.</summary>
+    [Fact]
+    public void BotsDoNotBobUpAndDownInAFight()
+    {
+        int changes = 0, quick = 0, low = 0, ticks = 0;
+        for (int seed = 0; seed < 8; seed++)
+        {
+            var bot = new Fighter(seed: seed).At(new Vector3(0, 0, 8), MathF.PI);
+            var (stance, since) = (Stance.Stand, 0.0);
+            for (double now = Dt; now < 30; now += Dt)
+            {
+                // Someone who is out of sight now and then, as in any real fight.
+                bot.Tick(now, now % 5 < 4.4 ? [Someone(new Vector3(0, 0, 29))] : [Someone(new Vector3(0, -40, 29))]);
+                ticks++;
+                if (bot.Last.Stance == Stance.Crouch) low++;
+                if (bot.Last.Stance == stance) continue;
+                changes++;
+                if (now - since < 1.2) quick++;
+                (stance, since) = (bot.Last.Stance, now);
+            }
+        }
+        Assert.True(low > ticks * 0.1f, $"low only {100f * low / ticks:0}% of the time");
+        // Now and then there is a reason to get up at once: to run for cover, or to see over something.
+        Assert.True(quick < 6 && changes < 8 * 4.5f, $"{changes / 4f:0.0} changes a minute each, {quick} of {changes} within 1.2 s of the last, low {100f * low / ticks:0}% of the time");
+    }
+
+    /// <summary>Somebody right behind a friend steps out before firing, and shoots over one who is down low.</summary>
+    [Theory]
+    [InlineData(1.75f)]
+    [InlineData(1.0f)]
+    public void BotsDoNotShootThroughAFriend(float height)
+    {
+        int shots = 0, through = 0;
+        for (int seed = 0; seed < 6; seed++)
+        {
+            var bot = new Fighter(seed: seed).At(new Vector3(0, 0, 8), MathF.PI);
+            var (friend, enemy) = (new Vector3(0, 0, 9.2f), Someone(new Vector3(0, 0, 29)));
+            (bot.Brain.Near, bot.Brain.Friends) = ([friend], [(friend, height)]);
+            for (double now = Dt; now < 8; now += Dt)
+            {
+                var eye = Movement.Eye(bot.State, Kit.Movement, bot.Last.Yaw);
+                var shot = bot.Tick(now, enemy);
+                if (!shot.Fired) continue;
+                shots++;
+                var at = eye + shot.Direction * ((friend.Z - eye.Z) / shot.Direction.Z);
+                if (MathF.Abs(at.X - friend.X) < 0.25f && at.Y < height) through++;
+            }
+        }
+        Assert.True(shots > 20, $"only {shots} shots");
+        Assert.True(through <= shots * 0.02f, $"{through} of {shots} shots go through the friend");
+    }
+
     [Fact]
     public void DefendersFallBackToTheNextPointFiringAsTheyGo()
     {

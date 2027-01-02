@@ -338,6 +338,259 @@ public class BallisticsTests
         Assert.Equal(yaw > 0 ? [0, 1] : [1, 0], lifts);
     }
 
+    /// <summary>Whatever somebody does next, no part of them jumps: thighs do not flip over, hips do not snap to another lean and elbows do not change sides within a tick.</summary>
+    [Fact]
+    public void NoPartOfABodyJumps()
+    {
+        var m = Rifleman.Movement;
+        string[] names = ["head", "chest", "stomach", "pelvis", "right shoulder", "right upper arm", "right forearm", "left shoulder", "left upper arm", "left forearm", "right thigh", "right shin", "right boot", "left thigh", "left shin", "left boot"];
+        var worst = new (float By, string When)[16];
+        for (int seed = 0; seed < 12; seed++)
+        {
+            var (r, world, s, arms, walker) = (new Random(seed), BoxWorld.Flat(), PlayerState.Spawn(default, m), Arms.Fresh(Rifleman), new Walker());
+            const float dt = 1 / 60f;
+            Command c = default;
+            Vector3[] before = [], last = [];
+            float next = 0;
+            for (float t = 0; t < 60; t += dt)
+            {
+                if (t >= next)
+                {
+                    next = t + 0.25f + r.NextSingle() * 1.6f;
+                    c = new() { Forward = r.Next(3) - 1, Right = r.Next(3) - 1, Sprint = r.NextSingle() < 0.3f, Aim = r.NextSingle() < 0.3f, Jump = r.NextSingle() < 0.1f, Reload = r.NextSingle() < 0.08f, Grenade = r.NextSingle() < 0.08f ? 1 : 0, Weapon = r.NextSingle() < 0.15f ? 1 + r.Next(2) : 0,
+                        Stance = r.NextSingle() switch { < 0.55f => Stance.Stand, < 0.8f => Stance.Crouch, _ => Stance.Prone } };
+                }
+                Movement.Step(ref s, c, m, Rifleman.CarriedKg, world, dt);
+                Arms.Step(ref arms, c, s, Rifleman, world, dt);
+                var pose = Pose.Of(s, arms, 0, 0);
+                walker.Step(ref pose, s.Wish, m, dt);
+                var now = Hitbox.Parts(pose with { Position = default }, m).Select(part => part.Centre).ToArray();
+                if (before.Length > 0 && t > 1)
+                    for (int i = 0; i < 16; i++)
+                        if ((now[i] - 2 * last[i] + before[i]).Length() is var by && by > worst[i].By) worst[i] = (by, $"{names[i]} by {by:0.00} m, seed {seed} at {t:0.00} s, to {c.Stance}, {s.Height:0.00} tall, reload {pose.Reload:0.00}, away {pose.Away:0.00}, throw {pose.Throw:0.00}");
+                (before, last) = (last, now);
+            }
+        }
+        // Hips, back and head keep steadier than limbs. Boots are left out: they really are that quick.
+        for (int i = 0; i < 16; i++) if (i is not (12 or 15)) Assert.True(worst[i].By < (i < 4 ? 0.15f : 0.26f), worst[i].When);
+    }
+
+    /// <summary>A wrist bends about 85 degrees and no further: the hand on a rifle's grip carries on from the forearm.</summary>
+    [Fact]
+    public void WristsAreNotBentTooFar()
+    {
+        var m = Rifleman.Movement;
+        foreach (float height in new[] { m.StandHeight, m.CrouchHeight, m.ProneHeight })
+            foreach (bool sidearm in new[] { false, true })
+                foreach (float pitch in new[] { 0.6f, 0, -0.6f })
+                    Bends(new Pose { Height = height, Aim = 1, Grounded = true, Sidearm = sidearm, Pitch = pitch });
+        foreach (bool sidearm in new[] { false, true })
+            for (float stride = 0; stride < MathF.Tau; stride += 0.3f)
+                Bends(new Pose { Height = m.StandHeight, Lowered = 1, Grounded = true, Sidearm = sidearm, Stride = stride, Velocity = new(0, 0, -6) });
+
+        void Bends(Pose pose)
+        {
+            var (parts, hands) = (Hitbox.Parts(pose, m), Hitbox.Hands(pose, m));
+            foreach (var (part, fingers, hand, side) in new[] { (6, new Vector3(-0.05f, -0.12f, -1), hands.Right.Turn, "right"), (9, new Vector3(0.62f, 0.1f, -0.8f), hands.Left.Turn, "left") })
+            {
+                float bend = MathF.Acos(Math.Clamp(Vector3.Dot(Vector3.Transform(-Vector3.UnitY, parts[part].Turn), Vector3.Transform(Vector3.Normalize(fingers), hand)), -1, 1)) * 180 / MathF.PI;
+                Assert.True(bend < 86, $"{side} wrist {bend:0} degrees at {pose.Height:0.00} m, sidearm {pose.Sidearm}, pitch {pose.Pitch}, lowered {pose.Lowered}, stride {pose.Stride}");
+            }
+        }
+    }
+
+    /// <summary>Kneeling just after turning to aim somewhere else, a knee goes down more or less forward. It does not fly out behind and come round.</summary>
+    [Theory, InlineData(-1.5f), InlineData(0f), InlineData(0.8f), InlineData(1.2f), InlineData(1.5f)]
+    public void KneelingAfterATurnDropsTheKnee(float turn)
+    {
+        var m = Rifleman.Movement;
+        for (float wait = -0.2f; wait < 0.25f; wait += 0.1f)
+        {
+            float sinks = 2 + MathF.Abs(turn) / 4 + wait;
+            float Yaw(float t) => MathF.CopySign(MathF.Min(MathF.Abs(turn), MathF.Max(0, t - 2) * 4), turn);
+            int i = 0;
+            foreach (var p in Going(t => new() { Aim = true, Yaw = Yaw(t), Stance = t > sinks ? Stance.Crouch : Stance.Stand }, 4))
+            {
+                // The first moments have legs that are still straight.
+                if (++i / 60f < sinks + 0.14f) continue;
+                var parts = Hitbox.Parts(p, m);
+                var aim = new Vector3(-MathF.Sin(p.Yaw), 0, -MathF.Cos(p.Yaw));
+                foreach (int thigh in new[] { 10, 13 })
+                {
+                    var way = Vector3.Transform(-Vector3.UnitY, parts[thigh].Turn) with { Y = 0 };
+                    if (way.Length() < 0.45f) continue;
+                    float off = MathF.Acos(Math.Clamp(Vector3.Dot(Vector3.Normalize(way), aim), -1, 1)) * 180 / MathF.PI;
+                    Assert.True(off < 108, $"{off:0} degrees off the aim, {i / 60f - sinks:0.00} s into it, {wait:0.0} s after a turn");
+                }
+            }
+        }
+    }
+
+    /// <summary>A throw takes the whole body: the weight goes back, then forward after the grenade, on boots that stay where they are.</summary>
+    [Fact]
+    public void AThrowTakesTheWholeBody()
+    {
+        var m = Rifleman.Movement;
+        var (chest, boot) = (new List<float>(), new List<Vector3>());
+        var still = Going(_ => new(), 2).Last();
+        for (float t = 0; t <= 1; t += 0.05f)
+        {
+            var p = still with { Throw = t, Away = t > 0 ? 1 : 0 };
+            var parts = Hitbox.Parts(p, m);
+            chest.Add(parts[1].Centre.Z - p.Position.Z);
+            boot.Add(parts[15].Centre);
+        }
+        Assert.True(chest.Max() - chest[0] > 0.06f, $"leans back {chest.Max() - chest[0]:0.00} m");
+        Assert.True(chest[0] - chest.Min() > 0.08f, $"goes {chest[0] - chest.Min():0.00} m forward");
+        Assert.True(boot.Max(b => Vector3.Distance(b, boot[0])) < 0.05f, $"front boot moves {boot.Max(b => Vector3.Distance(b, boot[0])):0.00} m");
+    }
+
+    /// <summary>Changing a magazine is not done with one forearm: the shoulders go with the hand that fetches it, smoothly and on still boots.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public void AReloadTakesTheWholeBody(bool sidearm)
+    {
+        var m = Rifleman.Movement;
+        var still = Going(_ => new(), 2).Last() with { Sidearm = sidearm };
+        var before = Hitbox.Parts(still, m);
+        var hand = Hitbox.Hands(still, m).Left.Palm;
+        float turned = 0;
+        for (float t = 1 / 120f; t <= 1; t += 1 / 120f)
+        {
+            var p = still with { Reload = MathF.Min(t, 1) };
+            var parts = Hitbox.Parts(p, m);
+            turned = MathF.Max(turned, 2 * MathF.Acos(Math.Clamp(MathF.Abs(Quaternion.Dot(parts[1].Turn, before[1].Turn)), 0, 1)));
+            foreach (int boot in new[] { 12, 15 }) Assert.True(Vector3.Distance(parts[boot].Centre, before[boot].Centre) < 0.03f, $"boot {boot} moves {Vector3.Distance(parts[boot].Centre, before[boot].Centre):0.00} m");
+            var palm = Hitbox.Hands(p, m).Left.Palm;
+            Assert.True(Vector3.Distance(palm, hand) < 0.06f, $"the left hand jumps {Vector3.Distance(palm, hand):0.00} m at {t:0.00}");
+            hand = palm;
+        }
+        Assert.True(turned > 0.15f, $"the chest turns {turned:0.00}");
+    }
+
+    /// <summary>The shoulder goes down and back with the hand that reaches for the holster, and is there whichever weapon is counted as the one in hand.</summary>
+    [Fact]
+    public void ChangingWeaponsTakesTheShoulderAlong()
+    {
+        var m = Rifleman.Movement;
+        var still = Going(_ => new(), 2).Last();
+        var (held, away, other) = (Hitbox.Parts(still, m), Hitbox.Parts(still with { Away = 1 }, m), Hitbox.Parts(still with { Away = 1, Sidearm = true }, m));
+        Vector3 Shoulder(Part[] parts) => parts[4].Centre + Vector3.Transform(new(0, parts[4].Half.Y, 0), parts[4].Turn);
+        var moved = Shoulder(away) - Shoulder(held);
+        Assert.True(moved.Y < -0.03f && moved.Z > 0.01f, $"shoulder moves {moved}");
+        Assert.True(Vector3.Distance(away[1].Centre, other[1].Centre) < 0.01f);
+    }
+
+    /// <summary>Coming down, the body goes on onto bent knees for a moment after the boots have stopped, and is back up within a second.</summary>
+    [Fact]
+    public void KneesTakeALanding()
+    {
+        var m = Rifleman.Movement;
+        var all = Going(t => new() { Jump = t is > 1 and < 1.05f }, 3.5f).ToList();
+        int lands = all.FindLastIndex(p => !p.Grounded) + 1;
+        float Chest(Pose p) => Hitbox.Parts(p, m)[1].Centre.Y - p.Position.Y;
+        float stands = Chest(all[50]), lowest = all.Skip(lands).Min(Chest);
+        Assert.True(stands - lowest is > 0.12f and < 0.35f, $"sinks {stands - lowest:0.00} m");
+        Assert.True(stands - Chest(all[lands + 60]) < 0.03f, $"still {stands - Chest(all[lands + 60]):0.00} m down after a second");
+        foreach (var p in all.Skip(lands + 6).Take(20))
+            foreach (int boot in new[] { 12, 15 }) Assert.True(Hitbox.Parts(p, m)[boot].Centre.Y - p.Position.Y < 0.13f);
+    }
+
+    /// <summary>Lying down, people roll up onto one arm to throw with the other one, and onto the other side to fetch a magazine.</summary>
+    [Fact]
+    public void LyingDownTheyRollOntoOneArm()
+    {
+        var m = Rifleman.Movement;
+        var still = Going(_ => new() { Stance = Stance.Prone }, 3).Last();
+        // How much higher the right shoulder is than the left.
+        float Rolled(Pose p) => (Vector3.Transform(Vector3.UnitX, Hitbox.Parts(p, m)[1].Turn)).Y;
+        float flat = Rolled(still);
+        Assert.True(Rolled(still with { Throw = 0.5f, Away = 1 }) - flat > 0.3f);
+        Assert.True(Rolled(still with { Reload = 0.36f }) - flat < -0.15f);
+    }
+
+    /// <summary>A weapon that kicks or is knocked aside takes both hands along. It does not slide through them.</summary>
+    [Theory, InlineData(0.12f, 0f, 0.06f), InlineData(-0.3f, 0.3f, 0f)]
+    public void HandsGoWithAWeaponThatKicks(float up, float aside, float back)
+    {
+        var m = Rifleman.Movement;
+        var still = Going(_ => new() { Aim = true }, 2).Last();
+        (Vector3 Right, Vector3 Left) Grips(Pose p)
+        {
+            var (at, turn) = Hitbox.Weapon(p, m);
+            var (right, left) = Hitbox.Hands(p, m);
+            return (Vector3.Transform(right.Palm - at, Quaternion.Conjugate(turn)), Vector3.Transform(left.Palm - at, Quaternion.Conjugate(turn)));
+        }
+        var jolted = still with { Jolt = new(up, aside, back) };
+        var (before, after) = (Grips(still), Grips(jolted));
+        Assert.True(Vector3.Distance(Hitbox.Hands(still, m).Right.Palm, Hitbox.Hands(jolted, m).Right.Palm) > 0.02f);
+        Assert.True(Vector3.Distance(before.Right, after.Right) < 0.01f, $"right {Vector3.Distance(before.Right, after.Right):0.000}");
+        Assert.True(Vector3.Distance(before.Left, after.Left) < 0.02f, $"left {Vector3.Distance(before.Left, after.Left):0.000}");
+    }
+
+    /// <summary>An ankle folds about 35 degrees from square. Past that the heel comes up, however low somebody walks.</summary>
+    [Theory, InlineData(Stance.Stand, false), InlineData(Stance.Stand, true), InlineData(Stance.Crouch, false)]
+    public void AnklesAreNotFoldedFlat(Stance stance, bool sprint)
+    {
+        var m = Rifleman.Movement;
+        foreach (var (forward, right) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1) })
+            foreach (var p in Going(t => new() { Forward = t < 3 ? forward : -forward, Right = t < 3 ? right : -right, Sprint = sprint, Stance = stance }, 6).Skip(60))
+            {
+                var parts = Hitbox.Parts(p, m);
+                foreach (int shin in new[] { 11, 14 })
+                {
+                    float left = MathF.Acos(Math.Clamp(Vector3.Dot(Vector3.Transform(Vector3.UnitY, parts[shin].Turn), Vector3.Transform(-Vector3.UnitZ, parts[shin + 1].Turn)), -1, 1)) * 180 / MathF.PI;
+                    Assert.True(left > 50, $"{left:0} degrees between shin and foot, going {forward} {right}, {p.Height:0.00} tall");
+                }
+            }
+    }
+
+    /// <summary>Somebody who keeps changing direction at a run puts their boots down and leaves them there, without floating along instead.</summary>
+    [Fact]
+    public void BootsDoNotSlideWhenChangingDirection()
+    {
+        var m = Rifleman.Movement;
+        const float dt = 1 / 60f;
+        float slid = 0, stood = 0;
+        int air = 0, all = 0;
+        for (int seed = 0; seed < 8; seed++)
+        {
+            var (r, world, s, arms, walker) = (new Random(seed), BoxWorld.Flat(), PlayerState.Spawn(default, m), Arms.Fresh(Rifleman), new Walker());
+            Command c = default;
+            var ball = new Vector3[2];
+            bool[] was = [false, false];
+            float next = 0;
+            for (float t = 0; t < 60; t += dt)
+            {
+                if (t >= next) (next, c) = (t + 0.4f + r.NextSingle(), new() { Forward = r.Next(3) - 1, Right = r.Next(3) - 1 });
+                Movement.Step(ref s, c, m, Rifleman.CarriedKg, world, dt);
+                Arms.Step(ref arms, c, s, Rifleman, world, dt);
+                var pose = Pose.Of(s, arms, 0, 0);
+                walker.Step(ref pose, s.Wish, m, dt);
+                if (t < 1 || s.Velocity.Length() < 2.4f) { was[0] = was[1] = false; continue; }
+                var parts = Hitbox.Parts(pose, m);
+                float lowest = 9;
+                for (int i = 0; i < 2; i++)
+                {
+                    var boot = parts[12 + 3 * i];
+                    var at = boot.Centre + Vector3.Transform(new(0, -0.045f, -0.065f), boot.Turn);
+                    bool down = Hitbox.Foot(pose, m, i == 0 ? 1 : -1).Down;
+                    lowest = MathF.Min(lowest, at.Y);
+                    if (down && was[i])
+                    {
+                        float by = ((at - ball[i]) with { Y = 0 }).Length();
+                        stood += dt;
+                        if (by > 0.3f * dt && at.Y < 0.02f) slid += by;
+                    }
+                    (ball[i], was[i]) = (at, down);
+                }
+                all++;
+                if (lowest > 0.03f) air++;
+            }
+        }
+        Assert.True(slid / stood < 0.2f, $"{slid / stood:0.000} m of sliding for each second a boot is down");
+        Assert.True(air < 0.4f * all, $"both boots up {(float)air / all:0.000} of the time");
+    }
+
     /// <summary>Legs are long enough for their steps: boots on the ground, as drawn, are not pulled along, and feet come down under a bent knee instead of far ahead.</summary>
     [Theory, InlineData(1, 0, false, Stance.Stand), InlineData(1, 0, true, Stance.Stand), InlineData(-1, 0, false, Stance.Stand), InlineData(0, 1, false, Stance.Stand), InlineData(1, 0, false, Stance.Crouch)]
     public void BootsStayWhereTheyComeDown(float forward, float right, bool sprint, Stance stance)

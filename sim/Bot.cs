@@ -23,7 +23,7 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
     float? _over;
     double _roundUntil;               // until then, walk round walls: going over one did not work
     Vector3 _going, _lookAt, _stuckAt, _eye, _aimedAt;
-    double _now, _nextThink, _nextLook, _nextWander, _nextPath, _stuckSince, _hideUntil, _searchUntil, _nextErrorAt, _burstAt, _strafeAt;
+    double _now, _nextThink, _nextLook, _nextWander, _nextPath, _stuckSince, _hideUntil, _searchUntil, _nextErrorAt, _burstAt, _strafeAt, _duckAt;
     float _yaw, _pitch, _onTarget, _strafe;
     Vector2 _error, _wantedError;
     int _target = -1, _burst;
@@ -175,6 +175,7 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
         // Over the wall: facing it, upright, and nothing else on the way.
         if (_over is { } wall) (c.Yaw, c.Jump, c.Stance, c.Forward, c.Right) = (MathF.Abs(MathF.IEEERemainder(wall - _yaw, MathF.Tau)) < 0.5f ? _yaw : wall, true, Stance.Stand, 1, 0);
 
+        bool blocked = (visible || State == Doing.Pin && _pinClear) && State != Doing.Throw && FriendInTheWay(ref c, p, eye);
         if (State != Doing.Throw) MakeRoom(ref c, p);
 
         if (State == Doing.Throw)
@@ -195,7 +196,8 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
         else if (!visible && now - (seen?.SeenAt ?? -100) > 1.5) c.Weapon = 1;
         bool low = gun.Rounds < held.Weapon.MagazineRounds * 0.4f;
         if (gun.Rounds == 0 || (low && !visible && now - (seen?.SeenAt ?? -100) > 2)) c.Reload = true;
-        if (visible) Shoot(ref c, gun, held, now);
+        if (blocked) _burst = 0;
+        else if (visible) Shoot(ref c, gun, held, now);
         else if (State == Doing.Pin && _pinClear)
         {
             // Keep enough in the magazine to answer someone who does show up.
@@ -309,8 +311,16 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
                 // Far off it settles low and still; close up it keeps moving from side to side.
                 _strafeAt = _now + 0.5 + random.NextSingle() * 0.9;
                 _strafe = far < 22 && random.NextSingle() < 0.7f ? (random.Next(2) * 2 - 1) * (far < 10 ? 1 : 0.6f) : 0;
-                _crouch = far > 15 && random.NextSingle() < 0.5f && Clear(p.Position + new Vector3(0, kit.Movement.CrouchHeight - 0.12f, 0), seen.At);
             }
+            bool low = far > 15 && (_crouch || _now > _duckAt) && Clear(p.Position + new Vector3(0, kit.Movement.CrouchHeight - 0.12f, 0), seen.At);
+            if (_now > _duckAt)
+            {
+                // Down on a knee or up, they stay that way for a few seconds.
+                _duckAt = _now + 2.5 + random.NextSingle() * 3;
+                _crouch = low && random.NextSingle() < 0.5f;
+            }
+            // Unless they cannot see over what is in front of them from down there.
+            else if (_crouch && !low) (_crouch, _duckAt) = (false, _now + 2);
             return;
         }
         if (seen is not null)
@@ -319,7 +329,7 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
             if (State is Doing.Fight or Doing.Guard or Doing.Hide or Doing.Pin or Doing.Flank or Doing.Throw or Doing.Withdraw)
             {
                 // Lost sight: hold the angle for a moment, then maybe go and look.
-                if (quiet < 1.6) { _path.Clear(); _crouch = false; State = Doing.Fight; return; }
+                if (quiet < 1.6) { _path.Clear(); State = Doing.Fight; return; }
                 bool near = Vector3.Distance(seen.At, Post) < PostRadius + 14;
                 if (near && random.NextSingle() < stats.Bravery) { State = Doing.Search; _searchUntil = _now + 9; Go(p, seen.At); }
                 else { State = Doing.Search; _searchUntil = _now + 5; Go(p, SpotNearPost(seen.At)); }
@@ -386,7 +396,10 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
 
     /// <summary>Where everyone else alive is standing. People do not walk through each other, so neither do bots.</summary>
     public IReadOnlyList<Vector3> Near { get; set; } = [];
+    /// <summary>Friends close by: where their feet are, and how tall they are right now.</summary>
+    public IReadOnlyList<(Vector3 At, float Height)> Friends { get; set; } = [];
     bool _makesRoom;
+    int _clears;
     float? _apart;
 
     /// <summary>Steps aside for whoever is too close, and goes round people who are in the way.</summary>
@@ -424,6 +437,38 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
         if (way.Length() is > 1 and var much) way /= much;
         (c.Forward, c.Right) = (Vector3.Dot(way, forward), Vector3.Dot(way, right));
         if (c.Forward < 0.7f) c.Sprint = false;
+    }
+
+    /// <summary>Whether a friend stands between the gun and what it points at. Whoever is stuck behind one holds fire and steps out to the side; over somebody who is down low, they shoot.</summary>
+    bool FriendInTheWay(ref Command c, in PlayerState p, Vector3 eye)
+    {
+        var line = _aimedAt - eye;
+        float far = Flat(line);
+        if (far < 0.5f) return false;
+        Vector3 ahead = new Vector3(line.X, 0, line.Z) / far, right = new(-ahead.Z, 0, ahead.X);
+        int side = 0;
+        float nearest = MathF.Min(9, far - 0.5f);
+        foreach (var (at, height) in Friends)
+        {
+            var off = at - eye;
+            float along = Vector3.Dot(off, ahead), aside = Vector3.Dot(off, right), passes = eye.Y + line.Y * along / far - at.Y;
+            // Once stepping out, a little further than just past them.
+            if (along < 0.2f || along > nearest || MathF.Abs(aside) > (_clears != 0 ? 0.55f : 0.4f) || passes < 0 || passes > height + 0.1f) continue;
+            (nearest, side) = (along, aside > 0 ? -1 : 1);
+        }
+        if (side == 0) { _clears = 0; return false; }
+        if (_clears == 0) _clears = side;
+        if (!p.Grounded || p.Vault > 0 || _over is not null || _path.Count > 0) return true;
+        var here = p.Position;
+        bool Free(int way)
+        {
+            Vector3 there = here + right * (way * 0.7f), knee = new(0, 0.5f, 0);
+            return !world.Ray(here + knee, there + knee).Hit && world.Ray(there + knee, there - new Vector3(0, 0.6f, 0)).Hit;
+        }
+        if (!Free(_clears)) { if (!Free(-_clears)) return true; _clears = -_clears; }
+        var way = right * (_clears * 0.7f);
+        (c.Forward, c.Right) = (Vector3.Dot(way, new(-MathF.Sin(c.Yaw), 0, -MathF.Cos(c.Yaw))), Vector3.Dot(way, new(MathF.Cos(c.Yaw), 0, -MathF.Sin(c.Yaw))));
+        return true;
     }
 
     void Go(in PlayerState p, Vector3 to)
