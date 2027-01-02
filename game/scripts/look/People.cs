@@ -296,6 +296,7 @@ public static class People
     {
         const Surface F = Surface.Cloth, G = Surface.Gear;
         Color gear = o.Gear, dark = Outfit.Dark, web = gear.Darkened(0.16f);
+        s.Follow = Worn();
         const float front = -0.142f, back = 0.122f;
         foreach (int e in new[] { -1, 1 })
         {
@@ -304,7 +305,10 @@ public static class People
         }
         float thick = plates ? 0.03f : 0.016f;
         s.Box(F, new(0, -0.045f, front - thick / 2), new(0.27f, 0.27f, thick), gear, 0.022f, 0, false, 0, null, 0.76f, 0.9f);
+        var chest = s.Place;
+        s.Place = chest * OnBack(back);
         s.Box(F, new(0, -0.03f, back + thick / 2), new(0.27f, 0.3f, thick), gear, 0.022f, 0, false, 0, null, 0.76f, 0.9f);
+        s.Place = chest;
         float face = front - thick;
         Webbing(s, new(0, 0.055f, face - 0.002f), 0.19f, 3, 0.034f, web);
         for (int i = 0; i < 3; i++) Pouch(s, new((i - 1) * 0.084f, -0.105f, face - 0.021f), new(0.076f, 0.135f, 0.04f), i % 2 == 0 ? gear : gear.Darkened(0.05f));
@@ -317,14 +321,35 @@ public static class People
         s.Box(F, new(-0.055f, 0.058f, face - 0.021f), new(0.07f, 0.026f, 0.003f), new("8d8a78"), 0.001f);
         var hung = s.Follow;
         s.Follow = _ => (Pack, Pack, 0);
+        s.Place = chest * OnBack(back);
         // Pack: body, pocket, straps.
-        float b = back + thick;
+        float b = back + thick - 0.014f;
         s.Box(F, new(0, 0.005f, b + 0.05f), new(0.25f, 0.31f, 0.1f), gear.Darkened(0.05f), 0.034f, 0, false, 0.3f, null, 0.86f, 0.75f);
         s.Box(F, new(0, -0.065f, b + 0.112f), new(0.18f, 0.14f, 0.04f), gear.Darkened(0.1f), 0.016f, 0, false, 0.6f, null, 0.94f, 0.8f);
         Webbing(s, new(0, 0.1f, b + 0.094f), 0.17f, 2, 0.034f, web);
         foreach (int e in new[] { -1, 1 }) Strap(s, dark, 0.009f, new(0.078f * e, 0.16f, b + 0.04f), new(0.08f * e, 0.12f, b + 0.092f), new(0.08f * e, -0.02f, b + 0.108f), new(0.08f * e, -0.14f, b + 0.1f), new(0.078f * e, -0.155f, b + 0.03f));
-        s.Follow = hung;
+        (s.Follow, s.Place) = (hung, chest);
     }
+
+    /// <summary>Plates and pouches go with the chest at the top and more and more with the belly further down, just as the jacket under them does.</summary>
+    static Func<Vector3, (int, int, float)> Worn()
+    {
+        var jacket = Model.Of("jacket");
+        var (sum, count) = (new float[24], new float[24]);
+        static int Row(float y) => Mathf.Clamp(Mathf.RoundToInt((y - 1.02f) / 0.02f), 0, 23);
+        for (int i = 0; i < jacket.At.Length; i++)
+        {
+            var p = jacket.At[i];
+            if (Mathf.Abs(p.X) > 0.15f || p.Y < 1.01f || p.Y > 1.49f) continue;
+            float low = 0;
+            for (int k = 0; k < 4; k++) if (jacket.Bones[i * 4 + k] is 2 or 3) low += jacket.Shares[i * 4 + k] / 255f;
+            for (int row = Row(p.Y) - 1; row <= Row(p.Y) + 1; row++) if (row is >= 0 and < 24) { sum[row] += low; count[row]++; }
+        }
+        return p => (1, 2, p.Y > 1.48f ? 0 : sum[Row(p.Y)] / Mathf.Max(1, count[Row(p.Y)]));
+    }
+
+    /// <summary>A back is hollow below the shoulder blades, so what lies on it leans in toward the waist.</summary>
+    static Transform3D OnBack(float back) => new Transform3D(new Basis(Vector3.Right, 0.13f), new Vector3(0, 0.1f, back)) * new Transform3D(Basis.Identity, new Vector3(0, -0.1f, -back));
 
     /// <summary>A chest rig over a shirt, for people who bought their own.</summary>
     static void Rig(Shapes s, Outfit o, bool plates)
@@ -332,21 +357,26 @@ public static class People
         const Surface F = Surface.Cloth;
         Color gear = o.Gear;
         const float front = -0.138f, back = 0.118f;
+        s.Follow = Worn();
+        var chest = s.Place;
         if (plates)
         {
-            foreach (int z in new[] { -1, 1 }) s.Box(F, new(0, -0.03f, z < 0 ? front - 0.012f : back + 0.012f), new(0.28f, 0.29f, 0.028f), gear.Darkened(0.15f), 0.02f, 0, false, 0, null, 0.78f, 0.9f);
+            foreach (int z in new[] { -1, 1 }) { s.Place = z > 0 ? chest * OnBack(back) : chest; s.Box(F, new(0, -0.03f, z < 0 ? front - 0.012f : back + 0.012f), new(0.28f, 0.29f, 0.028f), gear.Darkened(0.15f), 0.02f, 0, false, 0, null, 0.78f, 0.9f); }
+            s.Place = chest;
         }
         float face = plates ? front - 0.026f : front;
         for (int i = 0; i < 4; i++) Pouch(s, new((i - 1.5f) * 0.07f, -0.115f, face - 0.02f + 0.008f * Mathf.Abs(i - 1.5f)), new(0.063f, 0.16f, 0.038f), i % 2 == 0 ? gear : gear.Darkened(0.07f));
         s.Box(F, new(0, -0.115f, face - 0.002f), new(0.3f, 0.13f, 0.012f), gear.Darkened(0.12f), 0.006f);
         foreach (int e in new[] { -1, 1 })
             Strap(s, gear.Darkened(0.2f), 0.017f, new(0.11f * e, -0.05f, face), new(0.112f * e, 0.07f, front + 0.008f), new(0.108f * e, 0.15f, -0.045f), new(0.095f * e, 0.158f, 0.03f), new(0.05f * e, 0.08f, back), new(-0.07f * e, -0.08f, back - 0.004f), new(-0.15f * e, -0.13f, back - 0.045f));
+        s.Place = chest * OnBack(back);
         if (o.Face == 2) s.Tube(F, [new(-0.17f, -0.1f, back + 0.045f), new(0, 0, back + 0.06f), new(0.17f, 0.1f, back + 0.045f)], [0.05f, 0.056f, 0.05f], new("8d7c5c"), 16, true);
         if (o.Face is 0 or 3)
         {
             s.Box(F, new(0, -0.01f, back + 0.055f), new(0.24f, 0.28f, 0.1f), gear.Darkened(0.1f), 0.036f, 0, false, 0.4f, null, 0.8f, 0.7f);
             foreach (int e in new[] { -1, 1 }) Strap(s, Outfit.Dark, 0.008f, new(0.07f * e, 0.13f, back + 0.07f), new(0.072f * e, 0, back + 0.11f), new(0.07f * e, -0.14f, back + 0.1f));
         }
+        s.Place = chest;
     }
 
     /// <summary>The close-fitting end of a glove.</summary>
