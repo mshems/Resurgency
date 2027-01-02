@@ -74,8 +74,10 @@ public partial class GunView : Node3D
     public Steps Body;
     /// <summary>How far the head is from where it rides on average, in the view's own space. The camera is moved by this.</summary>
     public Vector3 Head { get; private set; }
-    Vector3 _vaultAt, _groundAt, _planted, _from;
-    float _plantedYaw, _pull, _raised, _calm = 9;
+    /// <summary>What a hand on the ground feels for. Without it the ground is taken to be flat.</summary>
+    public IWorld? Ground;
+    Vector3 _vaultAt, _groundAt, _planted, _from, _plantedUp = Vector3.Up;
+    float _plantedYaw, _landing, _pull, _raised, _calm = 9;
     bool _reaching;
     // Where a reload had got to when it was broken off, how much of that is left, and whether the magazine was out of the gun.
     (Vector3 Moved, Vector3 Turned, Vector3 Nod, Vector3 Left, Quaternion Hand, float Close, float Open, float Lifted) _was;
@@ -490,13 +492,16 @@ public partial class GunView : Node3D
         Basis = Basis.FromEuler(Nod).Inverse() * Basis.FromEuler(new(g.FreeAim.Y + g.Sway.Y, g.FreeAim.X + g.Sway.X, 0)) * Basis.FromScale(new(Presence, Presence, 1));
         if (Mathf.Max(_down, Mathf.Max(_brace, _pull)) > 0.01f && IsInsideTree() && GetParent() is Node3D camera)
         {
-            if (_pull > 0.01f) Crawl(p, camera.GlobalPosition, look.X);
+            if (_pull > 0.01f) Crawl(p, camera.GlobalPosition, look.X, dt);
             else _raised = 0;
             // The left hand picks one spot on the ground ahead of the shoulder and stays on it while the body moves over it. The view has yet to nod, so that is counted in.
-            if (_planted == default) (_planted, _plantedYaw) = (camera.GlobalPosition + new Basis(Vector3.Up, look.X) * new Vector3(-0.2f, 0, _sink < 0 ? -0.66f : -0.6f), look.X);
-            _planted.Y = p.Position.Y;
+            if (_planted == default)
+            {
+                (_planted, _plantedUp) = Meet(camera.GlobalPosition + new Basis(Vector3.Up, look.X) * new Vector3(-0.2f, 0, _sink < 0 ? -0.66f : -0.6f), p);
+                _plantedYaw = look.X;
+            }
             var seen = camera.GlobalBasis * Basis.FromEuler(Nod) * Basis;
-            _level = (seen.Orthonormalized().Inverse() * new Basis(Vector3.Up, _plantedYaw)).GetRotationQuaternion();
+            _level = (seen.Orthonormalized().Inverse() * Flat()).GetRotationQuaternion();
             _groundAt = seen.Inverse() * (_planted + new Vector3(0, 0.014f + _raised, 0) - camera.GlobalPosition);
         }
         else (_planted, _reaching) = (default, false);
@@ -663,8 +668,24 @@ public partial class GunView : Node3D
     // How far through a crawl's cycle the left hand lets go of the ground. It comes down again at the end of it.
     const float Lift = 3.8f;
 
+    /// <summary>The way a hand lying on the ground faces: along the arm, and tipped with the slope.</summary>
+    Basis Flat() => new Basis(new Quaternion(Vector3.Up, _plantedUp)) * new Basis(Vector3.Up, _plantedYaw);
+
+    /// <summary>Where a hand put down near here meets the ground, short of anything in the way, and which way the ground faces.</summary>
+    (Vector3 At, Vector3 Up) Meet(Vector3 at, in PlayerState p)
+    {
+        var feet = p.Position.G();
+        if (Ground is null) return (at with { Y = feet.Y }, Vector3.Up);
+        var chest = feet + Vector3.Up * 0.32f;
+        var out_ = (at with { Y = chest.Y }) - chest;
+        if (Ground.Ray(chest.N(), (chest + out_ * 1.1f).N()) is { Hit: true } wall) out_ = out_.LimitLength(Mathf.Max(0.05f, chest.DistanceTo(wall.Point.G()) - 0.1f));
+        at = chest + out_;
+        var floor = Ground.Ray(at.N(), (at + Vector3.Down * 0.8f).N());
+        return floor.Hit && floor.Normal.Y > 0.6f ? (floor.Point.G(), floor.Normal.G().Normalized()) : (at with { Y = feet.Y }, Vector3.Up);
+    }
+
     /// <summary>The left hand of a crawl. It stays on one spot while the body is pulled past it, then swings ahead to the next.</summary>
-    void Crawl(in PlayerState p, Vector3 eye, float yaw)
+    void Crawl(in PlayerState p, Vector3 eye, float yaw, float dt)
     {
         var facing = new Basis(Vector3.Up, yaw);
         var going = new Vector3(p.Velocity.X, 0, p.Velocity.Z);
@@ -673,10 +694,17 @@ public partial class GunView : Node3D
         var ahead = facing.Inverse() * (going * ((1 - through) * (Mathf.Tau - Lift) + Lift / 2) / rate).LimitLength(0.9f);
         // It never crosses under the gun.
         var next = eye + facing * new Vector3(Mathf.Clamp(-0.21f + 0.5f * ahead.X, -0.42f, -0.16f), 0, -0.37f + ahead.Z);
+        if (p.Stride > Lift || _planted == default)
+        {
+            (next, var up) = Meet(next, p);
+            if (_planted == default) (_planted, _plantedUp, _plantedYaw) = p.Stride > Lift ? (Meet(eye + facing * new Vector3(-0.2f, 0, -0.45f), p).At, up, yaw) : (next, up, yaw);
+            if (!_reaching) (_from, _landing) = (_planted, next.Y);
+            // It feels its way onto a step rather than jumping up it.
+            next.Y = _landing = Mathf.Lerp(_landing, next.Y, 1 - Mathf.Exp(-dt * 20));
+            _plantedUp = _plantedUp.Lerp(up, 1 - Mathf.Exp(-dt * 12)).Normalized();
+        }
         if (p.Stride > Lift)
         {
-            if (!_reaching && _planted == default) (_planted, _plantedYaw) = (eye + facing * new Vector3(-0.2f, 0, -0.3f), yaw);
-            if (!_reaching) _from = _planted;
             _reaching = true;
             _planted = _from.Lerp(next, Ease(Mathf.Pow(through, 1.35f)));
             _plantedYaw = Mathf.LerpAngle(_plantedYaw, yaw, through);
@@ -684,7 +712,6 @@ public partial class GunView : Node3D
         }
         else
         {
-            if (_planted == default) (_planted, _plantedYaw) = (next, yaw);
             (_reaching, _raised) = (false, 0);
             // Turning on the spot drags the hand round rather than twisting the arm.
             var aside = facing.Inverse() * (_planted - eye);
@@ -962,7 +989,7 @@ public partial class GunView : Node3D
         }
         float near = Mathf.Clamp(1 - gap / 0.16f, 0, 1);
         _touch.Visible = near > 0;
-        _touch.GlobalTransform = new(new Basis(Vector3.Up, _plantedYaw) * Basis.FromScale(Vector3.One * (1.5f - 0.5f * near)), (_planted with { Y = _planted.Y + 0.006f }) + new Basis(Vector3.Up, _plantedYaw) * new Vector3(0.008f, 0, -0.02f));
+        _touch.GlobalTransform = new(Flat() * Basis.FromScale(Vector3.One * (1.5f - 0.5f * near)), _planted + _plantedUp * 0.006f + Flat() * new Vector3(0.008f, 0, -0.02f));
         ((StandardMaterial3D)_touch.MaterialOverride).AlbedoColor = new(1, 1, 1, 0.95f * near * near);
     }
 

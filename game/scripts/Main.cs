@@ -125,7 +125,7 @@ public partial class Main : Node3D
         };
         _hud.Typed += (line, team) => _client?.Say(line, team);
         _hud.Visible = false;
-        _world = new GodotWorld(GetWorld3D());
+        _gunView.Ground = _world = new GodotWorld(GetWorld3D());
 
         _menu.Solo += () => { (_match, _level, _bots, _team) = (_menu.Match, _menu.Level, _menu.Bots, _menu.Team); Start(hosting: false); };
         _menu.Host += () => { (_match, _level, _bots, _team) = (_menu.Match, _menu.Level, _menu.Bots, _menu.Team); Start(hosting: true); };

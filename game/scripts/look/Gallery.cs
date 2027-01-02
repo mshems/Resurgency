@@ -255,6 +255,7 @@ public partial class Gallery(Main game) : Node
             (25, new()), (26, new() { Grenade = 1 }), (27.3f, new()), (28.2f, new() { Grenade = 2, Aim = true }), (29.4f, new()),
             (30, new()), (31.4f, new() { Stance = Stance.Prone }), (33.6f, new() { Stance = Stance.Prone, Forward = 1 }), (34.6f, new() { Stance = Stance.Prone, Aim = true }), (36, new()), (36.05f, new() { Reload = true }), (36.1f + kit.Weapon.ReloadTimeS, new()),
         ];
+        gun.Ground = world;
         bool over = OS.GetCmdlineUserArgs().Contains("--vault");
         bool pistol = OS.GetCmdlineUserArgs().Contains("--sidearm");
         if (pistol) acts = [(1.6f, new() { Weapon = 2 }), (1.8f, new() { Weapon = 2, Reload = true }), (5, new() { Weapon = 2 }), (5.2f, new() { Weapon = 2, Reload = true }), (8, new() { Weapon = 2 })];
@@ -264,6 +265,12 @@ public partial class Gallery(Main game) : Node
         if (OS.GetCmdlineUserArgs().Contains("--walking")) acts = [(1, new()), (2.6f, new() { Forward = 1 }), (3.3f, new()), (4.3f, new() { Forward = -1 }), (4.8f, new()), (5.2f, new() { Aim = true }), (6.6f, new() { Aim = true, Forward = 1 }), (7.2f, new() { Aim = true })];
         // Standing about long enough for the hands to get restless, and a shot fired in the middle of it.
         if (OS.GetCmdlineUserArgs().Contains("--idle")) acts = [(31, new()), (31.2f, new() { Aim = true, Fire = true }), (33, new() { Aim = true })];
+        if (OS.GetCmdlineUserArgs().Contains("--steps"))
+            foreach (var (from_, to_) in new[] { (new System.Numerics.Vector3(-6, 0, 15.1f), new System.Numerics.Vector3(-2.5f, 0.14f, 15.9f)), (new(-6, 0, 14.2f), new(-2.5f, 0.22f, 15.1f)) })
+            {
+                world.Add(from_, to_);
+                place.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = (to_ - from_).G() }, Position = ((from_ + to_) / 2).G(), MaterialOverride = new StandardMaterial3D { AlbedoColor = new("b5a78c") } });
+            }
         // Crawling on, round a turn, firing on the way, then backward and sideways.
         if (OS.GetCmdlineUserArgs().Contains("--crawling")) acts = [(0.2f, new()), (1.5f, new() { Stance = Stance.Prone }), (5, new() { Stance = Stance.Prone, Forward = 1 }), (6.6f, new() { Stance = Stance.Prone, Forward = 1, Yaw = 0.9f }), (6.8f, new() { Stance = Stance.Prone, Forward = 1, Yaw = 0.9f, Fire = true }), (8.6f, new() { Stance = Stance.Prone, Forward = 1, Yaw = 0.9f }), (9.2f, new() { Stance = Stance.Prone, Yaw = 0.9f }), (12, new() { Stance = Stance.Prone, Yaw = 0.9f, Forward = -1 }), (14.5f, new() { Stance = Stance.Prone, Yaw = 0.9f, Right = 1 })];
         // One thing in the middle of another: changing weapons and running through a reload, then reloading, throwing and crawling with a pistol while lying down.
@@ -288,6 +295,7 @@ public partial class Gallery(Main game) : Node
         arms.Primary.Away = 1;
         gun.Settle(state);
         var held = arms.Held;
+        float eyeY = float.NaN;
         var walker = new Walker();
         var flying = new List<(Grenade, Node3D)>();
         var (kick, yaw, pitch, shots) = (Vector2.Zero, 0f, 0f, 0);
@@ -332,6 +340,8 @@ public partial class Gallery(Main game) : Node
             }
             if (result.Fired && t >= from) Effects.Case(place, gun.Gun, Style.Now!, inHand.Weapon.Look.Shape == Shape.Pistol);
             var at = Movement.Eye(state, kit.Movement, yaw).G();
+            // Steps are smoothed out just as they are in play.
+            at.Y = eyeY = float.IsNaN(eyeY) ? at.Y : Mathf.Lerp(eyeY, at.Y, 1 - Mathf.Exp(-dt * 30));
             (eye.Position, eye.Rotation) = (at, new(pitch, yaw, -state.Lean * Mathf.DegToRad(kit.Movement.LeanDeg)));
             if (!OS.GetCmdlineUserArgs().Contains("--plain"))
             {
