@@ -154,6 +154,20 @@ public static class People
         s.Box(Surface.Cloth, new((sleeve - 0.0045f) * side, 0, 0), new(0.014f, 0.055f, 0.05f), c, 0.004f);
     }
 
+    /// <summary>A padded plate over the outside of a shoulder. It is the sleeve itself, thicker, so it bends with the arm, and its edges sink into the cloth.</summary>
+    static void ShoulderPad(Shapes s, float side, Color c)
+    {
+        var (to, back) = (s.Place, s.Place.AffineInverse());
+        // 1 in the middle of the pad, 0 at its edges.
+        float Part(Vector3 q) => Mathf.SmoothStep(-0.095f, -0.075f, q.Y) * Mathf.SmoothStep(-0.02f, 0.005f, q.X * side) * (1 - Mathf.SmoothStep(0.085f, 0.11f, q.Y));
+        s.Ready(Surface.Cloth, Model.Of("jacket"), c, p => { var q = back * p; return q.Length() < 0.16f && q.X * side > -0.045f && q.Y is > -0.12f and < 0.13f; }, 0, p =>
+        {
+            var q = back * p;
+            var away = (q - new Vector3(0, Mathf.Min(q.Y, 0), 0)).Normalized();
+            return to * (q + away * (0.021f * Part(q) - 0.006f));
+        });
+    }
+
     /// <summary>A strap over a line of points, flat against the body.</summary>
     static void Strap(Shapes s, Color c, float wide, params Vector3[] path) => s.Tube(Surface.Cloth, path, [wide], c, 8, false, 0.35f);
 
@@ -198,7 +212,7 @@ public static class People
             case 4 or 7:
                 float arm = index == 4 ? 1 : -1;
                 if (!o.Foe) Badge(s, arm, gear.Lightened(0.05f));
-                if (worn && !o.Foe) s.Blob(F, new(0.012f * arm, 0.015f, 0), new(0.074f, 0.075f, 0.082f), gear, 0.3f, 18, 9);
+                if (worn && !o.Foe) ShoulderPad(s, arm, gear.Darkened(0.14f));
                 break;
             case 5 or 8:
                 // The armband goes round the middle of the arm, clear of the folds that come and go by the shoulder.
@@ -288,7 +302,11 @@ public static class People
 
     static void Neck(Shapes s, Color scarf)
     {
+        // Its top turns with the head and the rest lies on the shoulders, or a bent neck would lift it off them.
+        var (was, back) = (s.Follow, s.Place.AffineInverse());
+        s.Follow = p => (1, 0, 0.55f * Mathf.SmoothStep(-0.18f, -0.1f, (back * p).Y));
         for (int i = 0; i < 5; i++) Ring(s, Surface.Cloth, new(0.004f * (i % 2 * 2 - 1), -0.112f - i * 0.017f, 0.006f - i * 0.002f), 0.078f + i * 0.0095f, 0.088f + i * 0.008f, 0.0185f, scarf.Darkened(0.04f + 0.05f * (i % 3)), 0.16f - 0.03f * i, 0.09f * (i % 3 - 1));
+        s.Follow = was;
     }
 
     /// <summary>A soldier's plate carrier with pouches, radio and a pack.</summary>
