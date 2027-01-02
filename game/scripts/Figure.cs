@@ -172,6 +172,7 @@ public partial class Figure : Node3D
                     _bones.SetBonePose(i, fallen[i] with { Origin = fallen[i].Origin - _bones.Position });
                     if (i == 1) _bones.SetBonePose(People.Pack, fallen[i] with { Origin = fallen[i].Origin - _bones.Position });
                     if (i == 10) Holster(fallen[i]);
+                    if (i is 12 or 15) _bones.SetBonePose(People.Toes + (i - 12) / 3, fallen[i] with { Origin = fallen[i].Origin - _bones.Position });
                 }
                 else { _parts[i].Transform = fallen[i]; if (_vests[i] is { } vest) vest.Transform = i == 0 ? fallen[i].TranslatedLocal(new(0, 0.036f, 0.012f)) : fallen[i]; }
             }
@@ -195,6 +196,7 @@ public partial class Figure : Node3D
             {
                 _bones.SetBonePose(i, place with { Origin = place.Origin - _bones.Position });
                 if (i == 10) Holster(place);
+                if (i is 12 or 15) { var toes = People.Bent(place, _pose.Position.Y + (i == 12 ? _pose.Treads.X : _pose.Treads.Y)); _bones.SetBonePose(People.Toes + (i - 12) / 3, toes with { Origin = toes.Origin - _bones.Position }); }
                 if (i == 1) _bones.SetBonePose(People.Pack, Hung(place, dt) with { Origin = place.Origin - _bones.Position + _hang });
                 continue;
             }

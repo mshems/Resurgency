@@ -399,6 +399,23 @@ public class BallisticsTests
         }
     }
 
+    /// <summary>An ankle folds about 35 degrees from square. Past that the heel comes up, however low somebody walks.</summary>
+    [Theory, InlineData(Stance.Stand, false), InlineData(Stance.Stand, true), InlineData(Stance.Crouch, false)]
+    public void AnklesAreNotFoldedFlat(Stance stance, bool sprint)
+    {
+        var m = Rifleman.Movement;
+        foreach (var (forward, right) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1) })
+            foreach (var p in Going(t => new() { Forward = t < 3 ? forward : -forward, Right = t < 3 ? right : -right, Sprint = sprint, Stance = stance }, 6).Skip(60))
+            {
+                var parts = Hitbox.Parts(p, m);
+                foreach (int shin in new[] { 11, 14 })
+                {
+                    float left = MathF.Acos(Math.Clamp(Vector3.Dot(Vector3.Transform(Vector3.UnitY, parts[shin].Turn), Vector3.Transform(-Vector3.UnitZ, parts[shin + 1].Turn)), -1, 1)) * 180 / MathF.PI;
+                    Assert.True(left > 50, $"{left:0} degrees between shin and foot, going {forward} {right}, {p.Height:0.00} tall");
+                }
+            }
+    }
+
     /// <summary>Somebody who keeps changing direction at a run puts their boots down and leaves them there, without floating along instead.</summary>
     [Fact]
     public void BootsDoNotSlideWhenChangingDirection()
