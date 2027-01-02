@@ -508,6 +508,43 @@ public class BallisticsTests
         Assert.True(Rolled(still with { Reload = 0.36f }) - flat < -0.15f);
     }
 
+    /// <summary>Lying down, somebody who looks up arches their back. The neck alone cannot do it: it is bent back already.</summary>
+    [Theory, InlineData(0.4f), InlineData(0.9f), InlineData(1.5f)]
+    public void LookingUpLyingDownTakesTheBack(float pitch)
+    {
+        var m = Rifleman.Movement;
+        var p = Going(_ => new() { Stance = Stance.Prone, Aim = true }, 3).Last() with { Pitch = pitch };
+        var parts = Hitbox.Parts(p, m);
+        float neck = 2 * MathF.Acos(MathF.Min(1, MathF.Abs(Quaternion.Dot(parts[0].Turn, parts[1].Turn)))) * 180 / MathF.PI;
+        Assert.True(neck < 80, $"{neck:0} degrees");
+    }
+
+    /// <summary>Getting up in the middle of a turn, the hips come along, and no knee points far off to the side.</summary>
+    [Theory, InlineData(-1.5f), InlineData(0.8f), InlineData(1.2f), InlineData(1.5f)]
+    public void GettingUpInATurnTakesTheHipsAlong(float turn)
+    {
+        var m = Rifleman.Movement;
+        for (float wait = -0.3f; wait < 0.25f; wait += 0.1f)
+        {
+            float rises = 2 + MathF.Abs(turn) / 4 + wait;
+            float Yaw(float t) => MathF.CopySign(MathF.Min(MathF.Abs(turn), MathF.Max(0, t - 2) * 4), turn);
+            int i = 0;
+            foreach (var p in Going(t => new() { Aim = true, Yaw = Yaw(t), Stance = t > rises ? Stance.Stand : Stance.Crouch }, 4))
+            {
+                if (++i / 60f < rises) continue;
+                var parts = Hitbox.Parts(p, m);
+                var aim = new Vector3(-MathF.Sin(p.Yaw), 0, -MathF.Cos(p.Yaw));
+                foreach (int thigh in new[] { 10, 13 })
+                {
+                    var way = Vector3.Transform(-Vector3.UnitY, parts[thigh].Turn) with { Y = 0 };
+                    if (way.Length() < 0.45f) continue;
+                    float off = MathF.Acos(Math.Clamp(Vector3.Dot(Vector3.Normalize(way), aim), -1, 1)) * 180 / MathF.PI;
+                    Assert.True(off < 108, $"{off:0} degrees off the aim, {i / 60f - rises:0.00} s into it, {wait:0.0} s after a turn");
+                }
+            }
+        }
+    }
+
     /// <summary>A weapon that kicks or is knocked aside takes both hands along. It does not slide through them.</summary>
     [Theory, InlineData(0.12f, 0f, 0.06f), InlineData(-0.3f, 0.3f, 0f)]
     public void HandsGoWithAWeaponThatKicks(float up, float aside, float back)

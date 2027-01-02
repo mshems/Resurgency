@@ -137,7 +137,7 @@ public sealed class Walker
     float _falling, _sinking;
     float _hips, _cycle, _look, _quiet, _spin, _stuck, _air, _fade = Fade, _tuckRight, _tuckLeft, _flown;
     Moves.Take? _jump;
-    bool _turning, _started, _low, _sinks;
+    bool _turning, _started, _low, _sinks, _rises;
     float _tall;                      // how tall the body was a moment ago
     float _rest;                      // how far the hips still have to go in a turn on the spot
     int _lead;                        // which foot goes first in one
@@ -167,6 +167,7 @@ public sealed class Walker
         _stuck = speed < wanted.Length() * 0.3f ? _stuck + dt : 0;
         if (_stuck > 0.2f) wanted = going;
         bool moving = speed > 0.35f || wanted.LengthSquared() > 0.1f;
+        _rises = p.Height > _tall + 0.001f;
         _sinks = p.Height < _tall - 0.001f && p.Height < m.StandHeight - 0.02f;
         _tall = p.Height;
         TurnHips(p, going, wanted, moving, dt);
@@ -258,13 +259,13 @@ public sealed class Walker
         }
         else
         {
-            if (off is > TwistLeft or < -Twist && !_turning) (_turning, _lead) = (true, off > 0 ? 1 : -1);
+            if ((off is > TwistLeft or < -Twist || _rises && MathF.Abs(off) > 0.2f) && !_turning) (_turning, _lead) = (true, off > 0 ? 1 : -1);
             if (MathF.Abs(off) < 0.06f) _turning = false;
             target = _turning ? aim + Bladed : _hips;
         }
         // A spring without swing: quick when moving, at the pace of a few steps when turning on the spot.
-        // Dropping onto a knee in the middle of a turn, they come round with the drop.
-        float k = moving ? 11 : _sinks ? 16 : 5.5f, x = MathF.IEEERemainder(_hips - target, MathF.Tau), decay = MathF.Exp(-k * dt), j = _spin + k * x;
+        // Dropping onto a knee or getting up off it in the middle of a turn, they come round with that.
+        float k = moving ? 11 : _sinks ? 16 : _rises ? 22 : 5.5f, x = MathF.IEEERemainder(_hips - target, MathF.Tau), decay = MathF.Exp(-k * dt), j = _spin + k * x;
         _hips = target + (x + j * dt) * decay;
         _spin = (_spin - j * k * dt) * decay;
         // Nobody's back twists further than this.
@@ -417,7 +418,7 @@ public sealed class Walker
         if (foot.Step > 0)
         {
             // Setting a foot right: up, round the body and down where the stance will want it once the hips are there too.
-            foot.Step = MathF.Max(0, foot.Step - dt / (_turning ? 0.36f : 0.29f));
+            foot.Step = MathF.Max(0, foot.Step - dt / (_rises ? 0.24f : _turning ? 0.36f : 0.29f));
             float t = 1 - foot.Step, over = t * t * (3 - 2 * t), from = MathF.IEEERemainder(foot.Faces - _hips, MathF.Tau);
             // A turn that starts half way through a step bends it, without a jump.
             foot.Aims += MathF.IEEERemainder(_hips + _rest - foot.Aims, MathF.Tau) * (1 - MathF.Exp(-(14 + 30 * t) * dt));
