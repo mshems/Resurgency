@@ -274,6 +274,14 @@ public partial class Gallery(Main game) : Node
             place.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = (to_ - from_).G() }, Position = ((from_ + to_) / 2).G(), MaterialOverride = new StandardMaterial3D { AlbedoColor = new("b5a78c") } });
             acts = [(0.8f, new()), (2.9f, new() { Forward = 1 }), (3.6f, new())];
         }
+        if (OS.GetCmdlineUserArgs().Contains("--wall"))
+        {
+            // Crouched up to a tall wall until the gun meets it, along it, up, and away from it.
+            var (from_, to_) = (new System.Numerics.Vector3(-7, 0, 14.4f), new System.Numerics.Vector3(-3, 3, 14.7f));
+            world.Add(from_, to_);
+            place.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = (to_ - from_).G() }, Position = ((from_ + to_) / 2).G(), MaterialOverride = new StandardMaterial3D { AlbedoColor = new("b5a78c") } });
+            acts = [(0.6f, new() { Stance = Stance.Crouch }), (2.8f, new() { Stance = Stance.Crouch, Forward = 1 }), (3.4f, new() { Stance = Stance.Crouch, Aim = true }), (4.2f, new() { Right = -1 }), (4.8f, new()), (5.8f, new() { Yaw = 1.5f }), (6.4f, new()), (7.4f, new() { Weapon = 2 })];
+        }
         var (state, arms) = (PlayerState.Spawn(bare ? new(200, 0, 225) : new(-4.2f, 0, 17), kit.Movement), Arms.Fresh(kit));
         arms.Primary.Away = 1;
         gun.Settle(state);

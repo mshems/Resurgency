@@ -43,7 +43,7 @@ public partial class GunView : Node3D
     // Quick ones for a shot, a slow one for the shoulder giving way over several, and two for the weight of the weapon.
     Spring _back = new(34, 0.75f), _twist = new(26, 0.6f), _climb = new(9, 0.85f), _weight = new(15, 0.6f), _lag = new(13, 0.62f);
     // The head: a quick one for shots and knocks, a slow one for landings and effort. And how far the weapon is swung down for a sprint.
-    Spring _jolt = new(30, 0.55f), _head = new(11, 0.7f), _swung = new(11, 0.72f);
+    Spring _jolt = new(30, 0.55f), _head = new(11, 0.7f), _swung = new(11, 0.72f), _pressed = new(10, 0.75f);
     float _aimed, _going, _tilt, _blur, _punch;
     bool _rising;
     CameraAttributesPractical? _lens;
@@ -79,7 +79,7 @@ public partial class GunView : Node3D
     bool _reaching;
     // Where a reload had got to when it was broken off, how much of that is left, and whether the magazine was out of the gun.
     (Vector3 Moved, Vector3 Turned, Vector3 Nod, Vector3 Left, Quaternion Hand, float Close, float Open, float Lifted) _was;
-    float _cut, _busy;
+    float _cut, _busy, _close;
     bool _bare;
     MeshInstance3D? _touch;
     Quaternion _level = Quaternion.Identity;
@@ -254,6 +254,13 @@ public partial class GunView : Node3D
         _swung.At.X += _lower - wanted;
         _lower = wanted;
         _swung.Step(dt);
+        // A wall in the way pushes it in and down, and it comes out again with its weight behind it.
+        float shut = (1 - (1 - g.Blocked) * (1 - g.Blocked)) * (1 - 0.6f * Ease(g.Lowered)) * (1 - _busy);
+        _pressed.At.X += _close - shut;
+        _close = shut;
+        _pressed.Step(dt);
+        float near = Mathf.Clamp(shut + _pressed.At.X, 0, 1);
+        var (close, closeTurn) = (Press[near] * (small ? 0.7f : 1), PressTurns[near] * (small ? 0.75f : 1));
         // Busy with a magazine, the weapon stays up in front even on the run.
         _busy = Mathf.Lerp(_busy, g.Reload is > 0 and < 0.88f ? 1 : 0, 1 - Mathf.Exp(-dt * 9));
         float low = (wanted + _swung.At.X * (1 - g.Aim)) * (1 - 0.78f * _busy);
@@ -489,17 +496,17 @@ public partial class GunView : Node3D
             + new Vector3(0.045f, -0.035f, 0.05f) * _over
             // The arms do not follow the head all the way.
             - Head * 0.35f
-            + new Vector3(0, -0.06f, 0.16f) * g.Blocked
+            + close
             + moved
             // Coming up to the eye, the gun swings in from below rather than sliding there.
             + new Vector3(0.004f, -0.016f, 0.014f) * half;
         _gun.Rotation = new(
-            -_lag.At.Y * loose + _twist.At.X * loose + _weight.At.Y * 0.9f * loose + carryTurn.X * low + 0.9f * g.Blocked + turned.X + (path ? drawnTurn.X : goneTurn.X * away)
+            -_lag.At.Y * loose + _twist.At.X * loose + _weight.At.Y * 0.9f * loose + carryTurn.X * low + closeTurn.X + turned.X + (path ? drawnTurn.X : goneTurn.X * away)
                 + _climb.At.X * loose - 0.05f * half + drag.X + (0.006f + 0.05f * low) * fallLate * pace * loose,
-            _lag.At.X * loose + _twist.At.Y * loose + (carryTurn.Y + late * 0.06f * pace) * low + turned.Y
+            _lag.At.X * loose + _twist.At.Y * loose + (carryTurn.Y + late * 0.06f * pace) * low + closeTurn.Y + turned.Y
                 + _climb.At.Y * loose - 0.009f * beat * pace * loose + drag.Y + (path ? drawnTurn.Y : goneTurn.Y * away),
             // Turning about the sight line moves nothing off the target, so some of this stays when aimed.
-            _lag.At.X * (0.25f + loose) * 1.5f + _twist.At.Z * (small || scoped ? 0.3f + 0.7f * loose : 0.85f + 0.15f * loose) + (0.08f * _leaned - 0.014f * across) * loose + 0.13f * late * pace * low + turned.Z + carryTurn.Z * low
+            _lag.At.X * (0.25f + loose) * 1.5f + _twist.At.Z * (small || scoped ? 0.3f + 0.7f * loose : 0.85f + 0.15f * loose) + (0.08f * _leaned - 0.014f * across) * loose + 0.13f * late * pace * low + closeTurn.Z + turned.Z + carryTurn.Z * low
                 + 0.11f * half + 0.014f * beat * pace * loose + drag.Z + (path ? drawnTurn.Z : goneTurn.Z * away) + HipCant * (1 - aim) * (1 - low));
         // A shot turns a rifle about the shoulder and a pistol about the wrist: the muzzle flips while the back end stays put.
         _shot += dt;
@@ -889,6 +896,9 @@ public partial class GunView : Node3D
     // Lowered for a throw: the muzzle swings across to the left and the whole of it goes down after it.
     static readonly Track Lower = new((0, default), (0.14f, new(-0.02f, -0.004f, 0.01f)), (0.45f, new(-0.13f, -0.15f, 0.04f)), (0.75f, new(-0.2f, -0.36f, 0.08f)), (1, new(-0.22f, -0.46f, 0.1f)));
     static readonly Track LowerTurns = new((0, default), (0.14f, new(0.03f, 0.14f, 0.16f)), (0.45f, new(-0.16f, 0.5f, 0.5f)), (0.75f, new(-0.45f, 0.62f, 0.62f)), (1, new(-0.6f, 0.65f, 0.65f)));
+    // With a wall in front: drawn back to the chest and swung across it, muzzle up and to the left, clear of the wall and of most of the view.
+    static readonly Track Press = new((0, default), (0.35f, new(0.006f, -0.006f, 0.08f)), (0.7f, new(0.025f, -0.035f, 0.14f)), (1, new(0.045f, -0.045f, 0.18f)));
+    static readonly Track PressTurns = new((0, default), (0.35f, new(0.06f, 0.36f, 0.18f)), (0.7f, new(0.24f, 0.95f, 0.36f)), (1, new(0.36f, 1.28f, 0.44f)));
     static readonly Track Stow = new((0, default), (0.2f, new(-0.012f, 0.012f, 0.015f)), (0.55f, new(-0.07f, 0.002f, 0.02f)), (1, new(-0.17f, -0.05f, 0.02f)));
     static readonly Track StowTurns = new((0, default), (0.2f, new(0.06f, 0.12f, 0.16f)), (0.55f, new(0, 0.42f, 0.5f)), (1, new(-0.28f, 0.72f, 0.72f)));
     static readonly Vector3 AtHolster = new(0.22f, -0.5f, 0.02f);
