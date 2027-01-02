@@ -491,18 +491,18 @@ public class BallisticsTests
         }
     }
 
-    /// <summary>However far the arms go round in a throw, neither sleeve nor hand spins about itself on the way: taking hold, winding up, letting go and coming back to the rifle.</summary>
+    /// <summary>However far the arms go round in a throw or in a change of weapons, neither sleeve nor hand spins about itself on the way: taking hold, winding up, letting go and coming back to the rifle. A pistol is drawn and put away in a fifth of a second, so that is a little quicker.</summary>
     [Theory, InlineData(0), InlineData(1), InlineData(2), InlineData(3)]
-    public void ArmsDoNotFlipInAThrow(int how)
+    public void ArmsDoNotFlip(int how)
     {
         var (m, world) = (Rifleman.Movement, BoxWorld.Flat());
-        foreach (bool toss in new[] { false, true })
+        foreach (string what in new[] { "throw", "toss", "change" })
         {
             var (s, arms, walker) = (PlayerState.Spawn(default, m), Arms.Fresh(Rifleman), new Walker());
             (Part[] Parts, (Vector3 Palm, Quaternion Turn)[] Hands)? was = null;
-            for (float t = 0; t < 4; t += 1 / 60f)
+            for (float t = 0; t < 4.5f; t += 1 / 60f)
             {
-                var c = new Command { Stance = how == 3 ? Stance.Prone : how == 2 ? Stance.Crouch : Stance.Stand, Forward = how == 1 ? 1 : 0, Grenade = t is > 2 and < 2.1f ? 1 : 0, Aim = toss && t is > 2 and < 2.7f };
+                var c = new Command { Stance = how == 3 ? Stance.Prone : how == 2 ? Stance.Crouch : Stance.Stand, Forward = how == 1 ? 1 : 0, Grenade = what != "change" && t is > 2 and < 2.1f ? 1 : 0, Aim = what == "toss" && t is > 2 and < 2.7f, Weapon = what == "change" && t is > 2 and < 3.5f ? 2 : 1 };
                 Movement.Step(ref s, c, m, 12, world, 1 / 60f);
                 Arms.Step(ref arms, c, s, Rifleman, world, 1 / 60f);
                 var p = Pose.Of(s, arms, 0, 0);
@@ -517,12 +517,12 @@ public class BallisticsTests
                         var turn = now.Parts[i].Turn * Quaternion.Conjugate(old.Parts[i].Turn);
                         float roll = MathF.Abs(2 * MathF.Atan2(Vector3.Dot(new(turn.X, turn.Y, turn.Z), Vector3.Transform(Vector3.UnitY, now.Parts[i].Turn)), turn.W));
                         roll = MathF.Min(roll, MathF.Tau - roll) * 180 / MathF.PI;
-                        Assert.True(roll < 38, $"part {i} spins {roll:0} degrees in a tick at {t:0.00} s, toss {toss}");
+                        Assert.True(roll < (what == "change" ? 45 : 38), $"part {i} spins {roll:0} degrees in a tick at {t:0.00} s, {what}");
                     }
                     for (int i = 0; i < 2; i++)
                     {
                         float turned = 2 * MathF.Acos(MathF.Min(1, MathF.Abs(Quaternion.Dot(now.Hands[i].Turn, old.Hands[i].Turn)))) * 180 / MathF.PI;
-                        Assert.True(turned < 45, $"hand {i} turns {turned:0} degrees in a tick at {t:0.00} s, toss {toss}");
+                        Assert.True(turned < (what == "change" ? 55 : 45), $"hand {i} turns {turned:0} degrees in a tick at {t:0.00} s, {what}");
                     }
                 }
                 was = now;
@@ -602,7 +602,9 @@ public class BallisticsTests
             var palm = Hitbox.Hands(still with { Throw = t, Away = 1 }, m).Left.Palm;
             Assert.True(Vector3.Distance(palm, planted) < 0.06f && palm.Y < 0.12f, $"the left hand is at {palm}, and was at {planted}, at {t:0.00}");
         }
-        Assert.True(MathF.Abs(Rolled(still with { Throw = 0.9f, Away = 1 }) - flat) < 0.35f);
+        // With no rifle to hold, the shoulders lie square to begin with.
+        float lands = Rolled(still with { Throw = 0.9f, Away = 1 }) - Rolled(still with { Away = 1 });
+        Assert.True(MathF.Abs(lands) < 0.35f, $"it ends up rolled by {lands:0.00}");
     }
 
     /// <summary>Everything the legs and back remember reaches the other players: one that stays behind is a movement nobody else sees, and a body that is hit where it is not.</summary>
