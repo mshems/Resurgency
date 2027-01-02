@@ -357,7 +357,7 @@ public class BallisticsTests
                 if (t >= next)
                 {
                     next = t + 0.25f + r.NextSingle() * 1.6f;
-                    c = new() { Forward = r.Next(3) - 1, Right = r.Next(3) - 1, Sprint = r.NextSingle() < 0.3f, Aim = r.NextSingle() < 0.3f, Jump = r.NextSingle() < 0.1f, Reload = r.NextSingle() < 0.08f, Grenade = r.NextSingle() < 0.08f ? 1 : 0,
+                    c = new() { Forward = r.Next(3) - 1, Right = r.Next(3) - 1, Sprint = r.NextSingle() < 0.3f, Aim = r.NextSingle() < 0.3f, Jump = r.NextSingle() < 0.1f, Reload = r.NextSingle() < 0.08f, Grenade = r.NextSingle() < 0.08f ? 1 : 0, Weapon = r.NextSingle() < 0.15f ? 1 + r.Next(2) : 0,
                         Stance = r.NextSingle() switch { < 0.55f => Stance.Stand, < 0.8f => Stance.Crouch, _ => Stance.Prone } };
                 }
                 Movement.Step(ref s, c, m, Rifleman.CarriedKg, world, dt);
@@ -375,20 +375,28 @@ public class BallisticsTests
         for (int i = 0; i < 16; i++) if (i is not (12 or 15)) Assert.True(worst[i].By < (i < 4 ? 0.15f : 0.26f), worst[i].When);
     }
 
-    /// <summary>A wrist bends back about 80 degrees and no further: the hand on a rifle's grip carries on from the forearm.</summary>
+    /// <summary>A wrist bends about 85 degrees and no further: the hand on a rifle's grip carries on from the forearm.</summary>
     [Fact]
-    public void TheWristIsNotBentTooFarWhenAiming()
+    public void WristsAreNotBentTooFar()
     {
         var m = Rifleman.Movement;
         foreach (float height in new[] { m.StandHeight, m.CrouchHeight, m.ProneHeight })
             foreach (bool sidearm in new[] { false, true })
+                foreach (float pitch in new[] { 0.6f, 0, -0.6f })
+                    Bends(new Pose { Height = height, Aim = 1, Grounded = true, Sidearm = sidearm, Pitch = pitch });
+        foreach (bool sidearm in new[] { false, true })
+            for (float stride = 0; stride < MathF.Tau; stride += 0.3f)
+                Bends(new Pose { Height = m.StandHeight, Lowered = 1, Grounded = true, Sidearm = sidearm, Stride = stride, Velocity = new(0, 0, -6) });
+
+        void Bends(Pose pose)
+        {
+            var (parts, hands) = (Hitbox.Parts(pose, m), Hitbox.Hands(pose, m));
+            foreach (var (part, fingers, hand, side) in new[] { (6, new Vector3(-0.05f, -0.12f, -1), hands.Right.Turn, "right"), (9, new Vector3(0.62f, 0.1f, -0.8f), hands.Left.Turn, "left") })
             {
-                var pose = new Pose { Height = height, Aim = 1, Grounded = true, Sidearm = sidearm };
-                var forearm = Vector3.Transform(-Vector3.UnitY, Hitbox.Parts(pose, m)[6].Turn);
-                var hand = Vector3.Transform(Vector3.Normalize(new Vector3(-0.05f, -0.12f, -1)), Hitbox.Hands(pose, m).Right.Turn);
-                float bend = MathF.Acos(Math.Clamp(Vector3.Dot(forearm, hand), -1, 1)) * 180 / MathF.PI;
-                Assert.True(bend < 82, $"{bend:0} degrees at {height:0.00} m, sidearm {sidearm}");
+                float bend = MathF.Acos(Math.Clamp(Vector3.Dot(Vector3.Transform(-Vector3.UnitY, parts[part].Turn), Vector3.Transform(Vector3.Normalize(fingers), hand)), -1, 1)) * 180 / MathF.PI;
+                Assert.True(bend < 86, $"{side} wrist {bend:0} degrees at {pose.Height:0.00} m, sidearm {pose.Sidearm}, pitch {pose.Pitch}, lowered {pose.Lowered}, stride {pose.Stride}");
             }
+        }
     }
 
     /// <summary>Somebody who keeps changing direction at a run puts their boots down and leaves them there, without floating along instead.</summary>

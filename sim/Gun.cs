@@ -129,7 +129,8 @@ public struct Arms
                 ref var next = ref a.Wanted == 1 ? ref a.Sidearm : ref a.Primary;
                 (next.Away, next.Aim, next.Lowered, next.Blocked, next.Time, next.TriggerHeld) = (1, 0, g.Lowered, g.Blocked, g.Time, g.TriggerHeld);
                 (next.FreeAim, next.LastLook, next.Sway, next.Started, next.ReturnPitch, next.Cooldown) = (g.FreeAim, g.LastLook, g.Sway, g.Started, 0, 0);
-                a.Held = a.Wanted;
+                // The other one was never hung up for a throw.
+                (a.Held, a.Thrown) = (a.Wanted, false);
                 g = ref next;
             }
         }
