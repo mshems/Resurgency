@@ -38,6 +38,8 @@ public static class People
 
     /// <summary>The bone a pack hangs on: after the hit boxes and the two hands.</summary>
     public const int Pack = 18;
+    /// <summary>The short weapon in the holster on the right thigh, which is not there while it is in hand.</summary>
+    public const int Holstered = 19;
 
     /// <summary>A person as one skinned mesh, so a crowd stays cheap to draw. Bones are the hit boxes, in their usual order, then the right and left hand.</summary>
     public static Skeleton3D Person(int id, bool foe, Color team, Color? uniform, Armor armor, MovementStats m, Style style)
@@ -61,6 +63,7 @@ public static class People
             var skin = new Skin();
             for (int i = 0; i < rest.Length; i++) skin.AddBind(i, rest[i].AffineInverse());
             skin.AddBind(Pack, rest[1].AffineInverse());
+            skin.AddBind(Holstered, rest[10].AffineInverse());
             Made[key] = made = (s.Meshes(style, true).Single(), skin);
         }
         var bones = new Skeleton3D();
@@ -68,6 +71,8 @@ public static class People
         // What is carried on the back hangs from the chest and has a weight of its own.
         bones.AddBone("pack");
         bones.SetBoneRest(Pack, rest[1]);
+        bones.AddBone("holstered");
+        bones.SetBoneRest(Holstered, rest[10]);
         bones.AddChild(new MeshInstance3D { Mesh = made.Mesh, Skin = made.Skin, Skeleton = new NodePath(".."), CustomAabb = new(new(-2.2f, -0.4f, -2.2f), new(4.4f, 3, 4.4f)) });
         return bones;
     }
@@ -141,6 +146,28 @@ public static class People
         s.Band(f, [.. Enumerable.Range(0, n).Select(i => At(i, wide / 2))], [.. Enumerable.Range(0, n).Select(i => At(i, -wide / 2))], middle with { Y = y }, 0.012f, c);
     }
 
+    /// <summary>A patch sewn on the outside of a sleeve, half sunk in it so that its edges lie on the cloth as well as its middle.</summary>
+    static void Badge(Shapes s, float side, Color c)
+    {
+        var back = s.Place.AffineInverse();
+        float sleeve = Model.Of("jacket").At.Select(p => back * p).Where(p => Mathf.Abs(p.Y) < 0.03f && Mathf.Abs(p.Z) < 0.02f && p.X * side is > 0 and < 0.11f).Max(p => p.X * side);
+        s.Box(Surface.Cloth, new((sleeve - 0.0045f) * side, 0, 0), new(0.014f, 0.055f, 0.05f), c, 0.004f);
+    }
+
+    /// <summary>A padded plate over the outside of a shoulder. It is the sleeve itself, thicker, so it bends with the arm, and its edges sink into the cloth.</summary>
+    static void ShoulderPad(Shapes s, float side, Color c)
+    {
+        var (to, back) = (s.Place, s.Place.AffineInverse());
+        // 1 in the middle of the pad, 0 at its edges.
+        float Part(Vector3 q) => Mathf.SmoothStep(-0.095f, -0.075f, q.Y) * Mathf.SmoothStep(-0.02f, 0.005f, q.X * side) * (1 - Mathf.SmoothStep(0.085f, 0.11f, q.Y));
+        s.Ready(Surface.Cloth, Model.Of("jacket"), c, p => { var q = back * p; return q.Length() < 0.16f && q.X * side > -0.045f && q.Y is > -0.12f and < 0.13f; }, 0, p =>
+        {
+            var q = back * p;
+            var away = (q - new Vector3(0, Mathf.Min(q.Y, 0), 0)).Normalized();
+            return to * (q + away * (0.021f * Part(q) - 0.006f));
+        });
+    }
+
     /// <summary>A strap over a line of points, flat against the body.</summary>
     static void Strap(Shapes s, Color c, float wide, params Vector3[] path) => s.Tube(Surface.Cloth, path, [wide], c, 8, false, 0.35f);
 
@@ -184,8 +211,12 @@ public static class People
                 break;
             case 4 or 7:
                 float arm = index == 4 ? 1 : -1;
-                if (!o.Foe) { Belt(s, F, -0.05f, 0.035f, team.Darkened(0.12f), 0.003f, 0.11f); s.Box(F, new(0.064f * arm, 0.0f, 0), new(0.008f, 0.055f, 0.065f), gear.Lightened(0.05f), 0.003f); }
-                if (worn && !o.Foe) s.Blob(F, new(0.012f * arm, 0.015f, 0), new(0.074f, 0.075f, 0.082f), gear, 0.3f, 18, 9);
+                if (!o.Foe) Badge(s, arm, gear.Lightened(0.05f));
+                if (worn && !o.Foe) ShoulderPad(s, arm, gear.Darkened(0.14f));
+                break;
+            case 5 or 8:
+                // The armband goes round the middle of the arm, clear of the folds that come and go by the shoulder.
+                if (!o.Foe) Belt(s, F, 0.015f, 0.035f, team.Darkened(0.12f), 0.003f, 0.11f);
                 break;
             case 6 or 9:
                 // Cuffs, and a watch on the left.
@@ -197,8 +228,9 @@ public static class People
                 // A holster low on the right thigh.
                 s.Box(F, new(0.086f, 0.05f, -0.01f), new(0.02f, 0.13f, 0.09f), dark.Lightened(0.05f), 0.007f);
                 s.Box(G, new(0.103f, 0.045f, -0.005f), new(0.03f, 0.15f, 0.06f), dark, 0.009f, 0, false, 0, new Basis(Vector3.Right, 0.12f));
-                s.Box(G, new(0.103f, 0.13f, 0.022f), new(0.026f, 0.07f, 0.04f), new("38383a"), 0.008f, 0, false, 0, new Basis(Vector3.Right, -0.25f));
                 foreach (float y in new[] { 0.085f, 0.01f }) Belt(s, F, y, 0.026f, dark, 0.003f, 0.14f);
+                s.Follow = _ => (Holstered, Holstered, 0);
+                s.Box(G, new(0.103f, 0.13f, 0.022f), new(0.026f, 0.07f, 0.04f), new("38383a"), 0.008f, 0, false, 0, new Basis(Vector3.Right, -0.25f));
                 break;
             case 11 or 14:
                 if (o.Foe) break;
@@ -270,7 +302,11 @@ public static class People
 
     static void Neck(Shapes s, Color scarf)
     {
+        // Its top turns with the head and the rest lies on the shoulders, or a bent neck would lift it off them.
+        var (was, back) = (s.Follow, s.Place.AffineInverse());
+        s.Follow = p => (1, 0, 0.55f * Mathf.SmoothStep(-0.18f, -0.1f, (back * p).Y));
         for (int i = 0; i < 5; i++) Ring(s, Surface.Cloth, new(0.004f * (i % 2 * 2 - 1), -0.112f - i * 0.017f, 0.006f - i * 0.002f), 0.078f + i * 0.0095f, 0.088f + i * 0.008f, 0.0185f, scarf.Darkened(0.04f + 0.05f * (i % 3)), 0.16f - 0.03f * i, 0.09f * (i % 3 - 1));
+        s.Follow = was;
     }
 
     /// <summary>A soldier's plate carrier with pouches, radio and a pack.</summary>
@@ -278,6 +314,7 @@ public static class People
     {
         const Surface F = Surface.Cloth, G = Surface.Gear;
         Color gear = o.Gear, dark = Outfit.Dark, web = gear.Darkened(0.16f);
+        s.Follow = Worn();
         const float front = -0.142f, back = 0.122f;
         foreach (int e in new[] { -1, 1 })
         {
@@ -286,7 +323,10 @@ public static class People
         }
         float thick = plates ? 0.03f : 0.016f;
         s.Box(F, new(0, -0.045f, front - thick / 2), new(0.27f, 0.27f, thick), gear, 0.022f, 0, false, 0, null, 0.76f, 0.9f);
+        var chest = s.Place;
+        s.Place = chest * OnBack(back);
         s.Box(F, new(0, -0.03f, back + thick / 2), new(0.27f, 0.3f, thick), gear, 0.022f, 0, false, 0, null, 0.76f, 0.9f);
+        s.Place = chest;
         float face = front - thick;
         Webbing(s, new(0, 0.055f, face - 0.002f), 0.19f, 3, 0.034f, web);
         for (int i = 0; i < 3; i++) Pouch(s, new((i - 1) * 0.084f, -0.105f, face - 0.021f), new(0.076f, 0.135f, 0.04f), i % 2 == 0 ? gear : gear.Darkened(0.05f));
@@ -299,14 +339,35 @@ public static class People
         s.Box(F, new(-0.055f, 0.058f, face - 0.021f), new(0.07f, 0.026f, 0.003f), new("8d8a78"), 0.001f);
         var hung = s.Follow;
         s.Follow = _ => (Pack, Pack, 0);
+        s.Place = chest * OnBack(back);
         // Pack: body, pocket, straps.
-        float b = back + thick;
+        float b = back + thick - 0.014f;
         s.Box(F, new(0, 0.005f, b + 0.05f), new(0.25f, 0.31f, 0.1f), gear.Darkened(0.05f), 0.034f, 0, false, 0.3f, null, 0.86f, 0.75f);
         s.Box(F, new(0, -0.065f, b + 0.112f), new(0.18f, 0.14f, 0.04f), gear.Darkened(0.1f), 0.016f, 0, false, 0.6f, null, 0.94f, 0.8f);
         Webbing(s, new(0, 0.1f, b + 0.094f), 0.17f, 2, 0.034f, web);
         foreach (int e in new[] { -1, 1 }) Strap(s, dark, 0.009f, new(0.078f * e, 0.16f, b + 0.04f), new(0.08f * e, 0.12f, b + 0.092f), new(0.08f * e, -0.02f, b + 0.108f), new(0.08f * e, -0.14f, b + 0.1f), new(0.078f * e, -0.155f, b + 0.03f));
-        s.Follow = hung;
+        (s.Follow, s.Place) = (hung, chest);
     }
+
+    /// <summary>Plates and pouches go with the chest at the top and more and more with the belly further down, just as the jacket under them does.</summary>
+    static Func<Vector3, (int, int, float)> Worn()
+    {
+        var jacket = Model.Of("jacket");
+        var (sum, count) = (new float[24], new float[24]);
+        static int Row(float y) => Mathf.Clamp(Mathf.RoundToInt((y - 1.02f) / 0.02f), 0, 23);
+        for (int i = 0; i < jacket.At.Length; i++)
+        {
+            var p = jacket.At[i];
+            if (Mathf.Abs(p.X) > 0.15f || p.Y < 1.01f || p.Y > 1.49f) continue;
+            float low = 0;
+            for (int k = 0; k < 4; k++) if (jacket.Bones[i * 4 + k] is 2 or 3) low += jacket.Shares[i * 4 + k] / 255f;
+            for (int row = Row(p.Y) - 1; row <= Row(p.Y) + 1; row++) if (row is >= 0 and < 24) { sum[row] += low; count[row]++; }
+        }
+        return p => (1, 2, p.Y > 1.48f ? 0 : sum[Row(p.Y)] / Mathf.Max(1, count[Row(p.Y)]));
+    }
+
+    /// <summary>A back is hollow below the shoulder blades, so what lies on it leans in toward the waist.</summary>
+    static Transform3D OnBack(float back) => new Transform3D(new Basis(Vector3.Right, 0.13f), new Vector3(0, 0.1f, back)) * new Transform3D(Basis.Identity, new Vector3(0, -0.1f, -back));
 
     /// <summary>A chest rig over a shirt, for people who bought their own.</summary>
     static void Rig(Shapes s, Outfit o, bool plates)
@@ -314,21 +375,26 @@ public static class People
         const Surface F = Surface.Cloth;
         Color gear = o.Gear;
         const float front = -0.138f, back = 0.118f;
+        s.Follow = Worn();
+        var chest = s.Place;
         if (plates)
         {
-            foreach (int z in new[] { -1, 1 }) s.Box(F, new(0, -0.03f, z < 0 ? front - 0.012f : back + 0.012f), new(0.28f, 0.29f, 0.028f), gear.Darkened(0.15f), 0.02f, 0, false, 0, null, 0.78f, 0.9f);
+            foreach (int z in new[] { -1, 1 }) { s.Place = z > 0 ? chest * OnBack(back) : chest; s.Box(F, new(0, -0.03f, z < 0 ? front - 0.012f : back + 0.012f), new(0.28f, 0.29f, 0.028f), gear.Darkened(0.15f), 0.02f, 0, false, 0, null, 0.78f, 0.9f); }
+            s.Place = chest;
         }
         float face = plates ? front - 0.026f : front;
         for (int i = 0; i < 4; i++) Pouch(s, new((i - 1.5f) * 0.07f, -0.115f, face - 0.02f + 0.008f * Mathf.Abs(i - 1.5f)), new(0.063f, 0.16f, 0.038f), i % 2 == 0 ? gear : gear.Darkened(0.07f));
         s.Box(F, new(0, -0.115f, face - 0.002f), new(0.3f, 0.13f, 0.012f), gear.Darkened(0.12f), 0.006f);
         foreach (int e in new[] { -1, 1 })
             Strap(s, gear.Darkened(0.2f), 0.017f, new(0.11f * e, -0.05f, face), new(0.112f * e, 0.07f, front + 0.008f), new(0.108f * e, 0.15f, -0.045f), new(0.095f * e, 0.158f, 0.03f), new(0.05f * e, 0.08f, back), new(-0.07f * e, -0.08f, back - 0.004f), new(-0.15f * e, -0.13f, back - 0.045f));
+        s.Place = chest * OnBack(back);
         if (o.Face == 2) s.Tube(F, [new(-0.17f, -0.1f, back + 0.045f), new(0, 0, back + 0.06f), new(0.17f, 0.1f, back + 0.045f)], [0.05f, 0.056f, 0.05f], new("8d7c5c"), 16, true);
         if (o.Face is 0 or 3)
         {
             s.Box(F, new(0, -0.01f, back + 0.055f), new(0.24f, 0.28f, 0.1f), gear.Darkened(0.1f), 0.036f, 0, false, 0.4f, null, 0.8f, 0.7f);
             foreach (int e in new[] { -1, 1 }) Strap(s, Outfit.Dark, 0.008f, new(0.07f * e, 0.13f, back + 0.07f), new(0.072f * e, 0, back + 0.11f), new(0.07f * e, -0.14f, back + 0.1f));
         }
+        s.Place = chest;
     }
 
     /// <summary>The close-fitting end of a glove.</summary>

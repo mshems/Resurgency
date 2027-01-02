@@ -406,6 +406,13 @@ public partial class Gallery(Main game) : Node
             "followvault" => [(0.6f, new()), (5.4f, new() { Forward = 1 }), (6.2f, new())],
             "followturn" => [(0.5f, new()), (1.6f, new() { Forward = 1 }), (2.5f, new() { Right = 1 }), (3.4f, new() { Forward = -1 }), (4.3f, new() { Right = -1 }), (5.4f, new() { Forward = 1, Sprint = true }), (6.4f, new() { Forward = 1, Sprint = true, Yaw = 1.6f }), (7, new() { Yaw = 1.6f, Aim = true }), (8, new() { Forward = 1, Yaw = 1.6f, Aim = true }), (9, new() { Yaw = -0.5f, Aim = true }), (10, new() { Forward = 1, Yaw = -0.5f })],
             "followreverse" => [(0.5f, new()), (1.5f, new() { Forward = 1 }), (2.5f, new() { Forward = -1 }), (3.5f, new() { Right = -1 }), (4.5f, new() { Right = 1 }), (5.5f, new() { Forward = 1, Sprint = true }), (6.5f, new() { Stance = Stance.Crouch }), (7.3f, new() { Weapon = 2 }), (8.3f, new() { Weapon = 2, Aim = true })],
+            "followlean" => [(0.5f, new() { Aim = true }), (1.5f, new() { Aim = true, Lean = 1 }), (2.5f, new() { Aim = true, Lean = -1 }), (3.5f, new() { Lean = 1, Forward = 1 }), (4.5f, new() { Lean = -1, Right = 1, Aim = true }), (5, new() { Stance = Stance.Crouch }), (6, new() { Stance = Stance.Crouch, Aim = true, Lean = 1 }), (7, new() { Stance = Stance.Crouch, Aim = true, Lean = -1 }), (8, new() { Stance = Stance.Crouch, Lean = 1, Forward = 1 }), (9, new() { Stance = Stance.Prone }), (10, new() { Stance = Stance.Prone, Aim = true, Lean = 1 }), (11, new() { Stance = Stance.Prone, Aim = true, Lean = -1 })],
+            "followpistol" => [(0.8f, new() { Weapon = 2 }), (2, new() { Forward = 1 }), (3, new() { Forward = 1, Aim = true }), (4.2f, new() { Forward = 1, Sprint = true }), (5, new() { Right = 1, Aim = true }), (5.8f, new() { Forward = -1 }), (6.6f, new() { Stance = Stance.Crouch, Aim = true }), (7.8f, new() { Stance = Stance.Crouch, Forward = 1 }), (9, new() { Stance = Stance.Prone }), (10, new() { Stance = Stance.Prone, Aim = true }), (11.5f, new() { Stance = Stance.Prone, Forward = 1 })],
+            "followlook" => [(0.5f, new() { Aim = true }), (1.5f, new() { Aim = true, Pitch = 0.9f }), (2.5f, new() { Aim = true, Pitch = -0.9f }), (3.5f, new() { Forward = 1, Pitch = 0.7f }), (4.5f, new() { Forward = 1, Pitch = -0.7f }), (5.5f, new() { Stance = Stance.Crouch, Aim = true, Pitch = 0.9f }), (6.5f, new() { Stance = Stance.Crouch, Aim = true, Pitch = -0.7f }), (7.5f, new() { Stance = Stance.Crouch, Forward = 1, Pitch = 0.6f }), (8.5f, new() { Stance = Stance.Prone }), (9.5f, new() { Stance = Stance.Prone, Aim = true, Pitch = 0.5f }), (10.5f, new() { Stance = Stance.Prone, Aim = true, Pitch = -0.25f })],
+            "followsteep" => [(0.4f, new() { Aim = true }), (1.6f, new() { Aim = true, Pitch = 1.45f }), (3, new() { Forward = 1, Aim = true, Pitch = 0.7f }), (4, new() { Right = 1, Aim = true, Pitch = 0.7f }), (5.4f, new() { Forward = 1, Aim = true, Pitch = -0.6f }), (6.6f, new() { Aim = true, Pitch = -1.45f }), (7.4f, new() { Weapon = 2 }), (8.2f, new() { Weapon = 2, Aim = true, Pitch = 0.9f }), (9.2f, new() { Weapon = 2, Aim = true, Pitch = -0.9f })],
+            "followtoss" => [(0.3f, new()), (1.2f, new() { Grenade = 1 }), (2.6f, new()), (4, new() { Stance = Stance.Prone }), (5, new() { Stance = Stance.Prone, Grenade = 2 }), (6.6f, new() { Stance = Stance.Prone }), (7.6f, new() { Stance = Stance.Prone, Weapon = 2 }), (8.6f, new() { Stance = Stance.Prone, Weapon = 1 })],
+            "followdraw" => [(0.4f, new()), (1.6f, new() { Weapon = 2 }), (2.8f, new() { Weapon = 1 }), (3.4f, new() { Stance = Stance.Crouch }), (4.6f, new() { Stance = Stance.Crouch, Weapon = 2 }), (5.8f, new() { Stance = Stance.Crouch, Weapon = 1 }), (6.4f, new() { Forward = 1 }), (7.6f, new() { Forward = 1, Weapon = 2 }), (8.8f, new() { Forward = 1, Weapon = 1 })],
+            "followbusy" => [(0.4f, new() { Aim = true }), (0.5f, new() { Aim = true, Fire = true }), (0.6f, new() { Reload = true, Forward = 1 }), (3.6f, new() { Forward = 1 }), (4.4f, new() { Forward = 1, Grenade = 1 }), (5.4f, new() { Forward = 1 }), (6.2f, new() { Stance = Stance.Crouch, Grenade = 2 }), (7.2f, new() { Stance = Stance.Crouch }), (7.3f, new() { Stance = Stance.Crouch, Fire = true, Aim = true }), (7.4f, new() { Stance = Stance.Crouch, Reload = true }), (10.2f, new() { Stance = Stance.Crouch, Forward = 1 }), (11, new() { Stance = Stance.Prone }), (12, new() { Stance = Stance.Prone, Grenade = 2 }), (13, new() { Stance = Stance.Prone })],
             "followhit" => [(6.6f, new() { Aim = true }), (9.5f, new() { Forward = 1 }), (10.5f, new())],
             "followback" => [(0.5f, new()), (3, new() { Forward = -1 }), (5.5f, new() { Forward = -1, Aim = true }), (7.5f, new() { Forward = -1, Right = 1 }), (8.5f, new())],
             "followside" => [(0.6f, new() { Aim = true }), (2.6f, new() { Right = 1, Aim = true }), (4.8f, new() { Right = -1, Aim = true }), (5.8f, new() { Right = 1 }), (6.8f, new() { Right = -1 }), (7.8f, new() { Forward = 1, Right = 1 }), (8.8f, new() { Forward = -1 }), (10, new() { Aim = true })],
@@ -415,10 +422,11 @@ public partial class Gallery(Main game) : Node
             _ => [(1, new() { Aim = true }), (3, new() { Aim = true, Yaw = 1.6f }), (4.5f, new() { Aim = true, Yaw = 3.1f }), (6, new() { Yaw = 1.6f }), (8, new() { Forward = 1, Yaw = 0 }), (10, new() { Forward = 1, Yaw = 1.6f }), (11, new() { Yaw = 1.6f })],
         };
         var figure = new Figure(0, kit, shot == "followside" || shot.StartsWith("followwaist") && shot.EndsWith('2') ? 2 : 0);
+        figure.Ground = world;
         place.AddChild(figure);
         var (state, arms, walker, pose) = (PlayerState.Spawn(OS.GetCmdlineUserArgs().Contains("--bare") ? new(200, 0, 210) : new(1.8f, 0, 26), m), Arms.Fresh(kit), new Walker(), default(Pose));
         var at = state.Position.G();
-        float yaw = 0;
+        float yaw = 0, tilt = 0;
         // With --glb FILE, the library's own figure goes along behind, playing its own clips untouched: what the movement should look like.
         Node3D? twin = null;
         AnimationPlayer? plays = null;
@@ -435,12 +443,13 @@ public partial class Gallery(Main game) : Node
             var c = acts.First(a => t < a.Until).Does;
             yaw = Mathf.RotateToward(yaw, c.Yaw, 3.2f * dt);
             c.Yaw = yaw;
+            c.Pitch = tilt = Mathf.MoveToward(tilt, c.Pitch, 2.4f * dt);
             if (shot == "followvault" && c.Forward > 0 && state.Grounded && world.SweepBox(state.Position + new System.Numerics.Vector3(0, 0.5f, 0), 0.3f, 0.1f, Movement.Forward(yaw) * 0.45f).Hit) c.Jump = true;
             for (int k = 0; k < 2; k++)
             {
                 Movement.Step(ref state, c, m, 12, world, dt / 2);
                 if (Arms.Step(ref arms, c, state, kit, world, dt / 2).Fired) figure.Fired(kit);
-                pose = Pose.Of(state, arms, c.Yaw, 0);
+                pose = Pose.Of(state, arms, c.Yaw, c.Pitch);
                 walker.Step(ref pose, state.Wish, m, dt / 2);
                 // Shown every tick, as it is in the game: what only lasts one would be missed.
                 if (k == 0) figure.Show(pose, true, kit, dt / 2);
@@ -475,6 +484,11 @@ public partial class Gallery(Main game) : Node
                 await frame();
                 continue;
             }
+            // With --front or --behind, along the way they face.
+            if (OS.GetCmdlineUserArgs().Contains("--front")) eye.Position = at + new Vector3(0.5f, 1.25f, -2.9f);
+            if (OS.GetCmdlineUserArgs().Contains("--behind")) eye.Position = at + new Vector3(0.7f, 1.4f, 2.9f);
+            // With --left, from the other side.
+            if (OS.GetCmdlineUserArgs().Contains("--left")) eye.Position += new Vector3(2 * (at.X - eye.Position.X), 0, 0);
             eye.LookAt(at + new Vector3(0, shot is "followprone" or "followcrawl" or "followdown" ? 0.6f : 0.88f, shot == "followprofile" && twin is not null ? 0.85f : 0));
             await frame();
         }

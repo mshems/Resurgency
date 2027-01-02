@@ -175,6 +175,8 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
         // Over the wall: facing it, upright, and nothing else on the way.
         if (_over is { } wall) (c.Yaw, c.Jump, c.Stance, c.Forward, c.Right) = (MathF.Abs(MathF.IEEERemainder(wall - _yaw, MathF.Tau)) < 0.5f ? _yaw : wall, true, Stance.Stand, 1, 0);
 
+        if (State != Doing.Throw) MakeRoom(ref c, p);
+
         if (State == Doing.Throw)
         {
             // Hold it ready until the view has settled on the throw, then let go.
@@ -352,6 +354,8 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
                     var hit = world.Ray(eye, eye + new Vector3(MathF.Cos(angle), 0, MathF.Sin(angle)) * 25);
                     worth += (hit.Hit ? Vector3.Distance(eye, hit.Point) : 25) / 150;
                 }
+            // Not where somebody already stands.
+            foreach (var other in Near) if (Vector3.DistanceSquared(other, spot) < 4) { worth -= 1; break; }
             if (worth > score) (score, best) = (worth, spot);
         }
         return best;
@@ -379,6 +383,48 @@ public sealed class Bot(BotStats stats, NavGrid nav, IWorld world, Random random
     }
 
     // ---- Moving ----
+
+    /// <summary>Where everyone else alive is standing. People do not walk through each other, so neither do bots.</summary>
+    public IReadOnlyList<Vector3> Near { get; set; } = [];
+    bool _makesRoom;
+    float? _apart;
+
+    /// <summary>Steps aside for whoever is too close, and goes round people who are in the way.</summary>
+    void MakeRoom(ref Command c, in PlayerState p)
+    {
+        if (p.Vault > 0 || _over is not null || !p.Grounded) return;
+        var here = p.Position;
+        Vector3 forward = new(-MathF.Sin(c.Yaw), 0, -MathF.Cos(c.Yaw)), right = new(-forward.Z, 0, forward.X);
+        var way = forward * c.Forward + right * c.Right;
+        bool going = way.LengthSquared() > 0.01f;
+        Vector3 aside = default;
+        float nearest = float.MaxValue;
+        foreach (var other in Near)
+        {
+            var off = (here - other) with { Y = 0 };
+            float far = off.Length();
+            if (far > 0.9f || MathF.Abs(here.Y - other.Y) > 1.5f) continue;
+            nearest = MathF.Min(nearest, far);
+            // On the very same spot, each goes a way of their own.
+            if (far < 0.02f) _apart ??= random.NextSingle() * MathF.Tau;
+            off = far >= 0.02f ? off / far : new(MathF.Cos(_apart!.Value), 0, MathF.Sin(_apart.Value));
+            aside += off * (1 - far / 0.9f) * 1.6f;
+            // Someone dead ahead is passed on the right.
+            if (going && Vector3.Dot(way, off) < 0) aside += new Vector3(-way.Z, 0, way.X) * 0.7f * (1 - far / 0.9f);
+            // Somebody is already standing where this one was going: near them will do.
+            if (_path.Count == 1 && Flat(_path[0] - other) < 0.7f && Flat(_path[0] - here) < 1.3f) _path.Clear();
+        }
+        // Standing still, people only move off when somebody is really on top of them, and then properly.
+        _makesRoom = nearest < (_makesRoom ? 0.8f : 0.55f);
+        if (nearest > 0.9f || !going && !_makesRoom) return;
+        if (!going && aside.LengthSquared() > 1e-4f) aside = Vector3.Normalize(aside) * 0.5f;
+        // Not off a ledge.
+        if (aside.LengthSquared() > 1e-4f && !world.Ray(here + Vector3.Normalize(aside) * 0.5f + new Vector3(0, 0.5f, 0), here + Vector3.Normalize(aside) * 0.5f - new Vector3(0, 0.6f, 0)).Hit) return;
+        way += aside;
+        if (way.Length() is > 1 and var much) way /= much;
+        (c.Forward, c.Right) = (Vector3.Dot(way, forward), Vector3.Dot(way, right));
+        if (c.Forward < 0.7f) c.Sprint = false;
+    }
 
     void Go(in PlayerState p, Vector3 to)
     {

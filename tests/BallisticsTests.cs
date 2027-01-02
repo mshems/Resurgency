@@ -357,7 +357,8 @@ public class BallisticsTests
                 var ball = boot.Centre + Vector3.Transform(new(0, -0.045f, -0.065f), boot.Turn);
                 bool down = Hitbox.Foot(p, m, i == 0 ? 1 : -1).Down;
                 if (n > 180 && down && was[i]) { stood++; if (((ball - boots[i]) with { Y = 0 }).Length() * 60 > 0.3f) slid++; }
-                if (n > 180 && down && !was[i]) ahead.Add(Vector3.Dot(boot.Centre - parts[3].Centre, way));
+                // Bent low, the hips are out behind and the weight is under the belly.
+                if (n > 180 && down && !was[i]) ahead.Add(Vector3.Dot(boot.Centre - (stance == Stance.Crouch ? parts[2] : parts[3]).Centre, way));
                 (boots[i], was[i]) = (ball, down);
             }
             n++;
@@ -444,6 +445,35 @@ public class BallisticsTests
         }
     }
 
+    /// <summary>Aimed up at a roof or down a stairwell, the rifle stays in front of the face with its butt by the shoulder.</summary>
+    [Theory, InlineData(Stance.Stand), InlineData(Stance.Crouch), InlineData(Stance.Prone)]
+    public void AnAimedRifleStaysInTheShoulder(Stance stance)
+    {
+        var m = Rifleman.Movement;
+        var level = Going(_ => new() { Aim = true, Stance = stance }, 3).Last();
+        float most = stance == Stance.Prone ? 0.5f : 1.3f;
+        for (float pitch = -most; pitch <= most; pitch += 0.1f)
+        {
+            var p = level with { Pitch = pitch };
+            var parts = Hitbox.Parts(p, m);
+            var (gun, turn) = Hitbox.Weapon(p, m);
+            var shoulder = parts[4].Centre + Vector3.Transform(new(0, parts[4].Half.Y - 0.02f, 0), parts[4].Turn);
+            Assert.InRange(Vector3.Distance(gun + Vector3.Transform(new(0, -0.02f, 0.33f), turn), shoulder), 0, 0.3f);
+            Assert.InRange(Vector3.Dot(gun - parts[0].Centre, Vector3.Transform(-Vector3.UnitZ, turn)), 0.15f, 0.5f);
+        }
+    }
+
+    /// <summary>On stairs each foot goes to its own step, and the leg bends or stretches for it.</summary>
+    [Theory, InlineData(0.18f, 0f), InlineData(0f, 0.18f), InlineData(-0.1f, 0f), InlineData(0.18f, -0.05f)]
+    public void FeetGoToTheStepsUnderThem(float right, float left)
+    {
+        var m = Rifleman.Movement;
+        var p = Going(_ => new(), 2).Last();
+        var (level, stairs) = (Hitbox.Parts(p, m), Hitbox.Parts(p with { Treads = new(right, left) }, m));
+        Assert.Equal(right, stairs[12].Centre.Y - level[12].Centre.Y, 0.03f);
+        Assert.Equal(left, stairs[15].Centre.Y - level[15].Centre.Y, 0.03f);
+    }
+
     /// <summary>Walking crouched, the trailing knee passes over the ground, not along it.</summary>
     [Theory, InlineData(1f, 0f), InlineData(-1f, 0f), InlineData(0f, 1f), InlineData(0f, -1f)]
     public void KneesStayClearOfTheGroundWalkingCrouched(float forward, float right)
@@ -454,7 +484,7 @@ public class BallisticsTests
             var parts = Hitbox.Parts(p, m);
             return new[] { 10, 13 }.Min(thigh => (parts[thigh].Centre - Vector3.Transform(new(0, parts[thigh].Half.Y - 0.02f, 0), parts[thigh].Turn)).Y - p.Position.Y);
         });
-        Assert.InRange(lowest, 0.11f, 0.3f);
+        Assert.InRange(lowest, 0.16f, 0.3f);
     }
 
     public static TheoryData<Command, Command> Changes => new()
@@ -578,7 +608,7 @@ public class BallisticsTests
         var arms = Arms.Fresh(kit);
         var p = PlayerState.Spawn(default, m);
         const float dt = 1 / 60f;
-        float back = 0, front = 0;
+        float back = 0, front = 0, after = -1;
         for (float t = 0; t < 3; t += dt)
         {
             var c = new Command { Grenade = t < 1 ? 1 : 0 };
@@ -590,9 +620,13 @@ public class BallisticsTests
             var hand = arm.Centre - Vector3.Transform(Vector3.UnitY, arm.Turn) * arm.Half.Y;
             if (pose.Throw is > 0 and <= 0.5f) back = MathF.Max(back, hand.Z);
             if (pose.Throw > 0.5f) front = MathF.Min(front, hand.Z);
+            // And from there back to the weapon, which hangs in front.
+            if (pose.Throw > 0.9f) after = MathF.Max(after, hand.Z);
         }
         Assert.True(back > 0.08f && front < -0.3f, $"back {back:0.00}, front {front:0.00}");
+        Assert.InRange(after, -0.5f, -0.05f);
         Assert.Equal(0, arms.Throw);
+        Assert.Equal(0, Pose.Of(p, arms, 0, 0).Throw);
     }
 
     [Fact]

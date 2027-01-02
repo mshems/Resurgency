@@ -25,6 +25,8 @@ public partial class Figure : Node3D
     Vector3 _reach;
     Vector3 _went, _gain;
     float _slowing, _sink, _fell, _stood, _climb, _calm = 9, _ease = 1;
+    Num.Vector2 _treads;
+    readonly float[] _steps = [float.MinValue, float.MinValue];
     Vector3 _packAt, _packGoing, _hang;
     MeshInstance3D? _grenade;
     int _holds;
@@ -142,6 +144,7 @@ public partial class Figure : Node3D
         {
             (_pose, _dead, _breath) = (pose, 0, _breath + dt * 1.6f);
             (_ease, _give) = (Eased(pose, dt), Thrown(pose, dt));
+            Tread(pose, m, dt);
             _pose = Felt(pose);
             _body?.QueueFree();
             _body = null;
@@ -168,6 +171,7 @@ public partial class Figure : Node3D
                 {
                     _bones.SetBonePose(i, fallen[i] with { Origin = fallen[i].Origin - _bones.Position });
                     if (i == 1) _bones.SetBonePose(People.Pack, fallen[i] with { Origin = fallen[i].Origin - _bones.Position });
+                    if (i == 10) Holster(fallen[i]);
                 }
                 else { _parts[i].Transform = fallen[i]; if (_vests[i] is { } vest) vest.Transform = i == 0 ? fallen[i].TranslatedLocal(new(0, 0.036f, 0.012f)) : fallen[i]; }
             }
@@ -190,6 +194,7 @@ public partial class Figure : Node3D
             if (_bones is not null)
             {
                 _bones.SetBonePose(i, place with { Origin = place.Origin - _bones.Position });
+                if (i == 10) Holster(place);
                 if (i == 1) _bones.SetBonePose(People.Pack, Hung(place, dt) with { Origin = place.Origin - _bones.Position + _hang });
                 continue;
             }
@@ -230,6 +235,44 @@ public partial class Figure : Node3D
         _ease = Mathf.MoveToward(_ease, _calm > 1.6f ? 1 : 0, dt * (_calm > 1.6f ? 1.8f : 9));
         return _ease;
     }
+
+    /// <summary>What the feet stand on. Without it they stay as level as the ground under the middle of the body.</summary>
+    public IWorld? Ground { get; set; }
+
+    /// <summary>Finds the step under each foot. A foot on the ground stays on the one it came down on, and one on its way is over the next before it gets there.</summary>
+    void Tread(in Pose pose, MovementStats m, float dt)
+    {
+        float at = pose.Position.Y;
+        // Further off than this nobody can tell.
+        bool near = Ground is not null && GetViewport()?.GetCamera3D() is { } eye && eye.GlobalPosition.DistanceSquaredTo(pose.Position.G()) < 40 * 40;
+        var flat = pose with { Treads = default };
+        for (int side = 1; side >= -1; side -= 2)
+        {
+            int i = side > 0 ? 0 : 1;
+            float under = at, next = at;
+            if (near && pose.Grounded && pose.Vault <= 0 && pose.Height > m.CrouchHeight - 0.05f && dt > 0)
+            {
+                var (ball, down) = Hitbox.Foot(flat, m, side);
+                under = next = Below(ball, at);
+                if (!down) next = Mathf.Max(under, Below(ball + (pose.Velocity with { Y = 0 }) * 0.07f, at));
+            }
+            // The step itself, not how far it is from the body, which goes up and down in between.
+            if (Mathf.Abs(_steps[i] - at) > 0.8f || dt <= 0) _steps[i] = next;
+            _steps[i] = Mathf.Max(Mathf.MoveToward(_steps[i], next, dt * (next > _steps[i] ? 7 : 3.5f)), under - 0.03f);
+            _treads[i] = _steps[i] - at;
+        }
+    }
+
+    /// <summary>How high the ground is at a place, when there is any within a step or two of where the body stands.</summary>
+    float Below(Num.Vector3 place, float at)
+    {
+        var from = place with { Y = at + 0.42f };
+        var hit = Ground!.SweepBox(from, 0.045f, 0.05f, new(0, -0.9f, 0));
+        return hit.Hit && hit.Travel.Y < -0.01f ? from.Y + hit.Travel.Y : at;
+    }
+
+    /// <summary>The short weapon is in its holster unless it is in hand.</summary>
+    void Holster(Transform3D thigh) => _bones!.SetBonePose(People.Holstered, new(thigh.Basis.Scaled(Vector3.One * (_guns.Length > 1 && !_pose.Sidearm ? 1 : 0.001f)), thigh.Origin - _bones.Position));
 
     /// <summary>A pack is a weight on straps: it lags behind the back that carries it, bounces once when a foot comes down, and settles.</summary>
     Transform3D Hung(Transform3D chest, float dt)
@@ -281,7 +324,7 @@ public partial class Figure : Node3D
     /// <summary>A pose with everything added that this figure feels: breath, rest, and the last hit. Rounds are tested against the same.</summary>
     public Pose Felt(Pose pose)
     {
-        (pose.Breath, pose.Ease, pose.Give) = (_breath, _ease, _give);
+        (pose.Breath, pose.Ease, pose.Give, pose.Treads) = (_breath, _ease, _give, pose.Grounded ? _treads : default);
         float still = 1 - Mathf.SmoothStep(0.3f, 0.9f, (pose.Velocity with { Y = 0 }).Length());
         if (_catch >= 0.95f || still <= 0 || !pose.Grounded || pose.Height < (_movement.CrouchHeight + _movement.StandHeight) / 2) return pose;
         float there = Mathf.SmoothStep(0, 0.17f, _catch) * (1 - Mathf.SmoothStep(0.65f, 0.92f, _catch));
