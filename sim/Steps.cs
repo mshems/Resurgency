@@ -24,7 +24,7 @@ public struct Steps
     /// <summary>How far a body still hangs over after a throw.</summary>
     public float Bowed;
     /// <summary>The same while throwing: up again as the weapon comes back, and not before it.</summary>
-    public static float Bow(in Pose p) => 1 - Math.Clamp((p.Throw * 2 - 1.6f) / 0.4f, 0, 1) * (0.25f + 0.75f * (1 - p.Away));
+    public static float Bow(in Pose p) => 1 - Math.Clamp((p.Throw * 2 - 1.5f) / 0.5f, 0, 1) * (0.25f + 0.75f * (1 - p.Away));
 
     /// <summary>How far the body has sunk onto its knees to take a landing, in metres.</summary>
     public float Sunk;
@@ -166,7 +166,7 @@ public sealed class Walker
         _steps.Late = new(_pace.X - going.X, _pace.Z - going.Z);
         Soak(p, going, dt);
         // Somebody who wants something else in the middle of it still takes this long. A throw that was called off leaves nothing.
-        _steps.Bowed = p.Throw > 0.5f ? Steps.Bow(p) : p.Throw > 0 ? 0 : MathF.Max(0, _steps.Bowed - dt / 0.6f);
+        _steps.Bowed = p.Throw > 0.5f ? Steps.Bow(p) : MathF.Max(0, _steps.Bowed - dt / 0.6f);
         _steps.Thrown = p.Throw > 0 ? p.Sidearm ? 0 : Math.Clamp((p.Away - 0.45f) * 2, 0, 1) : MathF.Max(0, _steps.Thrown - dt / 0.2f);
 
         // Walking into a wall gets nobody anywhere, and looks like it.
@@ -418,7 +418,7 @@ public sealed class Walker
     void Plant(ref Foot foot, in Pose p, MovementStats m, int side, float speed, in Foot other, float dt)
     {
         if (!p.Grounded || p.Height < m.CrouchHeight - 0.02f) { foot = foot with { Held = false, Step = 0, Off = foot.Off * MathF.Exp(-12 * dt), Turn = foot.Turn * MathF.Exp(-12 * dt) }; return; }
-        var (ball, down) = Hitbox.Foot(p, m, side);
+        var (ball, down) = Hitbox.Foot(p with { Throw = 0, Steps = p.Steps with { Bowed = 0 } }, m, side);
         var bare = ball - foot.Off;
         if (speed < 0.15f && !_turning) down = true;
         if (foot.Step > 0)

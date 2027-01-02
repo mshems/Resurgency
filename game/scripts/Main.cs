@@ -117,6 +117,7 @@ public partial class Main : Node3D
         AddChild(_thrown);
         _thrown.Heard += _sounds.PlayAt;
         _thrown.Shook += Shake;
+        _thrown.HandOf = id => _figures.TryGetValue(id, out var shown) ? shown.Figure.Holding : null;
         _thrown.MineWent += (g, key) =>
         {
             _thrown.Burst(g.Stats, g.Position, _now);

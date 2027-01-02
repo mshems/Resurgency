@@ -15,6 +15,9 @@ public partial class Thrown : Node3D
         public required byte From, Key;
         public bool Mine;
         public float Spin, Late;
+        public bool InHand;           // somebody else's, drawn in the hand until their arm comes over
+        public float Held;
+        public Vector3 Off;           // from where it really is to where it was let go
     }
 
     static readonly GradientTexture2D Soft = new()
@@ -32,6 +35,8 @@ public partial class Thrown : Node3D
     public IEnumerable<Grenade> Flying => _items.Where(i => !i.Grenade.Burst).Select(i => i.Grenade);
     public int Bursts { get; private set; }
 
+    /// <summary>Where somebody else's hand is, while it still holds what they are throwing. People are seen a little later than word of their throw arrives.</summary>
+    public Func<byte, Vector3?>? HandOf;
     /// <summary>A sound to play at a place.</summary>
     public event Action<string, Vector3>? Heard;
     /// <summary>One of the local player's grenades went off.</summary>
@@ -66,7 +71,7 @@ public partial class Thrown : Node3D
     {
         var item = new Item
         {
-            Grenade = new Grenade(id, stats, from, velocity), Model = Model(stats, true), From = who, Key = key, Mine = mine,
+            Grenade = new Grenade(id, stats, from, velocity), Model = Model(stats, true), From = who, Key = key, Mine = mine, InHand = !mine,
             Warning = new Label3D
             {
                 Text = "GRENADE", Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true, FixedSize = true, PixelSize = 0.0009f, FontSize = 34, OutlineSize = 10,
@@ -93,7 +98,14 @@ public partial class Thrown : Node3D
             g.Step(world, dt);
             if (g.Knocked) Heard?.Invoke("clink", g.Position.G());
             item.Spin += g.Velocity.Length() * dt * 2.2f;
-            item.Model.Position = g.Position.G();
+            if (item.InHand)
+            {
+                if (HandOf?.Invoke(item.From) is { } hand && (item.Held += dt) < 0.6f) (item.Model.Visible, item.Off) = (false, hand - g.Position.G());
+                else (item.InHand, item.Model.Visible) = (false, true);
+            }
+            else item.Off *= Mathf.Exp(-6 * dt);
+            // It leaves the hand that is seen to throw it, and has soon caught up with where it really is.
+            item.Model.Position = g.Position.G() + item.Off;
             item.Model.Rotation = new(item.Spin, item.Spin * 0.3f, 0.4f);
             if (!g.Burst) continue;
             item.Model.Visible = item.Warning.Visible = false;

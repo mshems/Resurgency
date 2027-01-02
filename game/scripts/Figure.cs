@@ -403,10 +403,13 @@ public partial class Figure : Node3D
         (_guns[0].Visible, _guns[0].Flash) = (true, false);
     }
 
+    /// <summary>Where the grenade is that this person is about to throw, for as long as it is in the hand.</summary>
+    public Vector3? Holding => _movement is { } m && _dead <= 0 && IsVisibleInTree() && _pose.Throw > 0.3f && _pose.Throw < Hitbox.LetsGo ? Hitbox.Hands(_pose, m).Right.Palm.G() : null;
+
     /// <summary>The grenade in the right hand, until it leaves.</summary>
     void Carry(Kit kit, Part arm)
     {
-        bool shown = _pose.Throw is > 0.08f and < 0.52f && _pose.Grenade > 0 && _pose.Grenade <= kit.Grenades.Count;
+        bool shown = _pose.Throw is > 0.08f and < Hitbox.LetsGo && _pose.Grenade > 0 && _pose.Grenade <= kit.Grenades.Count;
         if (shown && _holds != _pose.Grenade)
         {
             _grenade?.QueueFree();
