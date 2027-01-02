@@ -467,7 +467,7 @@ public static class Hitbox
             var push = Vector3.Transform(new Vector3(p.Steps.Push.X, 0, p.Steps.Push.Y), Quaternion.Conjugate(Facing)) * up * (1 - 0.6f * Smooth(p.Aim));
             // Nobody with a weapon up bends over it the way someone does who throws themselves into a run.
             float most = float.Lerp(0.55f, 0.2f, Smooth(p.Aim)), bow = most * MathF.Tanh(MathF.Atan2(-spine.Z, spine.Y) / most) * (0.35f + 0.65f * move);
-            float ahead = _braced - push.Z + float.Lerp(bow * (0.92f - 0.45f * Smooth(p.Aim)) + 0.04f * Smooth(p.Aim), float.Lerp(0.3f, 0.5f + 0.07f * Smooth(-_going.Z) + 0.2f * bow, move), bent) + (-0.1f * wound + 0.32f * thrown) * (1 - done), over = 0.16f * MathF.Tanh(spine.X * 0.7f / 0.16f) * (0.35f + 0.65f * move) + push.X;
+            float ahead = _braced - push.Z + float.Lerp(bow * (0.92f - 0.45f * Smooth(p.Aim)) + 0.04f * Smooth(p.Aim), float.Lerp(0.3f, 0.82f + 0.05f * Smooth(-_going.Z) + 0.15f * bow, move), bent) + (-0.1f * wound + 0.32f * thrown) * (1 - done), over = 0.16f * MathF.Tanh(spine.X * 0.7f / 0.16f) * (0.35f + 0.65f * move) + push.X;
             // Leaning round a corner slides the head and chest sideways, matching the camera. The hips go part of the way over the feet, the back bends the rest and the neck a little more.
             float lean = p.Lean * m.LeanOffsetM * (1 - Tip), roll = MathF.Atan2(lean * 0.37f, Back);
             _leaned = lean * 0.28f;
@@ -518,7 +518,8 @@ public static class Hitbox
             Spine = Vector3.Transform(Vector3.UnitY, tilt);
             // The upper back bends as far again as the lower, and further on one knee, where the hips stay put.
             Chest = Quaternion.CreateFromAxisAngle(Vector3.UnitX, 2 * arch - lower) * Chest;
-            Pelvis = Quaternion.Slerp(Quaternion.Normalize(_stand.Pelvis), tilt, Smooth(Tip));
+            // Bent over to walk crouched, the hips tip along with the back, or the belly would fold in two.
+            Pelvis = Quaternion.Slerp(Quaternion.Normalize(Quaternion.Slerp(Quaternion.Identity, tilt, 0.5f * bent * move * up) * _stand.Pelvis), tilt, Smooth(Tip));
 
             // The side whose knee comes up rolls off the ground.
             if (Crawl > 0) Pelvis = Quaternion.Normalize(Pelvis * Spin(0.3f * MathF.Cos(p.Stride) * Crawl));
@@ -598,7 +599,7 @@ public static class Hitbox
             // The view keeps the head, and so the hips, higher than recorded people carry theirs, or bends them further down. Feet come down nearer under the body for it instead of being thrown out ahead,
             // and push off further behind.
             known *= agrees;
-            float back = (0.05f + 0.07f * low) * known * MathF.Max(0, -onward.Z), far = 0.3f + 0.1f * low;
+            float back = (0.05f - 0.03f * low) * known * MathF.Max(0, -onward.Z), far = 0.3f + 0.19f * low;
             Vector3 Under(Vector3 ankle)
             {
                 float reach = Vector3.Dot(ankle, onward), to = reach - back;
