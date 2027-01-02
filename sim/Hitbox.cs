@@ -525,8 +525,11 @@ public static class Hitbox
             // Changing weapons, the chest is on its way from one stance to the other.
             blade = float.Lerp(blade, -0.23f, Smooth(p.Away));
             // A throw winds the chest up to the right, then brings it round and over.
-            float wound = Smooth((p.Throw * 2 - 0.4f) / 0.55f), thrown = Smooth((p.Throw * 2 - 1) / 0.45f), done = Smooth((p.Throw * 2 - 1.6f) / 0.4f);
-            blade += (0.32f - 0.6f * wound + 0.95f * thrown) * Smooth(p.Throw * 6) * (1 - done);
+            // After a throw, people come back up as the weapon does, not before it.
+            float cast = p.Throw <= 0 && p.Steps.Bowed > 0 ? 1 : p.Throw, wound = Smooth((cast * 2 - 0.4f) / 0.55f), thrown = Smooth((cast * 2 - 1) / 0.45f), done = 1 - Smooth(p.Throw > 0 ? Steps.Bow(p) : p.Steps.Bowed);
+            // Somebody who goes down to lie there has no time for it.
+            done = float.Lerp(done, Smooth((cast * 2 - 1.6f) / 0.4f), Smooth(Tip * 4));
+            blade += (0.32f - 0.6f * wound + 0.95f * thrown) * Smooth(cast * 6) * (1 - done);
             var spine = _stand.Spine;
             // Ready to fight, people settle a little lower and lean into the weapon. Sprinting they do not.
             float ready = (0.35f + 0.65f * Smooth(p.Aim)) * (1 - low) * (1 - bent) * up, high = p.Height - 0.038f * ready;
@@ -588,7 +591,7 @@ public static class Hitbox
             swing = 0.36f * MathF.Tanh(swing / 0.36f);
             (Turned, Dipped) = (swing * up, dip * up);
             // A neck only turns so far: the chest stays within reach of where the head looks, except to throw.
-            float reach = 0.62f + 0.6f * Smooth(p.Throw * 6) * (1 - done), turned = blade * up - 0.42f * Smooth(Tip) * (1 - Crawl) * (p.Sidearm ? 0 : 1) + (swing * steady + (p.Steps.Any ? hips + 0.4f : 0) * 0.3f + (MathF.Sin(p.Breath * 0.37f + 1) * 0.02f + watch * 0.22f) * _still) * up + crawl * (0.2f + 0.14f * Crawl) - 0.12f * MathF.Cos(p.Stride) * Crawl;
+            float reach = 0.62f + 0.6f * Smooth(cast * 6) * (1 - done), turned = blade * up - 0.42f * Smooth(Tip) * (1 - Crawl) * (p.Sidearm ? 0 : 1) + (swing * steady + (p.Steps.Any ? hips + 0.4f : 0) * 0.3f + (MathF.Sin(p.Breath * 0.37f + 1) * 0.02f + watch * 0.22f) * _still) * up + crawl * (0.2f + 0.14f * Crawl) - 0.12f * MathF.Cos(p.Stride) * Crawl;
             var upright = Spin(reach * MathF.Tanh(turned / reach)) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.1f * MathF.Tanh(dip * steady * up / 0.1f));
             var tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -roll - over) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -float.Lerp(ahead, 70 * MathF.PI / 180, Smooth(Tip)));
             Chest = tilt * upright;
@@ -616,10 +619,10 @@ public static class Hitbox
             Hip = Neck - Spine * Long;
             if (Hip.Y < 0.12f) Hip = Hip with { Y = 0.12f };
             _stands = Hip;
-            if (p.Throw > 0)
+            if (cast > 0)
             {
                 // The weight goes back over the right foot, and then the whole body drives off it after the grenade. The feet stay where they are.
-                float much = up * (1 - 0.5f * bent), load = wound * (1 - thrown) * much, drive = thrown * (1 - Smooth((p.Throw * 2 - 1.5f) / 0.5f)) * much;
+                float much = up * (1 - 0.5f * bent), load = wound * (1 - thrown) * much, drive = thrown * (1 - done) * much;
                 Driven = drive * (1 - move);
                 Neck += new Vector3(0.03f, -0.045f, 0.12f) * load + new Vector3(-0.03f, -0.07f, -0.19f) * drive;
                 Head += new Vector3(0.03f, -0.045f, 0.1f) * load + new Vector3(-0.03f, -0.08f, -0.18f) * drive;
@@ -634,7 +637,7 @@ public static class Hitbox
             if (drop > 0 && (p.Throw > 0 || p.Reload > 0))
             {
                 // Lying down, people come up off their chest and roll onto one arm to throw with the other or to reach their pouches, and throw themselves forward and down again.
-                float load = wound * (1 - thrown) * drop, drive = thrown * (1 - Smooth((p.Throw * 2 - 1.5f) / 0.5f)) * drop, fetch = p.Reload > 0 ? Work(p.Reload).Reach * drop : 0;
+                float load = wound * (1 - thrown) * drop, drive = thrown * (1 - Smooth((cast * 2 - 1.5f) / 0.5f)) * drop, fetch = p.Reload > 0 ? Work(p.Reload).Reach * drop : 0;
                 var raised = new Vector3(-0.03f, 0.1f, 0.04f) * load + new Vector3(-0.01f, 0.02f, -0.09f) * drive + new Vector3(0.03f, 0.045f, 0.02f) * fetch;
                 (Neck, Head, Rest) = (Neck + raised, Head + raised, Rest + raised * 0.4f);
                 Spine = Vector3.Normalize(Neck - Hip);

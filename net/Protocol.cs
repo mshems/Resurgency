@@ -8,7 +8,7 @@ namespace Resurgency.Net;
 /// <summary>Shared message layout. Raise Version whenever it changes, so mismatched copies are told to update.</summary>
 public static class Protocol
 {
-    public const int Version = 65;
+    public const int Version = 66;
     /// <summary>Ids from here on belong to bots.</summary>
     public const byte FirstBot = 100;
     public const string Magic = "RSG";
@@ -66,7 +66,9 @@ public static class Protocol
         w.Put(Pack(p.Velocity.X, 500)); w.Put(Pack(p.Velocity.Y, 500)); w.Put(Pack(p.Velocity.Z, 500));
         w.Put(Pack(MathF.IEEERemainder(p.Yaw, MathF.Tau), AngleScale)); w.Put(Pack(p.Pitch, AngleScale));
         w.Put(Pack(p.Height, AngleScale)); w.Put(Pack(p.Lean, AngleScale));
-        w.Put((byte)((p.Sprinting ? 1 : 0) | (p.Grounded ? 2 : 0) | (p.Sidearm ? 4 : 0) | (Math.Clamp(p.Grenade, 0, 7) << 3)));
+        // Left over from a throw or a landing, which is seldom.
+        bool after = p.Steps.Thrown > 0 || p.Steps.Bowed > 0 || p.Steps.Sunk > 0;
+        w.Put((byte)((after ? 64 : 0) | (p.Sprinting ? 1 : 0) | (p.Grounded ? 2 : 0) | (p.Sidearm ? 4 : 0) | (Math.Clamp(p.Grenade, 0, 7) << 3)));
         w.Put(Share(p.Aim)); w.Put(Share(p.Lowered)); w.Put(Share(p.Reload)); w.Put(Share(p.Stride / MathF.Tau));
         w.Put(Share(p.Away)); w.Put(Share(p.Throw));
         w.Put(Share(p.Vault));
@@ -82,6 +84,7 @@ public static class Protocol
         foreach (var foot in (ReadOnlySpan<Vector3>)[s.Right, s.Left]) { w.Put(Small(foot.X, 250)); w.Put(Small(foot.Y, 250)); w.Put(Small(foot.Z, 250)); }
         w.Put(Small(s.RightTurn, 80)); w.Put(Small(s.LeftTurn, 80));
         w.Put(Small(s.Push.X, 500)); w.Put(Small(s.Push.Y, 500)); w.Put(Small(s.Late.X, 12)); w.Put(Small(s.Late.Y, 12));
+        if (after) { w.Put(Share(s.Thrown)); w.Put(Share(s.Bowed)); w.Put(Share(s.Sunk * 2)); }
     }
 
     static sbyte Small(float v, float scale) => (sbyte)Math.Clamp(MathF.Round(v * scale), -127, 127);
@@ -112,6 +115,7 @@ public static class Protocol
         if (p.Vault > 0) (p.VaultAt, p.VaultRise, p.VaultDrop) = (p.Position + new Vector3(r.GetSByte(), r.GetSByte(), r.GetSByte()) / 40, r.GetByte() / 100f, r.GetByte() / 75f);
         Vector3 Foot() => new Vector3(r.GetSByte(), r.GetSByte(), r.GetSByte()) / 250;
         p.Steps = new() { First = r.GetFrame(), Second = r.GetFrame(), Third = r.GetFrame(), SecondShare = r.GetByte() / 255f, ThirdShare = r.GetByte() / 255f, Yaw = r.GetSByte() / 90f, Right = Foot(), Left = Foot(), RightTurn = r.GetSByte() / 80f, LeftTurn = r.GetSByte() / 80f, Push = new(r.GetSByte() / 500f, r.GetSByte() / 500f), Late = new(r.GetSByte() / 12f, r.GetSByte() / 12f) };
+        if ((flags & 64) != 0) (p.Steps.Thrown, p.Steps.Bowed, p.Steps.Sunk) = (r.GetByte() / 255f, r.GetByte() / 255f, r.GetByte() / 510f);
         return p;
     }
 }

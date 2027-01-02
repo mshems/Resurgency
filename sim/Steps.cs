@@ -21,6 +21,10 @@ public struct Steps
 
     /// <summary>1 to 0 while the right hand leaves the weapon it hung up to throw, for somebody who wants the other one straight after.</summary>
     public float Thrown;
+    /// <summary>How far a body still hangs over after a throw.</summary>
+    public float Bowed;
+    /// <summary>The same while throwing: up again as the weapon comes back, and not before it.</summary>
+    public static float Bow(in Pose p) => 1 - Math.Clamp((p.Throw * 2 - 1.6f) / 0.4f, 0, 1) * (0.25f + 0.75f * (1 - p.Away));
 
     /// <summary>How far the body has sunk onto its knees to take a landing, in metres.</summary>
     public float Sunk;
@@ -82,7 +86,7 @@ public struct Steps
     {
         Steps from = a.Steps, to = b.Steps;
         if (!from.Any || !to.Any) return t < 0.5f ? from : to;
-        var mixed = to with { Right = Vector3.Lerp(from.Right, to.Right, t), Left = Vector3.Lerp(from.Left, to.Left, t), Push = Vector2.Lerp(from.Push, to.Push, t), Late = Vector2.Lerp(from.Late, to.Late, t), RightTurn = float.Lerp(from.RightTurn, to.RightTurn, t), LeftTurn = float.Lerp(from.LeftTurn, to.LeftTurn, t), Thrown = float.Lerp(from.Thrown, to.Thrown, t), Sunk = float.Lerp(from.Sunk, to.Sunk, t) };
+        var mixed = to with { Bowed = float.Lerp(from.Bowed, to.Bowed, t), Right = Vector3.Lerp(from.Right, to.Right, t), Left = Vector3.Lerp(from.Left, to.Left, t), Push = Vector2.Lerp(from.Push, to.Push, t), Late = Vector2.Lerp(from.Late, to.Late, t), RightTurn = float.Lerp(from.RightTurn, to.RightTurn, t), LeftTurn = float.Lerp(from.LeftTurn, to.LeftTurn, t), Thrown = float.Lerp(from.Thrown, to.Thrown, t), Sunk = float.Lerp(from.Sunk, to.Sunk, t) };
         // Yaw is told from the view, which turns too.
         mixed.Yaw = from.Yaw + MathF.IEEERemainder(to.Yaw - from.Yaw, MathF.Tau) * t;
         // The same moment is a little earlier, and one that was not there before is only starting.
@@ -161,6 +165,8 @@ public sealed class Walker
         _pace = going + (_pace - going) * MathF.Exp(-Catch * dt);
         _steps.Late = new(_pace.X - going.X, _pace.Z - going.Z);
         Soak(p, going, dt);
+        // Somebody who wants something else in the middle of it still takes this long. A throw that was called off leaves nothing.
+        _steps.Bowed = p.Throw > 0.5f ? Steps.Bow(p) : p.Throw > 0 ? 0 : MathF.Max(0, _steps.Bowed - dt / 0.6f);
         _steps.Thrown = p.Throw > 0 ? p.Sidearm ? 0 : Math.Clamp((p.Away - 0.45f) * 2, 0, 1) : MathF.Max(0, _steps.Thrown - dt / 0.2f);
 
         // Walking into a wall gets nobody anywhere, and looks like it.
