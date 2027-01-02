@@ -81,7 +81,11 @@ public partial class GunView : Node3D
     bool _reaching;
     // Where a reload had got to when it was broken off, how much of that is left, and whether the magazine was out of the gun.
     (Vector3 Moved, Vector3 Turned, Vector3 Nod, Vector3 Left, Quaternion Hand, float Close, float Open, float Lifted) _was;
-    float _cut, _busy, _close, _down;
+    float _cut, _busy, _close, _down, _downGoing, _bowed, _under;
+    // Where the way a weapon is put away or brought up has it, and what is left of the last way when it goes over to another.
+    (Vector3 At, Vector3 Turn) _put, _seam, _slungPut;
+    float _seamLeft, _loosened = -1;
+    int _way = -1;
     // Time with nothing to do, how far through a small habit the hands are, and how much of it shows.
     float _bored, _habit, _shown, _regrip;
     int _habits;
@@ -152,11 +156,15 @@ public partial class GunView : Node3D
         (_empty, _reload, _flashLeft, _cut, _bare) = (false, 0, 0, 0, false);
         _spent?.QueueFree();
         _spent = null;
+        // Going back to a rifle that is still on its way down, it is caught where it is.
+        bool caught = _slung is not null && kit.Weapon.Look.Shape != Shape.Pistol;
+        if (caught) _put = (_slungPut.At + Slung(_slungFor).Origin - _slungFrom.Origin, _slungPut.Turn);
+        (_way, _seamLeft, _loosened) = (caught ? -2 : -1, 0, -1);
         _slung?.QueueFree();
         _slung = null;
         if (_swap && !_small && _model is not null && _model.GetParent() == _gun && kit.Weapon.Look.Shape == Shape.Pistol)
         {
-            (_slung, _slungFrom, _slungFor) = (_model, _gun.Transform, 0);
+            (_slung, _slungFrom, _slungFor, _slungPut) = (_model, _gun.Transform, 0, _put);
             _gun.RemoveChild(_slung);
             AddChild(_slung);
             _slung.Transform = _slungFrom;
@@ -199,7 +207,8 @@ public partial class GunView : Node3D
     public void Fired(Kit kit)
     {
         var r = kit.Weapon.Recoil;
-        _side = -_side + (_side >= 0 ? -0.6f : 0.6f);
+        // From one side to the other, never the same amount twice, and never adding up.
+        _side = (_side > 0 ? -1 : 1) * (0.7f + 0.5f * GD.Randf());
         _back.Push(new(0, 0, r.KickBackM));
         // No two shots kick quite alike.
         float strong = 0.85f + GD.Randf() * 0.3f, stray = GD.Randf() - 0.5f;
@@ -226,6 +235,7 @@ public partial class GunView : Node3D
     public void Settle(in PlayerState p)
     {
         (_sink, _leaned, _air, _float, _brace, _pull, _calm, _down) = (0, p.Lean, 0, 0, 0, 0, 9, 0);
+        (_downGoing, _bowed, _way, _seamLeft, _loosened) = (0, 0, -1, 0, -1);
         (_bored, _habit, _shown) = (0, 0, 0);
         _jar = default;
         (_back.At, _back.Going, _twist.At, _twist.Going, _weight.At, _weight.Going) = (default, default, default, default, default, default);
@@ -245,6 +255,18 @@ public partial class GunView : Node3D
     static float Ease(float t) { t = Mathf.Clamp(t, 0, 1); return t * t * (3 - 2 * t); }
     static float Between(float t, float from, float to) => Ease((t - from) / (to - from));
     static float During(float t, float up, float held, float down, float end) => Between(t, up, held) * (1 - Between(t, down, end));
+
+    /// <summary>The weapon part way between two ticks, so that a screen faster than the simulation sees it move on every frame. Whatever starts over is taken as it now is.</summary>
+    public static GunState Between(in GunState a, in GunState b, float t) => b with
+    {
+        Aim = Mix(a.Aim, b.Aim, t), Lowered = Mix(a.Lowered, b.Lowered, t), Away = Mix(a.Away, b.Away, t), Blocked = Mix(a.Blocked, b.Blocked, t), Reload = Onward(a.Reload, b.Reload, t),
+        FreeAim = System.Numerics.Vector2.Lerp(a.FreeAim, b.FreeAim, t), Sway = System.Numerics.Vector2.Lerp(a.Sway, b.Sway, t),
+    };
+
+    static float Mix(float a, float b, float t) => a == b ? b : Mathf.Lerp(a, b, t);
+
+    /// <summary>For something that runs from 0 to 1 and then starts again.</summary>
+    public static float Onward(float a, float b, float t) => b > a ? Mathf.Lerp(a, b, t) : b;
 
     public void Show(in GunState g, in PlayerState p, Kit kit, Vector2 look, float dt)
     {
@@ -414,7 +436,13 @@ public partial class GunView : Node3D
         drag += new Vector3(0.24f, -0.14f, -0.28f) * braced;
         // The trip between the gun and the ground takes a hand about a fifth of a second, and less when the gun is needed.
         bool grounded = Mathf.Max(_brace, _pull) > 0.3f && !used;
-        _down = Mathf.MoveToward(_down, grounded ? 1 : 0, dt / (grounded ? 0.21f : used ? 0.17f : 0.25f));
+        // Called back half way, it slows before it turns.
+        float trip = (grounded ? 1 : -1) / (grounded ? 0.21f : used ? 0.17f : 0.25f);
+        _downGoing = Mathf.MoveToward(_downGoing, trip, dt * 85);
+        _down = Mathf.Clamp(_down + _downGoing * dt, 0, 1);
+        if (_down <= 0 && _downGoing < 0 || _down >= 1 && _downGoing > 0) _downGoing = 0;
+        _bowed = Mathf.Lerp(_bowed, braced, 1 - Mathf.Exp(-dt * 16));
+        _under = Mathf.MoveToward(_under, Toss ? 1 : 0, Throw > 0 ? dt / 0.2f : 1);
         // While the left hand holds the ground the right lifts the gun and slides it forward, then leans on it while the left reaches.
         float pulled = Ease(_pull) * loose, slid = Mathf.Max(0, reach);
         bob += new Vector3(0.016f, -0.012f + 0.03f * slid, 0.01f + 0.05f * Mathf.Cos(p.Stride)) * pulled;
@@ -480,11 +508,11 @@ public partial class GunView : Node3D
             + new Vector3(-0.012f * Mathf.Abs(Mathf.Cos(p.Stride)), 0.012f * Mathf.Sin(p.Stride), -0.03f * Mathf.Sin(p.Stride)) * _crawl
             // It bows over the knees as they bend, and ducks into a lean.
             + new Vector3(-0.03f * fold, 0, 0.008f * _sink) + new Vector3(-0.012f * Mathf.Abs(trailing), 0, -0.02f * trailing)
-            + (Toss ? new Vector3(-0.012f, -0.008f, -0.006f) : new Vector3(0.02f, -0.03f, -0.022f)) * _wound
+            + new Vector3(0.02f, -0.03f, -0.022f).Lerp(new(-0.012f, -0.008f, -0.006f), Ease(_under)) * _wound
             // Going over a wall, the head drops toward the planted hand and leans onto it.
             + new Vector3(0, 0.06f * _chest.Y, 0.09f * _chest.Z) * loose
             // Or toward the ground it is about to lie on.
-            + new Vector3(-0.3f, 0.045f, 0.05f) * braced
+            + new Vector3(-0.3f, 0.045f, 0.05f) * _bowed
             + new Vector3(-0.34f * During(p.Vault, 0, 0.18f, 0.42f, 0.8f), 0.04f * _over, 0.07f * _over);
         Nod = nod * Sway;
         // Free aim and sway turn the whole gun around the eye, which is where rounds are aimed from.
@@ -521,16 +549,23 @@ public partial class GunView : Node3D
         float down = Mathf.Max(g.Away, Mathf.Min(1, Throw * 3.8f)), thrown = Mathf.Clamp(Throw * 2 - 1, 0, 1), sooner = 0.16f * (Throw > 0 ? Between(thrown, 0.45f, 1) : 1);
         if (!small && _tossed) (drawn, drawnTurn) = thrown > 0.4f || Throw <= 0 ? (Sling[sooner + (1 - sooner) * (1 - g.Away)], SlingTurns[sooner + (1 - sooner) * (1 - g.Away)]) : (Lower[down], LowerTurns[down]);
         if (!small) (drawn, drawnTurn) = (drawn.Lerp(Stow[g.Away], _hung), drawnTurn.Lerp(StowTurns[g.Away], _hung));
+        // Put away, a gun tips forward and drops. Drawn, it comes up from the side with the muzzle high.
+        var (gone, goneTurn) = _rising ? (new Vector3(0.05f, -0.3f, 0.1f), new Vector3(small ? -0.9f : 0.75f, 0.35f, 0.7f)) : (new Vector3(-0.02f, -0.3f, 0.08f), new Vector3(-0.7f, 0.3f, -0.35f));
+        if (!path) (drawn, drawnTurn) = (gone * away, goneTurn * away);
+        // Changing its mind on the way, it sets off from where it is.
+        int way = (path ? 1 : _rising ? 2 : 3) + (!small && _tossed ? thrown > 0.4f || Throw <= 0 ? 4 : 8 : 0);
+        if (_way != way && _way != -1) (_seam, _seamLeft) = ((_put.At - drawn, _put.Turn - drawnTurn), 1);
+        _way = way;
+        _seamLeft = Mathf.MoveToward(_seamLeft, 0, dt / 0.22f);
+        _put = (drawn, drawnTurn) = (drawn + _seam.At * Ease(_seamLeft), drawnTurn + _seam.Turn * Ease(_seamLeft));
         // The eye comes close enough for the glass to fill most of the view, whatever the zoom.
         var through = new Vector3(0, 0, -GunModel.Eyepiece - 0.038f * w.Zoom);
         bool scoped = _model.Scoped;
-        // Put away, a gun tips forward and drops. Drawn, it comes up from the side with the muzzle high.
-        var (gone, goneTurn) = _rising ? (new Vector3(0.05f, -0.3f, 0.1f), new Vector3(small ? -0.9f : 0.75f, 0.35f, 0.7f)) : (new Vector3(-0.02f, -0.3f, 0.08f), new Vector3(-0.7f, 0.3f, -0.35f));
         // Sprinting, a rifle is carried across the chest with its muzzle up and its side to the eye.
         var (carry, carryTurn) = small ? (new Vector3(-0.03f, -0.01f, 0.03f), new Vector3(0.45f, 0.3f, 0.12f)) : (new Vector3(-0.03f, -0.045f, 0.02f), new Vector3(0.34f, 0.72f, 0.42f));
         _gun.Position = (small ? ShortHip : Hip).Lerp(small ? ShortSights : _model.Scoped ? through : Sights, aim) + bob + breath + _weight.At * loose
             + new Vector3(_lag.At.X * loose * 0.6f, -_lag.At.Y * loose * 0.6f, _back.At.Z * (1 + aim * (scoped ? -0.72f : 0.3f)) + _climb.At.Z * loose)
-            + carry * low + (path ? drawn : gone * away)
+            + carry * low + drawn
             + new Vector3(0.024f * _leaned * loose, -0.012f * Mathf.Abs(_leaned) * loose, 0)
             + new Vector3(0.045f, -0.035f, 0.05f) * _over
             // The arms do not follow the head all the way.
@@ -540,13 +575,13 @@ public partial class GunView : Node3D
             // Coming up to the eye, the gun swings in from below rather than sliding there.
             + new Vector3(0.004f, -0.016f, 0.014f) * half;
         _gun.Rotation = new(
-            -_lag.At.Y * loose + _twist.At.X * loose + _weight.At.Y * 0.9f * loose + carryTurn.X * low + closeTurn.X + turned.X + (path ? drawnTurn.X : goneTurn.X * away)
+            -_lag.At.Y * loose + _twist.At.X * loose + _weight.At.Y * 0.9f * loose + carryTurn.X * low + closeTurn.X + turned.X + drawnTurn.X
                 + _climb.At.X * loose - 0.05f * half + drag.X + (0.006f + 0.05f * low) * fallLate * pace * loose,
             _lag.At.X * loose + _twist.At.Y * loose + (carryTurn.Y + late * 0.06f * pace) * low + closeTurn.Y + turned.Y
-                + _climb.At.Y * loose - 0.009f * beat * pace * loose + drag.Y + (path ? drawnTurn.Y : goneTurn.Y * away),
+                + _climb.At.Y * loose - 0.009f * beat * pace * loose + drag.Y + drawnTurn.Y,
             // Turning about the sight line moves nothing off the target, so some of this stays when aimed.
             _lag.At.X * (0.25f + loose) * 1.5f + _twist.At.Z * (small || scoped ? 0.3f + 0.7f * loose : 0.85f + 0.15f * loose) + (0.08f * _leaned - 0.014f * across) * loose + 0.13f * late * pace * low + closeTurn.Z + turned.Z + carryTurn.Z * low
-                + 0.11f * half + 0.014f * beat * pace * loose + drag.Z + (path ? drawnTurn.Z : goneTurn.Z * away) + HipCant * (1 - aim) * (1 - low));
+                + 0.11f * half + 0.014f * beat * pace * loose + drag.Z + drawnTurn.Z + HipCant * (1 - aim) * (1 - low));
         // A shot turns a rifle about the shoulder and a pistol about the wrist: the muzzle flips while the back end stays put.
         _shot += dt;
         // Up in a fiftieth of a second, then eased back down onto the target.
@@ -801,7 +836,7 @@ public partial class GunView : Node3D
         if (rack > 0 || _model.Belted && _empty && reload > 0) right = right.Lerp(at * new Vector3(0.05f, -0.088f, 0.03f + 0.045f * rack), During(reload, 0.765f, 0.8f, 0.87f, 0.91f));
         var (off, offTurn) = (at * left, (at.Basis * new Basis(turn)).GetRotationQuaternion());
         // The support hand lets go first when a weapon is put away, and finds it last when one comes up.
-        float loose = _rising ? Between(away, 0.25f, 0.62f) : Between(away, 0.04f, 0.4f), leftFree = loose;
+        float loose = _rising ? Between(away, 0.25f, 0.62f) : Between(away, 0.04f, _small ? 0.95f : 0.4f), leftFree = loose;
         var (leftGoes, leftTurns) = (new Vector3(-0.2f, -0.44f, -0.12f), Facing(new(0.4f, 0.1f, -0.9f), new(0.9f, 0.3f, 0)));
         if (_swap && !_small)
         {
@@ -819,27 +854,29 @@ public partial class GunView : Node3D
             leftGoes = (hangs * _slung.Guard).Lerp(leftGoes, let);
             leftTurns = hangs.Basis.GetRotationQuaternion().Slerp(leftTurns, let);
         }
+        leftFree = _loosened = _loosened < 0 ? leftFree : Mathf.MoveToward(_loosened, leftFree, dt * 7.5f);
         _free = Mathf.MoveToward(_free, Throw > 0 ? 1 : 0, dt / (Throw > 0 ? 0.1f : 0.16f));
         if (Throw > 0)
         {
             float r = Mathf.Clamp(Throw * 2, 0, 1), u = Mathf.Clamp(Throw * 2 - 1, 0, 1);
-            var wind = Toss ? Under : Over;
-            var (ready, readyTurn) = (Ready[r].Lerp(wind.At, Between(r, 0.68f, 1)), Eulers(ReadyTurns[r]).Slerp(wind.Turn, Between(r, 0.66f, 0.96f)));
+            // Going over to the other way of throwing takes the arm a moment.
+            float under = Ease(_under);
+            var (ready, readyTurn) = (Ready[r].Lerp(Over.At.Lerp(Under.At, under), Between(r, 0.68f, 1)), Eulers(ReadyTurns[r]).Slerp(Over.Turn.Slerp(Under.Turn, under), Between(r, 0.66f, 0.96f)));
             // Never quite still while it is held.
             ready += new Vector3(Mathf.Sin(_time * 5.1f), Mathf.Sin(_time * 3.7f + 1), 0) * (0.0025f * Between(r, 0.9f, 1));
-            (_rightAt, _rightTurn) = u > 0 ? ((Toss ? Lob : Hurl)[u], Eulers((Toss ? LobTurns : HurlTurns)[u])) : (ready, readyTurn);
+            (_rightAt, _rightTurn) = u > 0 ? (Hurl[u].Lerp(Lob[u], under), Eulers(HurlTurns[u]).Slerp(Eulers(LobTurns[u]), under)) : (ready, readyTurn);
             // The left hand takes the ring, tears it out, and then points the way for a full throw.
             var body = new Transform3D(new Basis(readyTurn) * new Basis(new Vector3(0, 0, 1), -0.25f), ready + new Basis(readyTurn) * new Vector3(-0.002f, 0.028f, -0.012f));
             var ring = body * Thrown.Ring;
             // It stays on the weapon until that is down.
             float to = _small ? Between(r, 0.08f, 0.44f) : Between(r, 0.22f, 0.47f), torn = Between(r, 0.57f, 0.68f), out_ = Between(r, 0.73f, 1) * (1 - Between(u, 0, 0.5f));
             _leftAt = off.Lerp(ring - new Basis(AtRing) * Tips, to) + new Vector3(-0.1f, -0.055f, 0.05f) * torn;
-            _leftAt = _leftAt.Lerp(Toss ? new(-0.13f, -0.2f, -0.37f) : new(-0.11f, -0.17f, -0.47f), out_).Lerp(new(-0.2f, -0.36f, -0.14f), Between(u, 0.1f, 0.7f));
-            _leftTurn = offTurn.Slerp(AtRing, to).Slerp(Toss ? AtRing : Pointing, out_);
+            _leftAt = _leftAt.Lerp(new Vector3(-0.11f, -0.17f, -0.47f).Lerp(new(-0.13f, -0.2f, -0.37f), under), out_).Lerp(new(-0.2f, -0.36f, -0.14f), Between(u, 0.1f, 0.7f));
+            _leftTurn = offTurn.Slerp(AtRing, to).Slerp(Pointing.Slerp(AtRing, under), out_);
             // And it is back on the weapon before that comes into view.
             float back = Between(u, 0.55f, 1);
             (_leftAt, _leftTurn) = (_leftAt.Lerp(off, back), _leftTurn.Slerp(offTurn, back));
-            (close, open, _pinch) = (0, Mathf.Max(Toss ? 0 : out_ * 0.9f, 0.8f * During(r, 0.2f, 0.28f, 0.36f, 0.46f)), During(r, 0.36f, 0.46f, 0.73f, 0.87f));
+            (close, open, _pinch) = (0, Mathf.Max((1 - under) * out_ * 0.9f, 0.8f * During(r, 0.2f, 0.28f, 0.36f, 0.46f)), During(r, 0.36f, 0.46f, 0.73f, 0.87f));
             _spread = Between(u, 0.1f, 0.3f);
             if (_grenade is not null && _ring is not null)
             {

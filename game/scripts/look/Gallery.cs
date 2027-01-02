@@ -271,6 +271,9 @@ public partial class Gallery(Main game) : Node
                 world.Add(from_, to_);
                 place.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = (to_ - from_).G() }, Position = ((from_ + to_) / 2).G(), MaterialOverride = new StandardMaterial3D { AlbedoColor = new("b5a78c") } });
             }
+        // Burst after burst down the sights, as in a long fight.
+        bool bursts = OS.GetCmdlineUserArgs().Contains("--bursts");
+        if (bursts) acts = [.. Enumerable.Range(0, 24).SelectMany(k => new (float, Command)[] { (0.5f + k, new() { Aim = true }), (1 + k, new() { Aim = true, Fire = true }) })];
         // Crawling on, round a turn, firing on the way, then backward and sideways.
         if (OS.GetCmdlineUserArgs().Contains("--crawling")) acts = [(0.2f, new()), (1.5f, new() { Stance = Stance.Prone }), (5, new() { Stance = Stance.Prone, Forward = 1 }), (6.6f, new() { Stance = Stance.Prone, Forward = 1, Yaw = 0.9f }), (6.8f, new() { Stance = Stance.Prone, Forward = 1, Yaw = 0.9f, Fire = true }), (8.6f, new() { Stance = Stance.Prone, Forward = 1, Yaw = 0.9f }), (9.2f, new() { Stance = Stance.Prone, Yaw = 0.9f }), (12, new() { Stance = Stance.Prone, Yaw = 0.9f, Forward = -1 }), (14.5f, new() { Stance = Stance.Prone, Yaw = 0.9f, Right = 1 })];
         // One thing in the middle of another: changing weapons and running through a reload, then reloading, throwing and crawling with a pistol while lying down.
@@ -314,6 +317,7 @@ public partial class Gallery(Main game) : Node
             if (t is > 15.4f and < 15.5f) arms.Primary.Rounds = 0;
             if (pistol && t is > 1.4f and < 1.5f) arms.Primary.Rounds = 0;
             if (pistol && t is > 4.7f and < 4.8f) arms.Primary.Rounds = 5;
+            if (bursts) arms.Primary.Rounds = Math.Max(arms.Primary.Rounds, 5);
             if (OS.GetCmdlineUserArgs().Contains("--mixed") && arms.Primary.Reload <= 0) arms.Primary.Rounds = 5;
             // One press for each pistol round.
             if (c.Weapon == 2 && c.Fire) c.Fire = shots++ % 12 < 6;

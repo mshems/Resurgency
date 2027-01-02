@@ -51,7 +51,7 @@ public partial class Main : Node3D
     string _feelText = "", _originText = "", _hitText = "none yet", _wanted = "", _killedBy = "";
 
     PlayerState _player, _before;
-    Arms _arms;
+    Arms _arms, _armsBefore;
     readonly Walker _walker = new();
     Kit _kit = null!;
     int _shownWeapon;
@@ -658,7 +658,7 @@ public partial class Main : Node3D
         if (_client?.Rules is null) return;
         FindBodies();
         if (Playing) TickPlayer(dt);
-        else _before = _player;
+        else (_before, _armsBefore) = (_player, _arms);
         FlyRounds(dt);
         _thrown.Fly(_world, dt);
     }
@@ -672,7 +672,7 @@ public partial class Main : Node3D
         // Before the round starts players may look, aim, crouch and reload, but not leave or fire.
         if (_client!.Round.Phase == Phase.Ready) (c.Forward, c.Right, c.Jump, c.Sprint, c.Fire, c.Grenade) = (0, 0, false, false, false, 0);
 
-        _before = _player;
+        (_before, _armsBefore) = (_player, _arms);
         // Practice does not run out of magazines.
         if (_client.Rules!.Match.HasRounds == false && Gun.Spare.Count == 0) _arms.Resupply(_kit);
         _nerves.Step(_client.Rules!.Body.Suppression, ref _player, dt);
@@ -907,6 +907,9 @@ public partial class Main : Node3D
         shown.Position = Num.Vector3.Lerp(_before.Position, _player.Position, t);
         shown.Height = float.Lerp(_before.Height, _player.Height, t);
         shown.Lean = float.Lerp(_before.Lean, _player.Lean, t);
+        shown.Velocity = Num.Vector3.Lerp(_before.Velocity, _player.Velocity, t);
+        shown.Vault = GunView.Onward(_before.Vault, _player.Vault, t);
+        var gun = _arms.Held == _armsBefore.Held ? GunView.Between(_armsBefore.InHand, Gun, t) : Gun;
         var eye = Movement.Eye(shown, Kit.Movement, _yaw).G();
         if (!alive) eye.Y = shown.Position.Y + 0.25f;
         // Smooth out the pop of climbing a step, and the fall when dying.
@@ -917,15 +920,15 @@ public partial class Main : Node3D
         var watched = alive ? null : Watched();
         if (watched is not null) WatchFrom(watched);
         _sounds.Listen(_camera.GlobalPosition, alive ? _nerves.Level : 0, dt);
-        float zoom = float.Lerp(1, Kit.Weapon.Zoom, alive ? Gun.Aim : 0);
+        float zoom = float.Lerp(1, Kit.Weapon.Zoom, alive ? gun.Aim : 0);
         _camera.Fov = Mathf.RadToDeg(2 * Mathf.Atan(Mathf.Tan(Mathf.DegToRad(FieldOfView / 2)) / zoom));
 
         _gunView.Visible = alive;
         shown.Stride = _before.Stride + Mathf.AngleDifference(_before.Stride, _player.Stride) * t;
         _gunView.Holding = _inHand?.Stats;
-        _gunView.Throw = _arms.Throw;
+        _gunView.Throw = GunView.Onward(_armsBefore.Throw, _arms.Throw, t);
         _gunView.Body = _walker.Now;
-        _gunView.Show(Gun, shown, Kit, new(_yaw, _pitch), dt);
+        _gunView.Show(gun, shown, Kit, new(_yaw, _pitch), dt);
         if (alive)
         {
             _camera.Position += new Basis(Vector3.Up, _yaw) * _gunView.Head;
