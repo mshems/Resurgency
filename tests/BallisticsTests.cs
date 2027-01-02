@@ -338,6 +338,43 @@ public class BallisticsTests
         Assert.Equal(yaw > 0 ? [0, 1] : [1, 0], lifts);
     }
 
+    /// <summary>Whatever somebody does next, no part of them jumps: thighs do not flip over, hips do not snap to another lean and elbows do not change sides within a tick.</summary>
+    [Fact]
+    public void NoPartOfABodyJumps()
+    {
+        var m = Rifleman.Movement;
+        string[] names = ["head", "chest", "stomach", "pelvis", "right shoulder", "right upper arm", "right forearm", "left shoulder", "left upper arm", "left forearm", "right thigh", "right shin", "right boot", "left thigh", "left shin", "left boot"];
+        var worst = new (float By, string When)[16];
+        for (int seed = 0; seed < 12; seed++)
+        {
+            var (r, world, s, arms, walker) = (new Random(seed), BoxWorld.Flat(), PlayerState.Spawn(default, m), Arms.Fresh(Rifleman), new Walker());
+            const float dt = 1 / 60f;
+            Command c = default;
+            Vector3[] before = [], last = [];
+            float next = 0;
+            for (float t = 0; t < 60; t += dt)
+            {
+                if (t >= next)
+                {
+                    next = t + 0.25f + r.NextSingle() * 1.6f;
+                    c = new() { Forward = r.Next(3) - 1, Right = r.Next(3) - 1, Sprint = r.NextSingle() < 0.3f, Aim = r.NextSingle() < 0.3f, Jump = r.NextSingle() < 0.1f, Reload = r.NextSingle() < 0.08f, Grenade = r.NextSingle() < 0.08f ? 1 : 0,
+                        Stance = r.NextSingle() switch { < 0.55f => Stance.Stand, < 0.8f => Stance.Crouch, _ => Stance.Prone } };
+                }
+                Movement.Step(ref s, c, m, Rifleman.CarriedKg, world, dt);
+                Arms.Step(ref arms, c, s, Rifleman, world, dt);
+                var pose = Pose.Of(s, arms, 0, 0);
+                walker.Step(ref pose, s.Wish, m, dt);
+                var now = Hitbox.Parts(pose with { Position = default }, m).Select(part => part.Centre).ToArray();
+                if (before.Length > 0 && t > 1)
+                    for (int i = 0; i < 16; i++)
+                        if ((now[i] - 2 * last[i] + before[i]).Length() is var by && by > worst[i].By) worst[i] = (by, $"{names[i]} by {by:0.00} m, seed {seed} at {t:0.00} s, to {c.Stance}, {s.Height:0.00} tall, reload {pose.Reload:0.00}, away {pose.Away:0.00}, throw {pose.Throw:0.00}");
+                (before, last) = (last, now);
+            }
+        }
+        // Hips, back and head keep steadier than limbs. Boots are left out: they really are that quick.
+        for (int i = 0; i < 16; i++) if (i is not (12 or 15)) Assert.True(worst[i].By < (i < 4 ? 0.15f : 0.26f), worst[i].When);
+    }
+
     /// <summary>Legs are long enough for their steps: boots on the ground, as drawn, are not pulled along, and feet come down under a bent knee instead of far ahead.</summary>
     [Theory, InlineData(1, 0, false, Stance.Stand), InlineData(1, 0, true, Stance.Stand), InlineData(-1, 0, false, Stance.Stand), InlineData(0, 1, false, Stance.Stand), InlineData(1, 0, false, Stance.Crouch)]
     public void BootsStayWhereTheyComeDown(float forward, float right, bool sprint, Stance stance)

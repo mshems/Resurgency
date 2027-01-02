@@ -124,8 +124,10 @@ public static class Hitbox
             wrist = elbow + (wrist - elbow) * (ArmBone / Forearm);
             // The shoulder is the top of the upper arm, so armor can cover it on its own.
             var cap = Vector3.Lerp(shoulder, elbow, 0.42f);
-            parts[n++] = Bone(body, Zone.Shoulders, shoulder, cap, 0.06f, 0.065f, ArmBone * 0.42f);
-            parts[n++] = Bone(body, Zone.Arms, cap, elbow, 0.055f, 0.06f, ArmBone * 0.58f);
+            // Rolled from how it hangs, or the sleeve would spin round whenever the arm points straight out to the side.
+            var sleeve = Vector3.Transform(Vector3.UnitX, Between(-Vector3.UnitY, elbow - shoulder));
+            parts[n++] = Bone(body, Zone.Shoulders, shoulder, cap, 0.06f, 0.065f, ArmBone * 0.42f, sleeve);
+            parts[n++] = Bone(body, Zone.Arms, cap, elbow, 0.055f, 0.06f, ArmBone * 0.58f, sleeve);
             // A forearm points every way there is, straight across included, so it is rolled from how it lies along a weapon: nothing else keeps it from spinning round on the way.
             var along = Vector3.Normalize(new(-0.5f * side, -0.4f, -0.77f));
             parts[n++] = Bone(body, Zone.Arms, elbow, wrist, 0.045f, 0.045f, ArmBone, Vector3.Transform(Vector3.UnitX - along * along.X, Between(along, wrist - elbow)));
@@ -206,7 +208,7 @@ public static class Hitbox
         }
         // Running carries the weapon across the body, swinging with the steps. At a jog it sinks part of the way there.
         float beat = MathF.Sin(p.Stride - 0.35f), bounce = MathF.Cos(p.Stride * 2 - 1.1f);
-        float pace = p.Grounded ? Pace(p).Length() * (1 - body.Tip) : 0, loose = 1 - aim, jog = Smooth((pace - 2.4f) / 1.8f) * loose;
+        float pace = Pace(p).Length() * (1 - body.Tip) * (1 - body.Over), loose = 1 - aim, jog = Smooth((pace - 2.4f) / 1.8f) * loose;
         hold += new Vector3(0.012f * beat, 0.011f * MathF.Cos(p.Stride * 2 - 0.7f), 0.008f * MathF.Sin(p.Stride * 2)) * (Smooth(pace / 3) * (0.25f + 0.75f * loose));
         // It follows how the shoulders really turn and dip, about half as far, and hardly at all when aimed.
         turn = Spin(body.Turned * (0.55f * loose + 0.06f)) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, body.Dipped * 0.5f * loose) * turn;
@@ -301,8 +303,8 @@ public static class Hitbox
             // It closes on the short weapon as that leaves the hip.
             if (side > 0 && p.Sidearm) hold *= 1 - Smooth((p.Away - 0.5f) * 2);
         }
-        float prop = Smooth(MathF.Sin(body.Tip * MathF.PI) * 1.6f - 0.25f) * (1 - Smooth(p.Away));
-        if (side < 0 && prop > 0 && p.Reload <= 0)
+        float prop = Smooth(MathF.Sin(body.Tip * MathF.PI) * 1.2f - 0.12f) * (1 - Smooth(p.Away)) * (1 - Smooth(MathF.Min(p.Reload, 1 - p.Reload) * 8));
+        if (side < 0 && prop > 0)
         {
             // Getting down and up, the left hand takes the weight while the right one keeps the weapon off the ground.
             palm = Vector3.Lerp(palm, new(body.Neck.X - 0.24f, 0.03f, body.Neck.Z - 0.16f), prop);
@@ -371,11 +373,13 @@ public static class Hitbox
         if (!p.Sidearm && p.Throw <= 0) hand = Vector3.Lerp(hand, body.Hip + Vector3.Transform(AtHip + Vector3.Transform(Grip, InHolster), body.Pelvis), Smooth((p.Away - 0.45f) * 2));
         if (p.Throw <= 0) return (hand, bend);
         // To the pin, back beside the head, over the top, and down across the body.
-        var path = Vector3.Lerp(From(0.04f, -0.22f, -0.28f), From(0.36f, 0.15f, 0.15f), Smooth((ready - 0.4f) / 0.55f));
+        // Back it goes round the outside, not through the shoulder, where the elbow would not know which way to go.
+        float wind = Smooth((ready - 0.4f) / 0.55f);
+        var path = Vector3.Lerp(From(0.04f, -0.22f, -0.28f), From(0.36f, 0.15f, 0.15f), wind) + new Vector3(0.2f, 0, -0.05f) * MathF.Sin(wind * MathF.PI);
         path = Vector3.Lerp(path, From(0.22f, 0.3f, -0.36f), Smooth(after / 0.35f));
         path = Vector3.Lerp(path, From(-0.06f, -0.2f, -0.4f), Smooth((after - 0.3f) / 0.45f));
         float busy = Smooth(ready / 0.3f) * (1 - Smooth((after - 0.7f) / 0.3f));
-        return (Vector3.Lerp(hand, path, busy), Vector3.Lerp(bend, new(1, -0.35f, 0.25f), busy * Smooth((ready - 0.4f) / 0.4f) * (1 - Smooth((after - 0.3f) / 0.4f))));
+        return (Vector3.Lerp(hand, path, busy), Vector3.Lerp(bend, new(0.75f, -0.7f, -0.05f), busy * Smooth((ready - 0.4f) / 0.4f) * (1 - Smooth((after - 0.3f) / 0.4f))));
     }
 
     /// <summary>The left palm on the weapon: under the handguard, or fetching a magazine during a reload. Also how firmly it holds, and how far it is turned to take a magazine.</summary>
@@ -436,8 +440,11 @@ public static class Hitbox
 
             _bent = bent;
             _going = Vector3.Transform(Pace(p), Quaternion.Conjugate(Facing));
-            _speed = p.Grounded ? _going.Length() : 0;
+            // In the air too: whoever lands running was running all along, and the back must not snap to it on touching down.
+            _speed = _going.Length();
             if (_speed > 0.01f) _going /= _speed;
+            // Over a wall, the body is given to that instead, and only leans into a run again once the legs are clear of it.
+            if (p.Vault > 0) _speed *= 1 - Smooth(p.Vault / 0.14f) * (1 - Smooth((p.Vault - 0.94f) / 0.06f));
             float move = Smooth(_speed / 0.9f);
             _still = (1 - move) * up;
 
@@ -676,7 +683,8 @@ public static class Hitbox
                 float kneel = MathF.Sin(flat * MathF.PI);
                 var trail = new Vector3((0.27f + 0.1f * draw - 0.13f * kneel) * side, 0.08f, Hip.Z + 0.8f - 0.29f * draw - 0.3f * kneel);
                 foot = Vector3.Lerp(foot, trail, flat);
-                knee = Vector3.Lerp(knee, new(side, 0, 0), Smooth((flat - 0.55f) / 0.45f));
+                // They go by way of the front and the ground. Straight from one side to the other, the leg would flip over half way.
+                knee = Vector3.Lerp(Vector3.Lerp(Vector3.Normalize(knee), new(0.6f * side, -0.4f, -0.7f), Smooth(flat / 0.45f)), new(side, 0, 0), Smooth((flat - 0.55f) / 0.45f));
                 sole = Quaternion.Slerp(sole, Spin(-0.5f * side) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -1.2f), flat);
             }
             return (foot, knee, sole);
