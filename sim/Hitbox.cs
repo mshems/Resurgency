@@ -356,6 +356,9 @@ public static class Hitbox
             hold *= 1 - body.Grip;
             bend = Vector3.Lerp(bend, new(-1, -0.2f, 0.6f), body.Grip);
         }
+        if (side > 0 && p.Away > 0 && p.Throw <= 0 && body.Tip > 0)
+            // Getting down or up, a hand that goes past the shoulder goes round the outside of it: an arm folded to nothing has its elbow anywhere. Busy does it for somebody flat on the ground.
+            palm.X += 0.2f * Smooth(1 - (palm - shoulder).Length() / 0.3f) * Smooth(body.Tip * 4) * (1 - body.Flat);
         palm.Y = MathF.Max(palm.Y, 0.06f);
         var wrist = side > 0 ? WristR : WristL;
         var turn = turned > 0 ? gunTurn * Quaternion.Slerp(Quaternion.Identity, AtMagazine, turned) : gunTurn;
@@ -639,6 +642,9 @@ public static class Hitbox
                 Chest = Quaternion.Normalize(Spin(-0.3f * load + 0.25f * drive + 0.1f * fetch) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.5f * load - 0.15f * drive - 0.3f * fetch) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.2f * load) * Chest);
                 Pelvis = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.22f * load - 0.05f * drive - 0.12f * fetch) * Pelvis);
             }
+            if (drop > 0 && p.Pitch > 0)
+                // Looking up lying down takes the back as well as the neck: the chest comes up off the ground, over the elbows.
+                Chest = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.5f * MathF.Tanh(p.Pitch) * drop) * Chest);
             float leap = p.Steps.Leaping * (p.Grounded ? 0.5f : 1) * (1 - move);
             if (p.Steps.Sunk > 0 || leap > 0)
             {
@@ -695,7 +701,10 @@ public static class Hitbox
             }
             // Eyes go down to the magazine well during a reload, and up again while the hand finds the next one by itself, and the cheek to the stock when aiming. Otherwise the head keeps level while the shoulders turn under it.
             float cheek = Smooth(p.Aim) * (p.Sidearm ? 0.3f : 1) * up;
-            Gaze = snap * Spin(swing * 0.15f * up - 0.05f * cheek + watch * 0.78f) * Quaternion.Slerp(Quaternion.Identity, tilt, 0.12f * up) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -0.16f * cheek - 0.75f * lean) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, p.Pitch * (0.5f + 0.4f * Smooth(p.Aim)) - 0.1f * cheek - 0.36f * Smooth(MathF.Min(p.Reload, 1 - p.Reload) * 6) * (1 - 0.85f * Smooth((p.Reload - 0.22f) / 0.1f) * (1 - Smooth((p.Reload - 0.42f) / 0.1f))) * up - (0.1f + 0.14f * Crawl) * drop);
+            float nod = p.Pitch * (0.5f + 0.4f * Smooth(p.Aim));
+            // A neck that is bent back already, as it is lying down, has little left to give: the eyes do the rest.
+            if (nod > 0) nod = float.Lerp(nod, 0.5f * MathF.Tanh(nod / 0.5f), drop);
+            Gaze = snap * Spin(swing * 0.15f * up - 0.05f * cheek + watch * 0.78f) * Quaternion.Slerp(Quaternion.Identity, tilt, 0.12f * up) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -0.16f * cheek - 0.75f * lean) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, nod - 0.1f * cheek - 0.36f * Smooth(MathF.Min(p.Reload, 1 - p.Reload) * 6) * (1 - 0.85f * Smooth((p.Reload - 0.22f) / 0.1f) * (1 - Smooth((p.Reload - 0.42f) / 0.1f))) * up - (0.1f + 0.14f * Crawl) * drop);
         }
 
         /// <summary>The recorded movement, turned from where its hips face, with its steps fitted to how fast and which way the body really goes.</summary>
