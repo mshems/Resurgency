@@ -268,7 +268,8 @@ public partial class Figure : Node3D
                 if (!down) next = Mathf.Max(under, Below(ball + (pose.Velocity with { Y = 0 }) * 0.07f, at));
             }
             // The step itself, not how far it is from the body, which goes up and down in between.
-            if (Mathf.Abs(_steps[i] - at) > 0.8f || dt <= 0) _steps[i] = next;
+            // Nor is there one in the air: it would come down slower than somebody falling, and hold their feet up as they land.
+            if (Mathf.Abs(_steps[i] - at) > 0.8f || dt <= 0 || !pose.Grounded) _steps[i] = next;
             _steps[i] = Mathf.Max(Mathf.MoveToward(_steps[i], next, dt * (next > _steps[i] ? 7 : 3.5f)), under - 0.03f);
             _treads[i] = _steps[i] - at;
         }
@@ -310,7 +311,7 @@ public partial class Figure : Node3D
         _gain = _gain.Lerp((going - _went) / dt, 1 - Mathf.Exp(-dt * 9));
         _went = going;
         // Landing drops the chest and the weapon onto the knees.
-        if (pose.Grounded && _fell > 0) _knock.Push(new(0, -0.012f * Mathf.Min(5, _fell), 0));
+        if (pose.Grounded && _fell > 0) _knock.Push(new(0, -0.006f * Mathf.Min(5, _fell), 0));
         // The ground takes the speed away a moment before the pose says that it is there. Over a wall the body is let down, and only the end of it counts.
         _fell = pose.Grounded ? 0 : pose.Vault > 0 ? -pose.Velocity.Y : Mathf.Max(_fell, -pose.Velocity.Y);
         _knock.Step(dt);

@@ -480,6 +480,21 @@ public class BallisticsTests
         Assert.True(Vector3.Distance(away[1].Centre, other[1].Centre) < 0.01f);
     }
 
+    /// <summary>Coming down, the body goes on onto bent knees for a moment after the boots have stopped, and is back up within a second.</summary>
+    [Fact]
+    public void KneesTakeALanding()
+    {
+        var m = Rifleman.Movement;
+        var all = Going(t => new() { Jump = t is > 1 and < 1.05f }, 3.5f).ToList();
+        int lands = all.FindLastIndex(p => !p.Grounded) + 1;
+        float Chest(Pose p) => Hitbox.Parts(p, m)[1].Centre.Y - p.Position.Y;
+        float stands = Chest(all[50]), lowest = all.Skip(lands).Min(Chest);
+        Assert.True(stands - lowest is > 0.12f and < 0.35f, $"sinks {stands - lowest:0.00} m");
+        Assert.True(stands - Chest(all[lands + 60]) < 0.03f, $"still {stands - Chest(all[lands + 60]):0.00} m down after a second");
+        foreach (var p in all.Skip(lands + 6).Take(20))
+            foreach (int boot in new[] { 12, 15 }) Assert.True(Hitbox.Parts(p, m)[boot].Centre.Y - p.Position.Y < 0.13f);
+    }
+
     /// <summary>An ankle folds about 35 degrees from square. Past that the heel comes up, however low somebody walks.</summary>
     [Theory, InlineData(Stance.Stand, false), InlineData(Stance.Stand, true), InlineData(Stance.Crouch, false)]
     public void AnklesAreNotFoldedFlat(Stance stance, bool sprint)
