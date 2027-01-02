@@ -428,7 +428,7 @@ public static class People
                 var ahead = (side == "R" ? new Vector3(-0.05f, -0.12f, -1) : new Vector3(0.62f, 0.1f, -0.8f)).Normalized();
                 var across = ahead.Cross(Vector3.Up).Normalized();
                 s.Blob(Surface.Cloth, wrist, side == "R" ? new(0.0225f, 0.0315f, 0.026f) : new(0.0315f, 0.0225f, 0.026f), Knit, 0, 20, 12, new Basis(across, across.Cross(ahead), -ahead));
-                node.AddChild(new MeshInstance3D { Mesh = Hand(style, side == "R" ? ["gripR", "pullR", "openR", "holdR"] : ["gripL", "holdL", "openL", "pinchL"]), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+                node.AddChild(new MeshInstance3D { Mesh = Hand(style, side == "R" ? ["gripR", "pullR", "openR", "holdR"] : ["gripL", "holdL", "openL", "pinchL", "flatL"]), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
                 break;
         }
         s.AddTo(node, style, moves: true, shadow: false);
